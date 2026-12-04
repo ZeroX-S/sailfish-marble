@@ -211,14 +211,15 @@ done < "$pack/SYMLINKS"
 # Keep the stock name service and give Firejail a stable, regular stub file.
 copy_file "$prefix/usr/lib/systemd/resolv.conf" "$etc/resolv.conf" 0644
 
-# Enable stock DSME runlevel handling before loading the state machine.
+# Enable stock DSME heartbeat and runlevel handling before loading the state machine.
 dsme=$etc/dsme/modules.conf
-for plugin in runlevel state iphb; do
+for plugin in heartbeat runlevel state iphb; do
     [ -f "$prefix/usr/lib64/dsme/$plugin.so" ] || fail "Missing DSME plugin $plugin.so"
 done
 stage "$dsme"
 awk '
-    $0 == "runlevel.so" || $0 == "iphb.so" { next }
+    $0 == "heartbeat.so" || $0 == "runlevel.so" || $0 == "iphb.so" { next }
+    BEGIN { print "heartbeat.so" }
     $0 == "state.so" && !state { print "runlevel.so"; state=1 }
     { print }
     END { if (!state) { print "runlevel.so"; print "state.so" }; print "iphb.so" }
