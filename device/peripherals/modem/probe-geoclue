@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+p=/usr/lib/marble-modem
+exec "$p/jail/lib/ld-linux-aarch64.so.1" --library-path "$p/jail/lib" "$p/probe-geoclue"

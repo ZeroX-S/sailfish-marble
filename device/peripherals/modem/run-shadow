@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+[ "$$" = 1 ]
+root=/run/marble-p3/shadow-root
+source=/usr/lib/marble-modem/jail
+mount --make-rprivate /
+mkdir -p "$root"
+mount -t tmpfs -o mode=0700,nosuid,size=1m tmpfs "$root"
+mkdir "$root/bin" "$root/lib" "$root/efs" "$root/dev" "$root/sys" "$root/proc"
+for dir in bin lib; do
+    mount --bind "$source/$dir" "$root/$dir"
+    mount -o remount,bind,ro,nosuid,nodev "$root/$dir"
+done
+mount --bind /run/marble-p3-efs "$root/efs"
+mount -o remount,bind,ro,nosuid,nodev,noexec "$root/efs"
+mount -t proc -o ro,nodev,nosuid,noexec proc "$root/proc"
+mount -t sysfs -o ro,nodev,nosuid,noexec sysfs "$root/sys"
+[ -c /run/marble-p3/uio ]
+: > "$root/dev/qcom_rmtfs_uio1"
+mount --bind /run/marble-p3/uio "$root/dev/qcom_rmtfs_uio1"
+mount -o remount,ro "$root"
+exec /usr/libexec/marble-modem/enter-shadow "$root"

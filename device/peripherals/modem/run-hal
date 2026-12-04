@@ -1,0 +1,147 @@
+#!/bin/sh
+# Called after unshare --mount --pid --fork; every vendor sees a device allowlist.
+set -eu
+r=/run/marble-p3-hal
+hal=/mnt/marble-hal
+[ "$$" = 1 ] || { echo "private PID namespace required" >&2; exit 1; }
+root=$r/android
+mount --make-rprivate /
+mkdir -p "$root"
+mount -t tmpfs -o nosuid,mode=0755,size=12m tmpfs "$root"
+for d in system system_ext vendor proc sys dev/socket data mnt/vendor/persist apex/com.android.runtime/bin apex/com.android.runtime/lib64; do
+    mkdir -p "$root/$d"
+done
+bind() { mount --bind "$1" "$root/$2"; }
+sys=$hal/system/system
+[ -d "$sys/lib64" ] || sys=$hal/system
+bind "$sys" system
+bind "$hal/system_ext" system_ext
+bind "$hal/vendor" vendor
+for n in firmware_mnt dsp; do
+    [ -d "$root/vendor/$n" ] && [ ! -L "$root/vendor/$n" ] || exit 1
+    bind "$hal/$n" "vendor/$n"
+done
+# Subprocesses started by loc_launcher use Android's standard ELF interpreter.
+ln -s /system/bin/bootstrap/linker64 "$root/apex/com.android.runtime/bin/linker64"
+ln -s /system/lib64/bootstrap "$root/apex/com.android.runtime/lib64/bionic"
+ln -s /system/etc "$root/etc"
+mount -t proc -o ro,nodev,nosuid,noexec proc "$root/proc"
+mount -t sysfs -o ro,nodev,nosuid,noexec sysfs "$root/sys"
+for n in null zero random urandom; do
+    [ -c "/dev/$n" ]
+    : > "$root/dev/$n"
+    bind "/dev/$n" "dev/$n"
+done
+for n in binder hwbinder; do
+    [ -c "$r/binderfs/$n" ]
+    : > "$root/dev/$n"
+    bind "$r/binderfs/$n" "dev/$n"
+done
+# Vendor libbinder selects /dev/vndbinder. The GNSS AIDL service must
+# publish in the same private context as Sailfish's GeoClue client.
+: > "$root/dev/vndbinder"
+bind "$r/binderfs/binder" dev/vndbinder
+: > "$root/dev/__properties__"
+bind "$r/properties" dev/__properties__
+mount -o remount,bind,ro "$root/dev/__properties__"
+bind "$r/socket" dev/socket
+bind "$r/data" data
+bind "$r/persist" mnt/vendor/persist
+# All Android processes share one PID namespace for peer identity and procfs.
+# Only the netmgr/radio family can open these board character nodes.
+for n in ipa wwan_ioctl ipaNatTable ipa_lnx_stats_ioctl; do
+    [ -c "/dev/$n" ] || continue
+    hex=$(stat -Lc '%t %T' "/dev/$n")
+    set -- $hex
+    mknod -m 0600 "$root/dev/$n" c "$((0x$1))" "$((0x$2))"
+    chown 1001:1001 "$root/dev/$n"
+done
+
+libexec=/usr/libexec/marble-modem
+enter=$libexec/enter-android
+run_timeout() {
+    secs=$1
+    shift
+    "$@" &
+    cmd_pid=$!
+    (sleep "$secs"; kill -TERM "$cmd_pid" 2>/dev/null; sleep 1; kill -KILL "$cmd_pid" 2>/dev/null) >/dev/null 2>&1 &
+    wd_pid=$!
+    rc=0
+    wait "$cmd_pid" || rc=$?
+    kill "$wd_pid" 2>/dev/null || :
+    wait "$wd_pid" 2>/dev/null || :
+    return "$rc"
+}
+pids=
+start() {
+    label=$1
+    shift
+    "$@" &
+    pids="$pids $label:$!"
+}
+alive() {
+    for entry in $pids; do
+        child=${entry#*:}
+        if ! kill -0 "$child" 2>/dev/null; then
+            rc=0
+            wait "$child" || rc=$?
+            echo "${entry%:*} exited with status $rc" >&2
+            return 1
+        fi
+    done
+}
+# Use the conventional device paths privately for the libgbinder probes.
+mount -t tmpfs -o nosuid,mode=0755,size=1m tmpfs /dev
+for n in null zero random urandom binder hwbinder; do
+    : > "/dev/$n"
+    mount --bind "$root/dev/$n" "/dev/$n"
+done
+# Keep the Android 15 libgbinder configuration local to these native probes.
+mount -t tmpfs -o nosuid,nodev,noexec,mode=0755,size=64k tmpfs /etc
+: > /etc/gbinder.conf
+mount --bind "$libexec/gbinder.conf" /etc/gbinder.conf
+start servicemanager "$libexec/servicemanager" /dev/binder "$libexec/aidl-services"
+start hwservicemanager "$libexec/hwservicemanager" /dev/hwbinder "$libexec/hidl-services"
+for n in binder hwbinder; do
+    ok=
+    for attempt in 1 2 3 4 5; do
+        alive
+        if run_timeout 3 binder-list -d "/dev/$n" >/dev/null; then ok=yes; break; fi
+        sleep 1
+    done
+    [ "$ok" = yes ] || { echo "Native service manager unavailable on $n" >&2; exit 1; }
+done
+# GNSS registers both IGnss families in one binary. Launch the stock vendor
+# daemons only; this shell never parses Android init triggers or starts rmt_storage.
+start location "$enter" "$root" location
+start gnss "$enter" "$root" gnss
+if ! grep -Fxq 'ro.vendor.use_data_netmgrd=false' "$root/vendor/build.prop"; then
+    start netmgr "$enter" "$root" netmgr
+fi
+start radio1 "$enter" "$root" radio1
+attempt=0
+while [ ! -S "$r/socket/qcrild/rild0" ] && [ "$attempt" -lt 20 ]; do
+    alive
+    attempt=$((attempt + 1))
+    sleep 1
+done
+[ -S "$r/socket/qcrild/rild0" ] || { echo 'QCRIL primary socket unavailable' >&2; exit 1; }
+start radio2 "$enter" "$root" radio2
+attempt=0
+while [ "$attempt" -lt 45 ]; do
+    alive
+    if run_timeout 3 binder-list -d /dev/hwbinder > "$r/instances" &&
+        grep -Fxq 'android.hardware.radio@1.6::IRadio/slot1' "$r/instances" &&
+        grep -Fxq 'android.hardware.radio@1.6::IRadio/slot2' "$r/instances" &&
+        grep -Fxq 'android.hardware.gnss@2.1::IGnss/default' "$r/instances" &&
+        run_timeout 3 binder-list -d /dev/binder android.hardware.gnss.IGnss/default > "$r/aidl-instances"; then
+        : > "$r/endpoints-ready"
+        break
+    fi
+    attempt=$((attempt + 1))
+    sleep 1
+done
+[ -e "$r/endpoints-ready" ] || { echo "radio/GNSS HIDL registration incomplete" >&2; exit 1; }
+# The PID namespace closes the entire vendor process group when this init exits.
+while alive; do sleep 2; done
+exit 1

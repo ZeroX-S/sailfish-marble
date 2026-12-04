@@ -1,0 +1,118 @@
+#!/bin/sh
+# Own a separate BinderFS and volatile Android state.
+set -eu
+umask 077
+r=/run/marble-p3-hal
+hal=/mnt/marble-hal
+b=$r/binderfs
+mss=/sys/class/remoteproc/remoteproc2
+ipa_present() {
+    [ -e /sys/class/net/rmnet_ipa0/ifindex ] && [ -c /dev/wwan_ioctl ]
+}
+case "${1:-}" in
+    start)
+        [ -x /usr/libexec/marble-hal/hal-helper ]
+        [ -r "$hal/vendor/etc/qcril_database/qcrilNr.db" ]
+        mkdir -p "$b" "$r/socket" "$r/data/vendor" "$r/persist"
+        if mountpoint -q "$b"; then exit 1; fi
+        mount -t binder -o nosuid,noexec,max=3 binder "$b"
+        echo mounted > "$r/owns-binder"
+        /usr/libexec/marble-hal/hal-helper binder-create "$b"
+        for n in binder hwbinder vndbinder; do
+            /usr/libexec/marble-hal/hal-helper binder-verify "$b/$n"
+            # The host parent is root:root 0700. Only designated units bind the nodes.
+            chmod 0666 "$b/$n"
+        done
+        mkdir -p "$r/socket/qcrild" "$r/socket/qmux_radio" "$r/socket/netmgr" \
+            "$r/data/vendor/radio" "$r/data/vendor/modem_config" \
+            "$r/data/vendor/netmgr/recovery" "$r/socket/location" "$r/data/vendor/location"
+        for n in mq xtra ehub dgnss; do mkdir -p "$r/socket/location/$n"; done
+        for n in mq xtwifi; do mkdir -p "$r/data/vendor/location/$n"; done
+        cp "$hal/vendor/etc/qcril_database/qcrilNr.db" "$r/data/vendor/radio/qcrilNr_prebuilt.db"
+        echo 1 > "$r/data/vendor/radio/prebuilt_db_support"
+        echo 0 > "$r/data/vendor/radio/db_check_done"
+        echo 1 > "$r/data/vendor/radio/copy_complete"
+        : > "$r/data/vendor/netmgr/recovery/recovery_info"
+        chown -R 1001:1001 "$r/socket/qcrild" "$r/socket/qmux_radio" "$r/socket/netmgr" \
+            "$r/data/vendor/radio" "$r/data/vendor/modem_config" "$r/data/vendor/netmgr"
+        chown -R 1021:1021 "$r/socket/location" "$r/data/vendor/location"
+        chmod 0755 "$r/socket" "$r/data" "$r/data/vendor" "$r/persist"
+        chmod 0750 "$r/socket/qcrild" "$r/socket/netmgr"
+        chmod 2770 "$r/socket/qmux_radio"
+        chmod 0770 "$r/data/vendor/radio" "$r/data/vendor/netmgr" "$r/data/vendor/netmgr/recovery"
+        chmod 0660 "$r/data/vendor/radio/qcrilNr_prebuilt.db" "$r/data/vendor/radio/db_check_done" \
+            "$r/data/vendor/radio/copy_complete"
+        chmod 0400 "$r/data/vendor/radio/prebuilt_db_support"
+        system=$hal/system/system
+        [ -d "$system/lib64" ] || system=$hal/system
+        /usr/libexec/marble-modem/radio-properties --seed "$r/properties" "$system/build.prop" "$hal/vendor/build.prop"
+        chmod 0444 "$r/properties"
+        ;;
+    stop)
+        if [ -e "$r/owns-binder" ] && mountpoint -q "$b"; then umount "$b"; fi
+        ;;
+    wait)
+        attempt=0
+        while [ "$attempt" -lt 90 ]; do
+            if [ -e "$r/endpoints-ready" ]; then exit 0; fi
+            attempt=$((attempt + 1))
+            sleep 1
+        done
+        exit 1
+        ;;
+    ipa-prepare)
+        # The Q6 worker is compiled into ipam. Keep MSS offline until the
+        # client manager and IPA core have published the framework callbacks.
+        [ "$(cat "$mss/name")" = 4080000.remoteproc-mss ]
+        [ "$(cat "$mss/state")" = offline ]
+        marker=marble_p3_ipa_$(cat /proc/sys/kernel/random/uuid)
+        printf '<6>%s\n' "$marker" > /dev/kmsg
+        for module in glink_pkt rmnet_ctl rmnet_core gsim ipa_fmwk ipam ipa_clientsm ipanetm; do
+            modprobe "$module"
+        done
+        udevadm settle --timeout=10
+        attempt=0
+        while [ "$attempt" -lt 20 ]; do
+            if ipa_present && dmesg | awk -v mark="$marker" '
+                /IPA driver is now in ready state/ { ready=1 }
+                index($0, mark) { current=1 }
+                current && /ipa_get_ep_mapping was not registered on ipa_fmwk/ { error=1 }
+                END { exit !(current && ready && !error) }
+            '; then
+                printf '%s\n' "$marker" > /run/marble-p3/ipa-start-marker
+                exit 0
+            fi
+            attempt=$((attempt + 1))
+            sleep 1
+        done
+        echo 'IPA core did not publish rmnet_ipa0 and complete initialization before MSS' >&2
+        exit 1
+        ;;
+    ipa)
+        rm -f "$r/endpoints-ready" "$r/instances"
+        for attempt in 1 2 3 4 5; do
+            [ ! -S "$r/socket/property_service" ] || break
+            sleep 1
+        done
+        [ -S "$r/socket/property_service" ]
+        [ "$(cat "$mss/state")" = running ]
+        marker=$(cat /run/marble-p3/ipa-start-marker)
+        attempt=0
+        while [ "$attempt" -lt 20 ]; do
+            if ipa_present && dmesg | awk -v mark="$marker" '
+                index($0, mark) { current=1 }
+                current && /QMI_IPA_INIT_MODEM_DRIVER_REQ_V01 response received/ { ready=1 }
+                current && /ipa_get_ep_mapping was not registered on ipa_fmwk|ipa3_qmi_init_modem_send_sync_msg failed/ { error=1 }
+                END { exit !(ready && !error) }
+            '; then
+                echo 'marble_p3_ipa=ready|interface=rmnet_ipa0|qmi=confirmed'
+                exit 0
+            fi
+            attempt=$((attempt + 1))
+            sleep 1
+        done
+        echo 'IPA modem handshake did not complete cleanly after MSS start' >&2
+        exit 1
+        ;;
+    *) exit 2 ;;
+esac

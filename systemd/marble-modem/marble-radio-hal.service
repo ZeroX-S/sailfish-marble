@@ -1,0 +1,12 @@
+[Unit]
+Description=Qualcomm dual-SIM radio and GNSS HALs with private native Binder registries
+BindsTo=marble-mss.service marble-radio-properties.service
+After=marble-mss.service marble-radio-properties.service
+
+[Service]
+Type=simple
+ExecStartPre=/usr/libexec/marble-modem/hal-state ipa
+ExecStart=/usr/bin/unshare --mount --pid --fork --kill-child=SIGKILL /usr/libexec/marble-modem/run-hal
+ExecStartPost=/usr/libexec/marble-modem/hal-state wait
+TimeoutStartSec=100
+TimeoutStopSec=10

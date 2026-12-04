@@ -1,0 +1,125 @@
+#!/bin/sh
+set -eu
+umask 077
+hal=/mnt/marble-hal
+base=/usr/lib/marble-modem
+libexec=/usr/libexec/marble-modem
+mss=/sys/class/remoteproc/remoteproc2
+run=/run/marble-p3
+run_timeout() {
+    secs=$1
+    shift
+    "$@" &
+    cmd_pid=$!
+    (sleep "$secs"; kill -TERM "$cmd_pid" 2>/dev/null; sleep 1; kill -KILL "$cmd_pid" 2>/dev/null) >/dev/null 2>&1 &
+    wd_pid=$!
+    rc=0
+    wait "$cmd_pid" || rc=$?
+    kill "$wd_pid" 2>/dev/null || :
+    wait "$wd_pid" 2>/dev/null || :
+    return "$rc"
+}
+name() { [ "$(cat "$mss/name")" = 4080000.remoteproc-mss ] && [ "$(tr -d '\000' < "$mss/device/of_node/compatible")" = qcom,cape-modem-pas ]; }
+lookup() { run_timeout 5 "$base/jail/lib/ld-linux-aarch64.so.1" --library-path "$base/jail/lib" "$base/jail/bin/qrtr-lookup"; }
+case "${1:-}" in
+    prepare)
+        [ "$(cat /run/marble-p3-efs/boot-id)" = "$(cat /proc/sys/kernel/random/boot_id)" ]
+        [ "$(uname -r)" = 5.10.245-gki-g992742f9cdcc ]
+        systemctl is-active --quiet marble-hw-prep.service
+        [ -d /sys/module/cnss2 ]
+        [ -d /sys/module/qca_cld3_qca6490 ]
+        adsp=
+        for d in /sys/class/remoteproc/remoteproc*; do
+            if [ "$(cat "$d/name")" = 3000000.remoteproc-adsp ]; then adsp=$d; fi
+        done
+        [ -n "$adsp" ] && [ "$(cat "$adsp/state")" = running ] && [ "$(cat "$adsp/firmware")" = adsp2.mdt ] || exit 1
+        name && [ "$(cat "$mss/state")" = offline ] && [ "$(cat "$mss/firmware")" = modem.mdt ] || exit 1
+        [ -f /run/marble-hal-mounts/ready ]
+        for p in system vendor system_ext firmware_mnt dsp; do
+            expected=$(cat "/run/marble-hal-mounts/$p")
+            actual=$(findmnt -nr -M "$hal/$p" -o MAJ:MIN)
+            [ -n "$expected" ] && [ "$actual" = "$expected" ] || exit 1
+            awk -v p="$hal/$p" '$5 == p && $6 ~ /(^|,)ro(,|$)/ {ok=1} END {exit !ok}' /proc/self/mountinfo
+        done
+        (cd "$hal/firmware_mnt" &&
+            sha256sum -c "$base/FIRMWARE-SHA256SUMS" &&
+            sha256sum -c "$libexec/ipa-firmware.sha256") >/dev/null
+        for p in rmtfs rmt_storage qcrilNrd; do
+            if pgrep -x "$p" >/dev/null; then echo "active $p" >&2; exit 1; fi
+        done
+        modprobe qrtr-smd
+        lookup > "$run/services"
+        awk '$1 == 14 {busy=1} END {exit busy}' "$run/services"
+        : > "$run/created-firmware"
+        for manifest in "$base/FIRMWARE-SHA256SUMS" "$libexec/ipa-firmware.sha256"; do
+            while read -r hash image; do
+                target=/lib/firmware/${image##*/}
+                if [ ! -e "$target" ]; then
+                    ln -s "$hal/firmware_mnt/$image" "$target"
+                    echo "$image" >> "$run/created-firmware"
+                fi
+                cmp -s "$target" "$hal/firmware_mnt/$image"
+            done < "$manifest"
+        done
+        modprobe msm_memshare
+        modprobe msm_sharedmem
+        udevadm settle --timeout=5
+        count=0
+        for uio in /sys/class/uio/uio*; do
+            [ -r "$uio/name" ] && [ "$(cat "$uio/name")" = rmtfs ] || continue
+            count=$((count + 1))
+            node=/dev/${uio##*/}
+            [ -c "$node" ]
+            IFS=: read -r major minor < "$uio/dev"
+            [ "$(stat -Lc '%t:%T' "$node")" = "$(printf '%x:%x' "$major" "$minor")" ]
+            ln -sf "$node" "$run/uio"
+        done
+        [ "$count" = 1 ]
+        ;;
+    start)
+        name
+        [ "$(cat "$mss/state")" = offline ]
+        systemctl is-active --quiet marble-rmtfs-shadow.service
+        for attempt in 1 2 3 4 5; do
+            lookup > "$run/services"
+            if awk '$1 == 14 && $4 == 1 {n++} END {exit n != 1}' "$run/services"; then break; fi
+            sleep 1
+        done
+        awk '$1 == 14 && $4 == 1 {n++} END {exit n != 1}' "$run/services"
+        : > "$run/owns-mss"
+        run_timeout 20 sh -ec 'echo start > "$1/state"' sh "$mss"
+        [ "$(cat "$mss/state")" = running ]
+        ;;
+    stop)
+        [ -e "$run/owns-mss" ] || exit 0
+        name
+        if [ "$(cat "$mss/state")" = running ]; then
+            run_timeout 20 sh -ec 'echo stop > "$1/state"' sh "$mss"
+        fi
+        [ "$(cat "$mss/state")" = offline ]
+        rm "$run/owns-mss"
+        ;;
+    unstage)
+        [ -f "$run/created-firmware" ] || exit 0
+        name
+        [ "$(cat "$mss/state")" = offline ]
+        while read -r image; do
+            target=/lib/firmware/${image##*/}
+            if [ "$(readlink "$target" || :)" = "$hal/firmware_mnt/$image" ]; then rm "$target"; fi
+        done < "$run/created-firmware"
+        ;;
+    status)
+        name
+        [ "$(cat "$mss/state")" = running ]
+        lookup > "$run/services"
+        awk '$4 == 0 {seen[$1]=1} END {exit !(seen[1] && seen[2] && seen[3] && seen[5] && seen[9] && seen[11] && seen[16])}' "$run/services"
+        for q in dms-get-operating-mode uim-get-card-status nas-get-serving-system loc-get-operation-mode; do
+            # SIM identities and location are private. Filter the deliberately narrow status queries.
+            run_timeout 10 "$base/jail/lib/ld-linux-aarch64.so.1" --library-path "$base/jail/lib" \
+                "$base/qmicli" -d qrtr://0 "--$q" > "$run/reply"
+            awk '/Mode:|operation mode:|Card state:|Registration state:|CS:|PS:/' "$run/reply"
+            rm -f "$run/reply"
+        done
+        ;;
+    *) echo "usage: modem-control prepare|start|stop|status" >&2; exit 2;;
+esac

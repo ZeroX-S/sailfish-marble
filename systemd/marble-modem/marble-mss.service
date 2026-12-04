@@ -1,0 +1,14 @@
+[Unit]
+Description=Start the Cape MSS against verified shadow storage
+BindsTo=marble-rmtfs-shadow.service
+After=marble-rmtfs-shadow.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+UMask=0077
+ExecStartPre=/usr/libexec/marble-modem/hal-state ipa-prepare
+ExecStart=/usr/libexec/marble-modem/modem-control start
+ExecStopPost=/usr/libexec/marble-modem/modem-control stop
+TimeoutStartSec=95
+TimeoutStopSec=30

@@ -1,0 +1,137 @@
+--- camera-property-service.c
++++ radio-property-service.c
+@@ -129,18 +129,14 @@
+     return memchr(data, '\0', *size) == NULL;
+ }
+ 
+-static bool allowed(const char *name)
+-{
+-    const char *runtime[] = {
+-        "persist.vendor.camera.provider.pid", "persist.vendor.camera.logstate",
+-        "persist.vendor.camera.mawlog.aiasd.default", "persist.vendor.camera.mawlog.aiasd",
+-        "persist.vendor.camera.mawlog.main.default", "persist.vendor.camera.mawlog.main",
+-        "persist.vendor.camera.modulename0.info", "persist.vendor.camera.modulename1.info",
+-        "persist.vendor.camera.modulename2.info", "persist.vendor.camera.modulename3.info",
+-    };
+-    for (size_t i = 0; i < sizeof(runtime) / sizeof(*runtime); ++i) {
+-        if (strcmp(name, runtime[i]) == 0) return true;
+-    }
++static bool allowed(const char *name, uid_t uid)
++{
++    if (uid == 1000)
++        return !strcmp(name, "hwservicemanager.ready") || !strcmp(name, "servicemanager.ready") ||
++               !strcmp(name, "hwservicemanager.disabled");
++    if (uid == 1001)
++        return !strncmp(name, "vendor.radio.", 13) || !strncmp(name, "persist.vendor.radio.", 21) ||
++               !strncmp(name, "gsm.", 4);
+     return false;
+ }
+ 
+@@ -149,7 +145,7 @@
+     const struct timeval timeout = {.tv_sec = 2};
+     struct ucred credentials;
+     socklen_t size = sizeof(credentials);
+-    if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &credentials, &size) < 0 || credentials.uid != getuid())
++    if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &credentials, &size) < 0)
+         return PERMISSION_DENIED;
+     if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) < 0) return SET_FAILED;
+     uint32_t command, length;
+@@ -159,12 +155,12 @@
+         return INVALID_VALUE;
+     if (strspn(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-") != strlen(name))
+         return INVALID_VALUE;
+-    if (!allowed(name)) {
+-        fprintf(stderr, "marble_camera_property=denied|name=%s\n", name);
++    if (!allowed(name, credentials.uid)) {
++        fprintf(stderr, "marble_radio_property=denied|name=%s\n", name);
+         return PERMISSION_DENIED;
+     }
+     if (!set_property(name, value, length)) return SET_FAILED;
+-    fprintf(stderr, "marble_camera_property=updated|name=%s|length=%u\n", name, length);
++    fprintf(stderr, "marble_radio_property=updated|name=%s|length=%u\n", name, length);
+     return 0;
+ }
+ 
+@@ -192,42 +188,75 @@
+         area->used >= sizeof(struct node) + VALUE_SIZE && area->used <= AREA_SIZE - sizeof(*area);
+ }
+ 
+-static int seed(const char *path)
++static bool import_build_properties(const char *path)
++{
++    static const char *const keys[] = {
++        "ro.build.version.sdk", "ro.vendor.build.version.sdk", "ro.product.first_api_level",
++        "ro.vendor.api_level", "ro.vndk.version", "ro.board.api_level",
++        "ro.product.vendor.brand", "ro.product.vendor.name", "ro.vendor.use_data_netmgrd",
++        "persist.vendor.data.mode", "persist.vendor.radio.apm_sim_not_pwdn",
++    };
++    FILE *file = fopen(path, "r");
++    if (!file) return false;
++    char *line = NULL;
++    size_t capacity = 0;
++    bool ok = true;
++    while (ok && getline(&line, &capacity, file) >= 0) {
++        char *value = strchr(line, 61);
++        if (!value) continue;
++        *value++ = 0;
++        value[strcspn(value, "\r\n")] = 0;
++        for (size_t i = 0; i < sizeof(keys)/sizeof(*keys); ++i) {
++            if (strcmp(line, keys[i]) == 0) {
++                size_t length = strlen(value);
++                ok = length < VALUE_SIZE && set_property(keys[i], value, length);
++                break;
++            }
++        }
++    }
++    ok = ok && !ferror(file);
++    free(line);
++    fclose(file);
++    return ok;
++}
++
++static int seed(const char *path, const char *system, const char *vendor)
+ {
+     static const struct {
+         const char *name, *value;
+     } properties[] = {
+-        {"hwservicemanager.ready", "true"}, {"ro.property_service.version", "2"},
+-        {"ro.product.vendor.device", "marble"}, {"ro.hardware.camera", "xiaomi"},
++        {"ro.property_service.version", "2"},
++        {"ro.product.vendor.device", "marble"}, {"ro.baseband", "msm"},
+         {"ro.product.board", "taro"}, {"ro.board.platform", "taro"},
+         {"ro.hardware", "qcom"}, {"ro.product.device", "marble"},
+         {"ro.product.manufacturer", "Xiaomi"}, {"ro.product.model", "23049RAD8C"},
+         {"ro.boot.hardware", "qcom"}, {"ro.boot.hardware.sku", "marble"},
+         {"ro.boot.product.hardware.sku", "marble"}, {"ro.boot.hwc", "CN"},
+-        {"ro.boot.hwlevel", "MP"}, {"ro.boot.camera.config", "n"},
++        {"ro.boot.hwlevel", "MP"}, {"persist.radio.multisim.config", "dsds"}, {"ro.boot.slot_suffix", "_b"},
+     };
+     if (!open_area(path, true)) return 1;
+     for (size_t i = 0; i < sizeof(properties) / sizeof(*properties); ++i) {
+         if (!set_property(properties[i].name, properties[i].value, strlen(properties[i].value))) return 1;
+     }
++    if (!import_build_properties(system) || !import_build_properties(vendor)) return 1;
+     return munmap(area, AREA_SIZE) < 0;
+ }
+ 
+ int main(int argc, char **argv)
+ {
+-    if (argc == 3 && strcmp(argv[1], "--seed") == 0) return seed(argv[2]);
++    if (argc == 5 && strcmp(argv[1], "--seed") == 0) return seed(argv[2], argv[3], argv[4]);
+     struct sockaddr_un socket_address = {.sun_family = AF_UNIX};
+     if (argc != 3 || strlen(argv[2]) >= sizeof(socket_address.sun_path)) return 2;
+     if (!open_area(argv[1], false)) return 1;
+     strcpy(socket_address.sun_path, argv[2]);
+-    umask(0177);
++    umask(0111);
+     int listener = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+     if (listener < 0 || bind(listener, (struct sockaddr *)&socket_address, sizeof(socket_address)) < 0 ||
+         listen(listener, 8) < 0) {
+         perror("camera property socket");
+         return 1;
+     }
+-    fprintf(stderr, "marble_camera_property_service=ready\n");
++    fprintf(stderr, "marble_radio_property_service=ready\n");
+     for (;;) {
+         int client = accept4(listener, NULL, NULL, SOCK_CLOEXEC);
+         if (client < 0 && errno == EINTR) continue;

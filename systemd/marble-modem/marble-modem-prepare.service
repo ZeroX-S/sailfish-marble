@@ -1,0 +1,16 @@
+[Unit]
+Description=Check verified EFS copies, firmware and CNSS/ADSP ordering
+Requires=marble-hw-prep.service marble-hal-mounts.service
+After=marble-hw-prep.service marble-hal-mounts.service
+RequiresMountsFor=/mnt/marble-hal/firmware_mnt /mnt/marble-hal/vendor /mnt/marble-hal/system /mnt/marble-hal/system_ext /mnt/marble-hal/dsp
+PartOf=marble-mss.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+RuntimeDirectory=marble-p3
+RuntimeDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/libexec/marble-modem/modem-control prepare
+ExecStopPost=/usr/libexec/marble-modem/modem-control unstage
+TimeoutStartSec=60

@@ -1,0 +1,2 @@
+android.hardware.gnss.IGnss/default
+vendor.qti.gnss.ILocAidlGnss/default

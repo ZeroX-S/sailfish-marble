@@ -1,0 +1,71 @@
+#!/bin/sh
+# Explicit operator steps. Raw devices only ever occur as read operands.
+set -eu
+umask 077
+fail() { echo "EFS gate: $*" >&2; exit 1; }
+[ "$#" -eq 2 ] || fail "usage: efs-shadow capture|prepare|verify /absolute/private/backup"
+mode=$1
+backup=$2
+case "$backup" in /*) ;; *) fail "absolute path required";; esac
+[ "$(id -u)" = 0 ] || fail "root required"
+grep -Fxq ID=sailfishos /etc/sailfish-release
+[ "$(uname -r)" = 5.10.245-gki-g992742f9cdcc ]
+tr '\000' '\n' < /sys/firmware/devicetree/base/compatible | grep -Fxq qcom,ukee-mtp
+[ "$(cat /sys/class/remoteproc/remoteproc2/name)" = 4080000.remoteproc-mss ]
+[ "$(cat /sys/class/remoteproc/remoteproc2/state)" = offline ]
+for p in rmtfs rmt_storage qcrilNrd; do
+    if pgrep -x "$p" >/dev/null; then fail "$p active"; fi
+done
+run=/run/marble-p3-efs
+case "$mode" in
+    capture) mkdir -m 0700 "$backup"; stage=$backup ;;
+    prepare|verify)
+        [ -d "$backup" ]
+        [ ! -L "$backup" ]
+        [ "$(stat -c '%u:%a' "$backup")" = 0:700 ]
+        [ -f "$backup/COMPLETE" ]
+        [ ! -L "$backup/COMPLETE" ]
+        if [ "$mode" = prepare ]; then
+            [ "$(findmnt -n -o FSTYPE -T /run)" = tmpfs ]
+            mkdir -m 0700 "$run"
+            stage=$run
+        fi
+        ;;
+    *) fail "unknown mode";;
+esac
+# A failure leaves an incomplete directory for inspection, never a ready stamp.
+for entry in 'sdf3 modemst1 modem_fs1' 'sdf4 modemst2 modem_fs2' 'sdf5 fsg modem_fsg' 'sdf6 fsc modem_fsc' 'sdf7 persist unused'; do
+    set -- $entry
+    node=/dev/$1
+    name=$2
+    image=$backup/$name
+    sys=/sys/class/block/$1
+    [ -b "$node" ]
+    grep -Fxq "PARTNAME=$name" "$sys/uevent"
+    IFS=: read -r major minor < "$sys/dev"
+    [ "$(stat -Lc '%t:%T' "$node")" = "$(printf '%x:%x' "$major" "$minor")" ]
+    size=$(blockdev --getsize64 "$node")
+    [ "$size" -gt 0 ]
+    if [ "$mode" = capture ]; then
+        cat "$node" > "$image"
+        chmod 0400 "$image"
+    fi
+    [ -f "$image" ]
+    [ ! -L "$image" ]
+    [ "$(stat -c '%u:%a:%s' "$image")" = "0:400:$size" ]
+    cmp -s "$node" "$image" || fail "$name differs from current handset"
+    if [ "$mode" = prepare ] && [ "$name" != persist ]; then
+        cat "$image" > "$stage/$3"
+        chmod 0400 "$stage/$3"
+        cmp -s "$image" "$stage/$3" || fail "shadow copy differs"
+    fi
+done
+if [ "$mode" = capture ]; then
+    (cd "$backup" && sha256sum modemst1 modemst2 fsg fsc persist > SHA256SUMS)
+    sync
+    : > "$backup/COMPLETE"
+else
+    (cd "$backup" && sha256sum -c SHA256SUMS >/dev/null)
+    if [ "$mode" = prepare ]; then cat /proc/sys/kernel/random/boot_id > "$run/boot-id"; fi
+fi
+echo "$mode completed"

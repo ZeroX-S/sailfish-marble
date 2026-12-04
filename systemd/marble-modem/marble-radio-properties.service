@@ -1,0 +1,10 @@
+[Unit]
+Description=Volatile radio and location properties
+Requires=marble-radio-state.service
+After=marble-radio-state.service
+PartOf=marble-radio-hal.service
+
+[Service]
+ExecStart=/usr/libexec/marble-modem/radio-properties /run/marble-p3-hal/properties /run/marble-p3-hal/socket/property_service
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_DAC_OVERRIDE

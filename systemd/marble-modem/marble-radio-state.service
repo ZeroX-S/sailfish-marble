@@ -1,0 +1,13 @@
+[Unit]
+Description=Private Binder devices and volatile radio HAL state
+BindsTo=marble-mss.service
+After=marble-mss.service
+PartOf=marble-radio-hal.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+RuntimeDirectory=marble-p3-hal
+RuntimeDirectoryMode=0700
+ExecStart=/usr/libexec/marble-modem/hal-state start
+ExecStopPost=/usr/libexec/marble-modem/hal-state stop
