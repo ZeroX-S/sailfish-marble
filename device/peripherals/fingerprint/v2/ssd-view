@@ -1,0 +1,73 @@
+#!/bin/sh
+# Private persistent dm-snapshot. The paired dm-snap target opens the origin
+# FMODE_READ. Only the named GPT partition is eligible. Never use snapshot-merge.
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+name=marble-fingerprint-ssd
+uuid=MARBLE-FINGERPRINT-SSD-V2
+state=/var/lib/marble-fingerprint
+store=$state/ssd-view
+umask 077
+case ${1:-} in
+close)
+    if dmsetup info "$name" >/dev/null 2>&1; then
+        id=$(dmsetup info -c --noheadings -o uuid "$name" | tr -d ' ')
+        [ "$id" = "$uuid" ] || exit 1
+        dmsetup --noudevsync remove "$name"
+    fi
+    rm -f /run/marble-fingerprint/ssd-device
+    exit 0 ;;
+open) ;;
+*) exit 2 ;;
+esac
+origin=
+for entry in /sys/class/block/*; do
+    [ -f "$entry/partition" ] || continue
+    grep -qx 'PARTNAME=ssd' "$entry/uevent" || continue
+    [ -z "$origin" ] || { echo 'ambiguous SSD partition' >&2; exit 1; }
+    base=${entry##*/}
+    [ "$base" != sdf7 ] || exit 1
+    origin=/dev/$base
+    test -b "$origin"
+    read -r pair <"$entry/dev"
+    expected=$(printf '%x:%x' "${pair%:*}" "${pair#*:}")
+    test "$(stat -Lc '%t:%T' "$origin")" = "$expected"
+done
+[ -n "$origin" ] || { echo 'SSD GPT partition absent'; exit 1; }
+sectors=$(blockdev --getsz "$origin")
+case $sectors in ''|*[!0-9]*) exit 1 ;; esac
+[ "$sectors" -gt 0 ] && [ "$sectors" -le 262144 ] || exit 1
+fingerprint=$(sha256sum <"$origin")
+fingerprint=${fingerprint%% *}
+test ! -L "$store"
+partial=
+loop=
+cleanup() {
+    [ -z "$partial" ] || rm -rf "$partial"
+    [ -z "$loop" ] || /usr/sbin/losetup -d "$loop"
+}
+trap cleanup 0
+trap 'exit 1' INT TERM HUP
+if [ ! -d "$store" ]; then
+    partial=$(mktemp -d "$state/.ssd-view.XXXXXX")
+    printf '%s %s\n' "$sectors" "$fingerprint" >"$partial/origin"
+    dd if=/dev/zero of="$partial/cow" bs=512 count=1 seek=$((sectors+8191)) 2>/dev/null
+    mv "$partial" "$store"
+    partial=
+fi
+read -r saved_sectors saved_hash <"$store/origin"
+if [ "$saved_sectors" != "$sectors" ] || [ "$saved_hash" != "$fingerprint" ]; then
+    echo 'SSD origin changed; retained existing private view' >&2
+    exit 1
+fi
+test -f "$store/cow" && test ! -L "$store/cow"
+loop=$(/usr/sbin/losetup -f --show "$store/cow")
+dmsetup --noudevrules --noudevsync create "$name" --uuid "$uuid" --mode 0600 \
+    --addnodeoncreate --table "0 $sectors snapshot $origin $loop P 8"
+# dm holds the reference. The loop device detaches when the snapshot closes.
+/usr/sbin/losetup -d "$loop"
+loop=
+numbers=$(dmsetup info -c --noheadings --separator : -o major,minor "$name" | tr -d ' ')
+printf '%s %s\n' "${numbers%:*}" "${numbers#*:}" >/run/marble-fingerprint/ssd-device
+echo 'SSD listener copy-on-write view ready' 

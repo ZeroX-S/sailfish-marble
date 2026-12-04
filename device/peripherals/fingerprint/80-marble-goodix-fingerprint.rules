@@ -1,0 +1,1 @@
+SUBSYSTEM=="goodix_fp", KERNEL=="goodix_fp", OWNER="1000", GROUP="1000", MODE="0660"

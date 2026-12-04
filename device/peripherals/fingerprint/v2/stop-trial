@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+run=/run/marble-fingerprint
+if awk -v p="$run/binderfs" '$5 == p && / - binder / {seen=1} END {exit !seen}' /proc/self/mountinfo; then
+    umount "$run/binderfs"
+fi
+/usr/libexec/marble-fingerprint/ssd-view close
+rm -f "$run/backend-goodix" "$run/gatekeeper-ready" "$run/listeners-ready"

@@ -17,7 +17,7 @@ load-module module-systemd-login
 load-module module-position-event-sounds
 load-module module-role-cork
 # This board exposes HCI through the packaged bluebinder bridge.
-.ifexists /usr/sbin/bluebinder
+.ifexists /usr/libexec/marble-hal/bluebinder
 load-module module-bluetooth-policy
 load-module module-bluetooth-discover
 .endif

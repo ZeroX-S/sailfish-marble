@@ -1,0 +1,86 @@
+set -eu
+run=/run/marble-fingerprint
+export SYSTEMD_COLORS=0
+mkdir -p /sf
+mount -t ext4 /dev/sda /sf
+mount -t tmpfs tmpfs /sf/dev
+mount -t tmpfs tmpfs /sf/run
+mkdir -p /sf/run/dbus
+for name in null zero urandom random; do touch "/sf/dev/$name"; mount --bind "/dev/$name" "/sf/dev/$name"; done
+touch /sf/dev/binder
+mount --bind "$run/binderfs/binder" /sf/dev/binder
+for db in passwd group; do
+    # Preserve the stock users and replace only its Android identity,
+    # as in the production drop-in.
+    awk -F: '$1!="system"' "/sf/etc/$db" >"/tmp/test-$db"
+    grep '^system:' "$run/$db" >>"/tmp/test-$db"
+    mount --bind "/tmp/test-$db" "/sf/etc/$db"
+done
+touch /sf/etc/gbinder.conf
+mount --bind /usr/libexec/marble-fingerprint/gbinder.conf /sf/etc/gbinder.conf
+mount --bind /var/lib/marble-fingerprint/sailfish-fpd /sf/var/lib/sailfish-fpd
+mount -t proc proc /sf/proc
+mount -t sysfs -o ro sysfs /sf/sys
+chroot /sf /usr/bin/dbus-daemon --system --nofork --nopidfile >/dbus.log 2>&1 &
+bus=$!
+sleep 1
+chroot /sf /usr/bin/dbus-monitor --system --profile "type='method_call',interface='org.sailfishos.fingerprint1'" >/plugin-bus.log 2>&1 &
+observer=$!
+chroot /sf /usr/lib64/qt5/plugins/devicelock/encsfa --daemon >/plugin.log 2>&1 &
+plugin=$!
+chroot /sf /usr/bin/sailfish-fpd --verbose --log-to=stderr >/fpd.log 2>&1 &
+fpd=$!
+i=0
+until chroot /sf /usr/bin/busctl --system call org.sailfishos.fingerprint1 /org/sailfishos/fingerprint1 org.sailfishos.fingerprint1 GetState; do
+    i=$((i+1)); if [ "$i" -ge 7 ]; then grep -E "starting up|session|state changed|gatekeeper|sensor|remote object init failed" /fpd.log | head -40; exit 1; fi
+    sleep 1
+done
+chroot /sf /usr/bin/busctl --system introspect org.sailfishos.fingerprint1 /org/sailfishos/fingerprint1
+sleep 2
+grep -E "starting up|session|state changed|gatekeeper|sensor|remote object init failed" /fpd.log | head -40
+chroot /sf /usr/bin/busctl --system call org.sailfishos.fingerprint1 /org/sailfishos/fingerprint1 org.sailfishos.fingerprint1 GetState
+answer=$(chroot /sf /usr/bin/busctl --system call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus GetNameOwner s org.nemomobile.devicelock)
+owner=$(echo "$answer" | cut -d '"' -f 2)
+test -n "$owner"
+chroot /sf /usr/bin/busctl --system tree org.nemomobile.devicelock
+chroot /sf /usr/bin/busctl --system introspect org.nemomobile.devicelock /devicelock
+chroot /sf /usr/bin/busctl --system introspect org.nemomobile.devicelock /devicelock | grep -Ei 'finger|sensor|settings' || :
+awk -v owner="$owner" '$1 == "mc" && $4 == owner && $7 == "org.sailfishos.fingerprint1" && $8 == "GetState" { seen++ } END {print "stock encsfa GetState calls observed:", seen+0}' /plugin-bus.log
+chroot /sf /usr/bin/busctl --system call org.sailfishos.fingerprint1 /org/sailfishos/fingerprint1 org.sailfishos.fingerprint1 GetState | grep -F FPSTATE_INACTIVE
+cp /bin/busybox /sf/tmp/busybox
+cp /test-qml /sf/tmp/test-qml
+cp /test-sensor.qml /sf/tmp/test-sensor.qml
+QT_LOGGING_TO_CONSOLE=1 chroot /sf /tmp/busybox su -s /bin/sh -c '/tmp/test-qml /tmp/test-sensor.qml' defaultuser >/qml.log 2>&1 || { cat /qml.log; exit 1; }
+grep -F 'SETTINGS_HAS_SENSOR=' /qml.log || { cat /qml.log; exit 1; }
+# Side-by-side provenance control in the throwaway v1 image only.
+kill "$plugin"
+wait "$plugin" 2>/dev/null || :
+chroot /sf /usr/lib64/qt5/plugins/devicelock/encsfa-fpd --daemon >/dev/null 2>&1 &
+plugin=$!
+sleep 1
+answer=$(chroot /sf /usr/bin/busctl --system call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus GetNameOwner s org.nemomobile.devicelock)
+reference=$(echo "$answer" | cut -d '"' -f 2)
+test -n "$reference"
+test "$reference" != "$owner"
+QT_LOGGING_TO_CONSOLE=1 chroot /sf /tmp/busybox su -s /bin/sh -c '/tmp/test-qml /tmp/test-sensor.qml' defaultuser >/qml-control.log 2>&1
+grep 'SETTINGS_HAS_SENSOR=' /qml-control.log | sed 's/SETTINGS_HAS_SENSOR/CONFLICTING_RPM_CONTROL_HAS_SENSOR/'
+awk -v owner="$reference" '$1 == "mc" && $4 == owner && $7 == "org.sailfishos.fingerprint1" && $8 == "GetState" {seen=1} END {exit !seen}' /plugin-bus.log
+echo "conflicting RPM control called GetState"
+kill "$fpd" 2>/dev/null || :
+wait "$fpd" 2>/dev/null || :
+# Exercise the shipped slave's own command interface on a disposable root.
+test -f /session-fixture
+for phase in first fresh-handle; do
+    if [ "$phase" = fresh-handle ]; then
+        # Force the stock slave down its initial-setup deleteUser path
+        # for an identity already mapped by the preceding enrollment.
+        for f in /sf/var/lib/sailfish-fpd/password-handle-*; do
+            if [ -f "$f" ]; then mv "$f" /tmp/previous-fixture-handle; fi
+        done
+    fi
+    timeout 8 chroot /sf /usr/libexec/sailfish-fpd/fpslave --log-to=stderr --verbose --user=100000 --enroll=trial >/cli.log 2>&1 || :
+    if grep -q "doesn.t look like a HardwareAuthToken" /cli.log; then exit 1; fi
+    if grep -Fq "fpslave starting up" /cli.log; then echo "stock CLI started"; fi
+done
+kill "$observer" "$plugin" "$bus" 2>/dev/null || :
+echo STOCK_FPD_DBUS_PASS

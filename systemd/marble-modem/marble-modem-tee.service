@@ -1,0 +1,21 @@
+[Unit]
+Description=Optional isolated Qualcomm ssgtzd
+Requires=marble-modem-prepare.service
+After=marble-modem-prepare.service
+Before=marble-mss.service
+PartOf=marble-mss.service
+
+[Service]
+Type=simple
+PassEnvironment=MARBLE_MODEM_TEE
+RuntimeDirectory=marble-p3-tee
+RuntimeDirectoryMode=0700
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_CHROOT CAP_MKNOD CAP_CHOWN CAP_DAC_OVERRIDE CAP_SETUID CAP_SETGID CAP_FOWNER
+DevicePolicy=closed
+DeviceAllow=/dev/smcinvoke rwm
+RestrictAddressFamilies=AF_UNIX AF_QIPCRTR
+ExecStart=/usr/bin/unshare --mount --pid --fork --kill-child=SIGKILL /usr/libexec/marble-modem/run-tee
+ExecStartPost=/usr/libexec/marble-modem/wait-tee
+TimeoutStartSec=12
+TimeoutStopSec=5

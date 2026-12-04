@@ -1,0 +1,140 @@
+#!/bin/sh
+# Entry inside a fresh mount and PID namespace. systemd owns the whole process group.
+set -eu
+p=/usr/libexec/marble-fingerprint
+run=/run/marble-fingerprint
+root=$run/root
+views=/mnt/marble-hal
+state=/var/lib/marble-fingerprint
+mount --make-rprivate /
+for part in system vendor system_ext firmware_mnt; do
+    awk -v path="$views/$part" '$5 == path && $6 ~ /(^|,)ro(,|$)/ { ok = 1 } END { exit !ok }' /proc/self/mountinfo
+done
+mkdir -p "$root"
+mount -t tmpfs -o mode=0755,nosuid tmpfs "$root"
+mkdir -p "$root/dev/socket" "$root/proc" "$root/vendor/firmware_mnt" "$root/mnt/vendor/persist" "$root/data" "$run/binderfs"
+test -c "$run/binderfs/binder"
+node=$run/binderfs/binder
+chown 1000:1000 "$node"
+chmod 0600 "$node"
+for name in binder vndbinder; do
+    touch "$root/dev/$name"
+    mount --bind "$node" "$root/dev/$name"
+done
+hw=$run/binderfs/hwbinder
+test -c "$hw"
+chown 1000:1000 "$hw"
+chmod 0600 "$hw"
+touch "$root/dev/hwbinder"
+mount --bind "$hw" "$root/dev/hwbinder"
+for name in null zero random urandom goodix_fp uinput qseecom smcinvoke ion; do
+    if [ -c "/dev/$name" ]; then "$p/fp-runtime" device "/dev/$name" "$root/dev/$name"; fi
+done
+mkdir "$root/dev/dma_heap"
+for path in /dev/dma_heap/qcom,qseecom* /dev/dma_heap/system; do
+    if [ -c "$path" ]; then "$p/fp-runtime" device "$path" "$root/dev/dma_heap/${path##*/}"; fi
+done
+# Copy only the pinned loader closure. Android will discover only the Goodix legacy HAL.
+(cd "$views" && sha256sum -c "$p/OTA-SHA256SUMS" >/dev/null)
+while read -r digest source; do
+    case $source in system/system/*) target=${source#system/} ;; *) target=$source ;; esac
+    mkdir -p "$root/${target%/*}"
+    cp "$views/$source" "$root/$target"
+done < "$p/OTA-SHA256SUMS"
+chmod 0755 "$root/system/bin/bootstrap/linker64"
+mkdir -p "$root/linkerconfig"
+cp "$p/ld.config.txt" "$root/linkerconfig/ld.config.txt"
+(cd "$views/firmware_mnt" && sha256sum -c "$p/FW-SHA256SUMS" >/dev/null)
+mount --bind "$views/firmware_mnt" "$root/vendor/firmware_mnt"
+mount -o remount,bind,ro,nosuid,nodev,noexec "$root/vendor/firmware_mnt"
+ln -s /vendor/firmware_mnt "$root/firmware"
+# Only root owns the parents of these stable mounts.
+for sub in gf_data goodix fpdata persist tzstorage sailfish-fpd; do
+    [ ! -L "$state/$sub" ]
+    if [ ! -d "$state/$sub" ]; then mkdir -m 0700 "$state/$sub"; chown 1000:1000 "$state/$sub"; fi
+done
+for dir in "$state/persist/data" "$state/sailfish-fpd/templates"; do
+    [ ! -L "$dir" ]
+    if [ ! -d "$dir" ]; then mkdir -m 0700 "$dir"; chown 1000:1000 "$dir"; fi
+done
+mkdir -p "$root/data/vendor/goodix" "$root/data/vendor/gf_data" "$root/data/vendor_de/0/fpdata"
+mkdir -p "$root/data/vendor/tzstorage"
+mount --bind "$state/tzstorage" "$root/data/vendor/tzstorage"
+mount --bind "$state/goodix" "$root/data/vendor/goodix"
+mount --bind "$state/gf_data" "$root/data/vendor/gf_data"
+mount --bind "$state/fpdata" "$root/data/vendor_de/0/fpdata"
+mount --bind "$state/persist" "$root/mnt/vendor/persist"
+ln -s /mnt/vendor/persist "$root/persist"
+sysfp=/sys/bus/platform/devices/soc:xiaomi_fingerprint
+if [ -d "$sysfp" ]; then
+    mkdir -p "$root$sysfp"
+    mount --bind "$sysfp" "$root$sysfp"
+    mount -o remount,bind,ro,nosuid,nodev,noexec "$root$sysfp"
+fi
+mount -t proc -o ro,nosuid,nodev,noexec proc "$root/proc"
+cp "$p/hal.properties" "$root/dev/__properties__"
+chmod 0444 "$root/dev/__properties__"
+"$p/property-service" "$root/dev/__properties__" "$root/dev/socket/property_service" &
+props=$!
+"$p/servicemanager" "$node" &
+manager=$!
+"$p/hwmanager" "$hw" &
+hwmanager=$!
+"$p/startup-log" "$root/dev/socket/logdw" &
+logger=$!
+i=0
+while [ ! -S "$root/dev/socket/property_service" ] || [ ! -S "$root/dev/socket/logdw" ]; do
+    kill -0 "$props" "$manager" "$hwmanager" "$logger"
+    [ "$i" -lt 10 ] || exit 1
+    sleep 1
+    i=$((i+1))
+done
+for name in goodix_fp uinput qseecom smcinvoke dma_heap/qcom,qseecom; do
+    if [ -c "$root/dev/$name" ]; then echo "fingerprint node $name present"; else echo "fingerprint node $name absent"; fi
+done
+# Only qseecomd can see the SSD listener's copy-on-write device.
+mkdir -p "$root/dev/block"
+ssd=no
+if [ -c "$root/dev/qseecom" ] && "$p/ssd-view" open; then ssd=yes; fi
+# Give the root-stage listener only its own PID namespace's /proc.
+unshare -m -p -f sh -ec '
+    mount --make-rprivate /
+    mount -t proc -o ro,nosuid,nodev,noexec proc "$2/proc"
+    if [ "$3" = yes ]; then
+        mount -t tmpfs -o mode=0755,nosuid,noexec tmpfs "$2/dev/block"
+        path="$2/dev/block/platform/msm_sdcc.1/by-name"
+        mkdir -p "$path"
+        read -r maj min </run/marble-fingerprint/ssd-device
+        mknod "$path/ssd" b "$maj" "$min"
+        chmod 0600 "$path/ssd"
+    fi
+    exec "$1/fp-runtime" enter "$2" qsee >/dev/null 2>&1
+' sh "$p" "$root" "$ssd" &
+qsee=$!
+"$p/fp-runtime" enter "$root" gatekeeper >/dev/null 2>&1 &
+gk=$!
+"$p/gatekeeper" "$hw" "$node" &
+bridge=$!
+if [ -c "$root/dev/qseecom" ]; then
+    i=0
+    while [ ! -e "$run/listeners-ready" ] && kill -0 "$qsee" 2>/dev/null && [ "$i" -lt 60 ]; do
+        sleep 1
+        i=$((i+1))
+    done
+    if [ ! -e "$run/listeners-ready" ]; then echo "qseecomd listeners unconfirmed at fingerprint launch"; fi
+fi
+"$p/fp-runtime" enter "$root" fingerprint >/dev/null 2>&1 &
+hal=$!
+trap 'exit 0' TERM INT
+trap 'kill "$hal" "$gk" "$bridge" "$qsee" "$logger" "$hwmanager" "$manager" "$props" 2>/dev/null || :' 0
+# Keep the diagnostic HAL accessible when QTEE or the vendor Gatekeeper fails.
+while kill -0 "$hal" "$manager" "$hwmanager" "$props" "$logger"; do
+    if ! kill -0 "$qsee" 2>/dev/null && [ "${qsee_done:-no}" = no ]; then
+        rc=0; wait "$qsee" || rc=$?; echo "qseecomd launcher exited rc=$rc"; qsee_done=yes
+    fi
+    if [ "${gk_done:-no}" = no ] && ! kill -0 "$gk" 2>/dev/null; then
+        rc=0; wait "$gk" || rc=$?; echo "QTI Gatekeeper exited rc=$rc"; gk_done=yes
+    fi
+    sleep 1
+done
+exit 1

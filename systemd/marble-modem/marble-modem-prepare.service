@@ -11,6 +11,7 @@ RemainAfterExit=yes
 RuntimeDirectory=marble-p3
 RuntimeDirectoryMode=0700
 UMask=0077
+PassEnvironment=MARBLE_MODEM_SLOT MARBLE_MODEM_TEE
 ExecStart=/usr/libexec/marble-modem/modem-control prepare
 ExecStopPost=/usr/libexec/marble-modem/modem-control unstage
 TimeoutStartSec=60

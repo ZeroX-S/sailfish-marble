@@ -43,7 +43,13 @@ for daemon in qseecomd ssgtzd ssgqmigd; do
     if pgrep -x "$daemon" >/dev/null 2>&1; then process=present; fi
     case "$daemon" in
         qseecomd) endpoint=/dev/qseecom; type=character ;;
-        ssgtzd) endpoint=/dev/socket/ssgtzd; type=socket ;;
+        ssgtzd)
+            endpoint=/run/marble-p3-tee/socket/ssgtzd
+            type=socket
+            if pgrep -f '^/system/bin/bootstrap/linker64 /vendor/bin/ssgtzd($| )' >/dev/null 2>&1; then
+                process=present
+            fi
+            ;;
         ssgqmigd) endpoint=/dev/socket/ssgqmig; type=socket ;;
     esac
     visible=absent

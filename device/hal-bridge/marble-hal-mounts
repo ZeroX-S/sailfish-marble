@@ -167,8 +167,8 @@ start()
     [ -d "$root/vendor/etc/vintf" ]
     [ -x "$root/system_ext/bin/hwservicemanager" ]
 
-    mount_firmware firmware_mnt modem_b vfat ro,nodev,nosuid,noexec
-    mount_firmware bt_firmware bluetooth_b vfat ro,nodev,nosuid,noexec
+    mount_firmware firmware_mnt modem_b vfat ro,nodev,nosuid,noexec,fmask=0133,dmask=0022
+    mount_firmware bt_firmware bluetooth_b vfat ro,nodev,nosuid,noexec,fmask=0133,dmask=0022
     mount_firmware dsp dsp_b ext4 ro,noload,nodev,nosuid,noexec
     if unshare --mount "$libexec/seed-sensors"; then
         : > "$state/seed-ready"

@@ -1,0 +1,122 @@
+# Sourced by modem-control and run-tftp. The root-only receipt pins the selection
+# for the whole service transaction, even if the manager environment changes.
+slot_a_dir=$run/modem-a-ro
+slot_a_dev=/dev/disk/by-partlabel/modem_a
+slot_b_dir=$hal/firmware_mnt
+slot_mount_ok() {
+    [ -d "$1" ] && [ ! -L "$1" ] &&
+        awk -v path="$1" -v dev="${2:-}" '
+            $5 == path {
+                ok = ($6 ~ /(^|,)ro(,|$)/)
+                if (dev != "") {
+                    for (i = 7; i <= NF && $i != "-"; ++i) {}
+                    ok = ok && $3 == dev && $(i+1) == "vfat" &&
+                         $6 ~ /(^|,)nodev(,|$)/ && $6 ~ /(^|,)nosuid(,|$)/ &&
+                         $6 ~ /(^|,)noexec(,|$)/
+                }
+            }
+            END {exit !ok}' /proc/self/mountinfo
+}
+select_staged_modem() {
+    IFS= read -r modem_slot < "$run/modem-slot" || return 1
+    case "$modem_slot" in
+        a)
+            IFS= read -r mounted_dev < "$run/modem-a-device" || return 1
+            firmware=$slot_a_dir
+            slot_mount_ok "$firmware" "$mounted_dev"
+            ;;
+        b)
+            firmware=$slot_b_dir
+            slot_mount_ok "$firmware" ""
+            ;;
+        *) return 1 ;;
+    esac
+}
+
+stage_modem_firmware() {
+    modem_slot=${MARBLE_MODEM_SLOT-b}
+    case "$modem_slot" in
+        a|b) ;;
+        *) echo "MARBLE_MODEM_SLOT must be a or b" >&2; return 1 ;;
+    esac
+    for marker in modem-slot created-firmware modem-a-device; do
+        [ ! -e "$run/$marker" ] || { echo "stale modem staging: $marker" >&2; return 1; }
+    done
+    slot_mount_ok "$slot_b_dir" ""
+    firmware=$slot_b_dir
+    if [ "$modem_slot" = a ]; then
+        [ -b "$slot_a_dev" ]
+        hex=$(stat -Lc '%t:%T' "$slot_a_dev")
+        mounted_dev=$((0x${hex%:*})):$((0x${hex#*:}))
+        grep -Fxq 'PARTNAME=modem_a' "/sys/dev/block/$mounted_dev/uevent"
+        [ "$mounted_dev" != "$(findmnt -nr -M "$slot_b_dir" -o MAJ:MIN)" ]
+        if mountpoint -q "$slot_a_dir"; then return 1; fi
+        mkdir -m 0755 "$slot_a_dir"
+        printf '%s\n' "$mounted_dev" > "$run/modem-a-device"
+        mount -t vfat -o ro,nodev,nosuid,noexec,fmask=0133,dmask=0022 "$slot_a_dev" "$slot_a_dir"
+        slot_mount_ok "$slot_a_dir" "$mounted_dev"
+        firmware=$slot_a_dir
+        # The IPA firmware can survive an MSS stop. Refuse a mixed trial if
+        # the already-loaded IPA core could be running a different image.
+        if [ -d /sys/module/ipam ] || [ -c /dev/wwan_ioctl ]; then
+            (cd "$firmware" && sha256sum -c "$libexec/ipa-firmware.sha256") >/dev/null ||
+                { echo 'Slot A IPA differs and IPA is already loaded. Cold boot before this trial.' >&2; return 1; }
+        fi
+    else
+        (cd "$firmware" &&
+            sha256sum -c "$base/FIRMWARE-SHA256SUMS" &&
+            sha256sum -c "$libexec/ipa-firmware.sha256") >/dev/null
+    fi
+
+    : > "$run/created-firmware"
+    if [ "$modem_slot" = a ]; then
+        for file in modem.mdt modemr.jsn modem.b00 ipa_fws.mdt ipa_fws.b00; do
+            [ -s "$firmware/image/$file" ]
+        done
+        for file in "$firmware"/image/modem.mdt "$firmware"/image/modemr.jsn \
+                    "$firmware"/image/modem.b[0-9][0-9] "$firmware"/image/ipa_fws.mdt \
+                    "$firmware"/image/ipa_fws.b[0-9][0-9]; do
+            stage_modem_image "image/${file##*/}"
+        done
+    else
+        for manifest in "$base/FIRMWARE-SHA256SUMS" "$libexec/ipa-firmware.sha256"; do
+            while read -r hash image; do stage_modem_image "$image"; done < "$manifest"
+        done
+    fi
+    printf '%s\n' "$modem_slot" > "$run/modem-slot"
+    printf 'marble_modem_slot=%s|firmware=%s\n' "$modem_slot" "$firmware"
+}
+
+stage_modem_image() {
+    source=$firmware/$1
+    target=/lib/firmware/${1##*/}
+    [ -f "$source" ] && [ ! -L "$source" ] || return 1
+    if [ ! -e "$target" ] && [ ! -L "$target" ]; then
+        printf '%s\n' "$source" >> "$run/created-firmware"
+        ln -s "$source" "$target"
+    fi
+    cmp -s "$target" "$source" || {
+        echo "conflicting kernel firmware: $target" >&2
+        return 1
+    }
+}
+
+unstage_modem_firmware() {
+    rm -f "$run/modem-slot"
+    if [ -f "$run/created-firmware" ]; then
+        while read -r source; do
+            target=/lib/firmware/${source##*/}
+            if [ "$(readlink "$target" || :)" = "$source" ]; then rm "$target"; fi
+        done < "$run/created-firmware"
+        rm "$run/created-firmware"
+    fi
+    if [ -f "$run/modem-a-device" ]; then
+        if mountpoint -q "$slot_a_dir"; then
+            IFS= read -r mounted_dev < "$run/modem-a-device"
+            slot_mount_ok "$slot_a_dir" "$mounted_dev"
+            umount "$slot_a_dir"
+        fi
+        rmdir "$slot_a_dir"
+        rm "$run/modem-a-device"
+    fi
+}

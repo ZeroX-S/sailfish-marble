@@ -4,7 +4,11 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 [ "$$" = 1 ] || exit 1
 hal=/mnt/marble-hal
 seed=/run/marble-p3-efs/rfs
-root=/run/marble-p3/tftp-root
+run=/run/marble-p3
+root=$run/tftp-root
+libexec=/usr/libexec/marble-modem
+. "$libexec/modem-slot"
+select_staged_modem
 mount --make-rprivate /
 [ "$(findmnt -n -o FSTYPE -T "$seed")" = tmpfs ]
 mkdir -p "$root"
@@ -26,9 +30,10 @@ observer=/usr/libexec/marble-modem/tftp-observe.so
 : > "$root/tftp-observe.so"
 bind_ro "$observer" tftp-observe.so
 [ -d "$root/vendor/firmware_mnt" ] && [ ! -L "$root/vendor/firmware_mnt" ]
-bind_ro "$hal/firmware_mnt" vendor/firmware_mnt
-[ -d "$root/vendor/firmware_mnt/image/modem_pr" ]
+bind_ro "$firmware" vendor/firmware_mnt
 # Android RFS owns only the copies and the transient dump directories.
 cp -R -P "$seed/." "$root/mnt/vendor/persist/"
+# Stock Android creates a dump tree. Keep this equivalent entirely in RAM.
+mkdir -p "$root/data/vendor/tombstones/rfs/modem"
 chown -R 2903:2903 "$root/mnt/vendor/persist" "$root/data"
 exec /usr/libexec/marble-modem/enter-tftp "$root"

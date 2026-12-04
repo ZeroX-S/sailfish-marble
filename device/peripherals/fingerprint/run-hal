@@ -1,0 +1,75 @@
+#!/bin/sh
+# Entry inside a fresh mount and PID namespace. systemd owns the whole process group.
+set -eu
+p=/usr/libexec/marble-fingerprint
+run=/run/marble-fingerprint
+root=$run/root
+views=/mnt/marble-hal
+state=/var/lib/marble-fingerprint
+mount --make-rprivate /
+for part in system vendor system_ext firmware_mnt; do
+    awk -v path="$views/$part" '$5 == path && $6 ~ /(^|,)ro(,|$)/ { ok = 1 } END { exit !ok }' /proc/self/mountinfo
+done
+mount -t tmpfs -o mode=0700,nosuid tmpfs "$run"
+mkdir -p "$root/dev/socket" "$root/proc" "$root/vendor/firmware_mnt" "$root/mnt/vendor/persist" "$root/data" "$run/binderfs"
+mount -t binder -o max=3,nosuid,noexec binder "$run/binderfs"
+test -c "$run/binderfs/binder"
+node=$run/binderfs/binder
+chown 1000:1000 "$node"
+chmod 0600 "$node"
+for name in binder vndbinder; do
+    touch "$root/dev/$name"
+    mount --bind "$node" "$root/dev/$name"
+done
+for name in null zero random urandom goodix_fp qseecom smcinvoke ion; do
+    if [ -c "/dev/$name" ]; then "$p/fp-runtime" device "/dev/$name" "$root/dev/$name"; fi
+done
+mkdir "$root/dev/dma_heap"
+for path in /dev/dma_heap/*; do
+    if [ -c "$path" ]; then "$p/fp-runtime" device "$path" "$root/dev/dma_heap/${path##*/}"; fi
+done
+# Copy only the pinned loader closure. Android will discover only the Goodix legacy HAL.
+(cd "$views" && sha256sum -c "$p/OTA-SHA256SUMS" >/dev/null)
+while read -r digest source; do
+    case $source in system/system/*) target=${source#system/} ;; *) target=$source ;; esac
+    mkdir -p "$root/${target%/*}"
+    cp "$views/$source" "$root/$target"
+done < "$p/OTA-SHA256SUMS"
+chmod 0755 "$root/system/bin/bootstrap/linker64"
+mkdir -p "$root/linkerconfig"
+cp "$p/ld.config.txt" "$root/linkerconfig/ld.config.txt"
+(cd "$views/firmware_mnt" && sha256sum -c "$p/FW-SHA256SUMS" >/dev/null)
+mount --bind "$views/firmware_mnt" "$root/vendor/firmware_mnt"
+mount -o remount,bind,ro,nosuid,nodev,noexec "$root/vendor/firmware_mnt"
+ln -s /vendor/firmware_mnt "$root/firmware"
+# Only root owns the parents of these stable mounts.
+for sub in gf_data goodix fpdata persist; do
+    [ ! -L "$state/$sub" ]
+    if [ ! -d "$state/$sub" ]; then mkdir -m 0700 "$state/$sub"; chown 1000:1000 "$state/$sub"; fi
+done
+mkdir -p "$root/data/vendor/goodix" "$root/data/vendor/gf_data" "$root/data/vendor_de/0/fpdata"
+mount --bind "$state/goodix" "$root/data/vendor/goodix"
+mount --bind "$state/gf_data" "$root/data/vendor/gf_data"
+mount --bind "$state/fpdata" "$root/data/vendor_de/0/fpdata"
+mount --bind "$state/persist" "$root/mnt/vendor/persist"
+ln -s /mnt/vendor/persist "$root/persist"
+mount -t proc -o ro,nosuid,nodev,noexec proc "$root/proc"
+cp "$p/hal.properties" "$root/dev/__properties__"
+chmod 0444 "$root/dev/__properties__"
+"$p/property-service" "$root/dev/__properties__" "$root/dev/socket/property_service" &
+props=$!
+"$p/servicemanager" "$node" &
+manager=$!
+i=0
+while [ ! -S "$root/dev/socket/property_service" ]; do
+    kill -0 "$props" "$manager"
+    [ "$i" -lt 5 ] || exit 1
+    sleep 1
+    i=$((i+1))
+done
+"$p/fp-runtime" enter "$root" &
+hal=$!
+trap 'exit 0' TERM INT
+trap 'kill "$hal" "$manager" "$props" 2>/dev/null || :' 0
+while kill -0 "$hal" "$manager" "$props"; do sleep 1; done
+exit 1

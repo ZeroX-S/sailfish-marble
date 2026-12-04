@@ -45,6 +45,15 @@ bind "$r/binderfs/binder" dev/vndbinder
 bind "$r/properties" dev/__properties__
 mount -o remount,bind,ro "$root/dev/__properties__"
 bind "$r/socket" dev/socket
+# Bind the actual sockets into this namespace; keep their host directory private.
+for n in ssgtzd ssgtzd_opener qwes_ipc; do
+    socket=/run/marble-p3-tee/socket/$n
+    [ -S "$socket" ] && [ ! -L "$socket" ] || continue
+    [ ! -L "$root/dev/socket/$n" ]
+    [ ! -e "$root/dev/socket/$n" ] || [ -f "$root/dev/socket/$n" ]
+    : > "$root/dev/socket/$n"
+    bind "$socket" "dev/socket/$n"
+done
 bind "$r/data" data
 bind "$r/persist" mnt/vendor/persist
 # All Android processes share one PID namespace for peer identity and procfs.

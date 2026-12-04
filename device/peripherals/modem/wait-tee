@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+[ "${MARBLE_MODEM_TEE:-0}" = 1 ] || exit 0
+socket=/run/marble-p3-tee/socket/ssgtzd
+for attempt in 1 2 3 4 5; do
+    if awk -v path="$socket" '$4 == "00010000" && $8 == path {ok=1} END {exit !ok}' /proc/net/unix; then
+        echo 'marble_modem_tee=ssgtzd-listening'
+        exit 0
+    fi
+    sleep 1
+done
+echo 'marble_modem_tee=ssgtzd-listener-unavailable' >&2
+exit 1

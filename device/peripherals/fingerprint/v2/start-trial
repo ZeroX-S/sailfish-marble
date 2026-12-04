@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+run=/run/marble-fingerprint
+# The Android identity needed by fpslave is private to its systemd namespace.
+for db in passwd group; do
+    awk -F: '$1=="system" || $3==1000 { if ($1!="system" || $3!=1000) exit 1 }' "/etc/$db"
+    cp "/etc/$db" "$run/$db"
+    if ! grep -q '^system:' "$run/$db"; then
+        case $db in
+            passwd) echo 'system:x:1000:1000:Fingerprint HAL:/:/sbin/nologin' ;;
+            group) echo 'system:x:1000:' ;;
+        esac >> "$run/$db"
+    fi
+done
+mkdir -p "$run/binderfs"
+mount -t binder -o max=3,nosuid,noexec binder "$run/binderfs"
+exec /usr/bin/unshare -m -p -f /usr/libexec/marble-fingerprint/run-hal

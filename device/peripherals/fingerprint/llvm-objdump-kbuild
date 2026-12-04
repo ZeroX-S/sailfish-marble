@@ -1,0 +1,3 @@
+#!/bin/sh
+# Kbuild's CFI symbol generator recognizes BTI in this disassembly spelling.
+exec /work/android-source/prebuilts/clang/host/linux-x86/clang-r536225/bin/llvm-objdump -M no-aliases "$@"

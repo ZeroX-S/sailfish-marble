@@ -1,0 +1,94 @@
+#!/bin/sh
+set -eu
+export PATH=/bin
+/bin/busybox --install -s /bin
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+exec </dev/console >/dev/console 2>&1
+trap 'echo FP_QEMU_FAILED; poweroff -f' 0
+p=/usr/libexec/marble-fingerprint
+run=/run/marble-fingerprint
+test "$(uname -r)" = 5.10.245-gki-g992742f9cdcc
+taint=$(cat /proc/sys/kernel/tainted)
+echo module-start >/dev/kmsg
+insmod /goodix_tee.ko
+test -d /sys/module/goodix_tee
+test -d /sys/class/goodix_fp
+echo module-end >/dev/kmsg
+test "$(cat /proc/sys/kernel/tainted)" = "$taint"
+dmesg -r | sed -n '/module-start/,/module-end/p' >/module.log
+if grep -E '^<[0-4]>' /module.log; then exit 1; fi
+echo 'module load: no warning-level messages; kernel taint unchanged'
+dmesg | sed -n '/module-start/,/module-end/p'
+mkdir -p "$run" /var/lib/marble-fingerprint
+chmod 0700 /var/lib/marble-fingerprint
+for part in system vendor system_ext firmware_mnt; do
+    view=/mnt/marble-hal/$part
+    mkdir -p "$view"
+    mount --bind "$view" "$view"
+    mount -o remount,bind,ro "$view"
+done
+# A null-backed sensor node lets the unmodified blob pass open(2).
+# Its device ioctls still fail. The QEMU kernel supplies a real uinput driver.
+mknod /dev/goodix_fp c 1 3
+if [ "$(cat /test-mode)" = listeners ]; then mknod /dev/qseecom c 1 3; fi
+if [ "$(cat /test-mode)" = no-uinput ]; then rm -f /dev/uinput; fi
+"$p/start-trial" >/trial.log 2>&1 &
+pid=$!
+run=/proc/$pid/root/run/marble-fingerprint
+trap 'cat /trial.log; echo FP_QEMU_FAILED; poweroff -f' 0
+probe() { nsenter -t "$pid" -m "$p/probe-fp-aidl" "$1" /run/marble-fingerprint/binderfs/binder; }
+i=0
+while ! probe --props; do sleep 1; i=$((i+1)); [ "$i" -lt 72 ]; done
+test -c /run/marble-fingerprint/binderfs/binder
+test ! -e /run/marble-fingerprint/root/dev/socket
+test ! -e "$run/root/dev/input"
+test -z "$(find "$run/root/dev/block" -type b -print)"
+test "$(stat -c %a /var/lib/marble-fingerprint)" = 700
+if [ "$(cat /test-mode)" = fixture ]; then
+    probe --session
+    i=0
+    while [ ! -f "$run/gatekeeper-ready" ]; do sleep 1; i=$((i+1)); [ "$i" -lt 12 ]; done
+    nsenter -t "$pid" -m /gk-test test /run/marble-fingerprint/binderfs/binder
+    test -f /run/marble-fingerprint/backend-goodix
+    test -f /run/marble-fingerprint/gatekeeper-ready
+    test -c /run/marble-fingerprint/binderfs/binder
+    unshare -m sh /qemu-sailfish
+    for op in enroll verify deleteUser; do grep -F "fpslave HIDL $op request decoded" /trial.log; done
+elif [ "$(cat /test-mode)" = listeners ]; then
+    grep -F 'SSD listener copy-on-write view ready' /trial.log
+    read -r maj min </run/marble-fingerprint/ssd-device
+    mknod /dev/test-ssd b "$maj" "$min"
+    before=$(sha256sum </dev/sdb1)
+    printf QEMU-COW | dd of=/dev/test-ssd bs=8 count=1 conv=notrunc 2>/dev/null
+    test "$(head -c 8 /dev/test-ssd)" = QEMU-COW
+    test "$before" = "$(sha256sum </dev/sdb1)"
+    echo "SSD snapshot write isolated; origin digest unchanged"
+    grep -E 'qseecomd (starting listener threads|listener registration reported|listeners unconfirmed)' /trial.log
+    grep -F 'QSEECom_start_app(gfmar) fallback ret=' /trial.log
+    test ! -e "$run/backend-goodix"
+elif [ "$(cat /test-mode)" = qti-protocol ]; then
+    i=0
+    while ! grep -q 'QTI Gatekeeper exited rc=134' /trial.log; do sleep 1; i=$((i+1)); [ "$i" -lt 12 ]; done
+    test ! -e "$run/gatekeeper-ready"
+    grep -F '/dev/qseecom' /gk.trace | tail -2
+    grep -F 'SIGABRT' /gk.trace | tail -1
+    echo "QTI_NEGATIVE_PASS: real QTI refused missing keymaster with simulated listener readiness"
+elif [ "$(cat /test-mode)" = no-uinput ]; then
+    grep -F 'gf_hal_open=1014' /trial.log
+    if grep -q 'Goodix CA session entered' /trial.log; then exit 1; fi
+else
+    sleep 5
+    grep -F '"/vendor/lib64/hw/android.hardware.gatekeeper@1.0-impl-qti.so"' /gk.trace | tail -1
+    test -c "$run/root/dev/uinput"
+    grep -F 'Goodix CA session entered' /trial.log
+    grep -F 'QSEECom_start_app(gfmar) fallback ret=' /trial.log
+    test ! -e "$run/backend-goodix"
+    if probe --session; then exit 1; else test "$?" = 3; fi
+fi
+cat /trial.log
+kill "$pid"
+echo FP_QEMU_PASS
+trap - 0
+poweroff -f

@@ -1,7 +1,8 @@
 [Unit]
 Description=Start the Cape MSS against verified shadow storage
 BindsTo=marble-rmtfs-shadow.service marble-tftp-shadow.service
-After=marble-rmtfs-shadow.service marble-tftp-shadow.service
+Wants=marble-modem-tee.service
+After=marble-rmtfs-shadow.service marble-tftp-shadow.service marble-modem-tee.service
 
 [Service]
 Type=oneshot

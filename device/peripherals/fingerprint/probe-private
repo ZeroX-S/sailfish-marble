@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+p=/usr/libexec/marble-fingerprint
+case ${1:-} in --props|--session) ;; *) echo 'usage: probe-private --props|--session' >&2; exit 2 ;; esac
+pid=$(systemctl show -p MainPID --value marble-fp-hal.service)
+case $pid in ''|0|1|*[!0-9]*) exit 1 ;; esac
+exec /usr/bin/nsenter -t "$pid" -m "$p/probe-fp-aidl" "$1" /run/marble-fingerprint/binderfs/binder

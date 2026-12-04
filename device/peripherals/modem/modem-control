@@ -8,6 +8,7 @@ libexec=/usr/libexec/marble-modem
 mss=/sys/class/remoteproc/remoteproc2
 run=/run/marble-p3
 . "$libexec/run-bounded"
+. "$libexec/modem-slot"
 name() { [ "$(cat "$mss/name")" = 4080000.remoteproc-mss ] && [ "$(tr -d '\000' < "$mss/device/of_node/compatible")" = qcom,cape-modem-pas ]; }
 lookup() { run_timeout 5 "$base/jail/lib/ld-linux-aarch64.so.1" --library-path "$base/jail/lib" "$base/jail/bin/qrtr-lookup"; }
 case "${1:-}" in
@@ -31,28 +32,18 @@ case "${1:-}" in
             [ -n "$expected" ] && [ "$actual" = "$expected" ] || exit 1
             awk -v p="$hal/$p" '$5 == p && $6 ~ /(^|,)ro(,|$)/ {ok=1} END {exit !ok}' /proc/self/mountinfo
         done
-        (cd "$hal/firmware_mnt" &&
-            sha256sum -c "$base/FIRMWARE-SHA256SUMS" &&
-            sha256sum -c "$libexec/ipa-firmware.sha256") >/dev/null
         for p in rmtfs rmt_storage tftp_server qcrilNrd; do
             if pgrep -x "$p" >/dev/null; then echo "active $p" >&2; exit 1; fi
         done
         modprobe qrtr-smd
         lookup > "$run/services"
         awk '$1 == 14 || $1 == 4096 {busy=1} END {exit busy}' "$run/services"
-        : > "$run/created-firmware"
-        for manifest in "$base/FIRMWARE-SHA256SUMS" "$libexec/ipa-firmware.sha256"; do
-            while read -r hash image; do
-                target=/lib/firmware/${image##*/}
-                if [ ! -e "$target" ]; then
-                    ln -s "$hal/firmware_mnt/$image" "$target"
-                    echo "$image" >> "$run/created-firmware"
-                fi
-                cmp -s "$target" "$hal/firmware_mnt/$image"
-            done < "$manifest"
-        done
+        stage_modem_firmware
         modprobe msm_memshare
         modprobe msm_sharedmem
+        if [ "${MARBLE_MODEM_TEE:-0}" = 1 ] && [ ! -c /dev/smcinvoke ]; then
+            modprobe smcinvoke_mod || echo 'marble_modem_tee=smcinvoke-module-unavailable' >&2
+        fi
         udevadm settle --timeout=5
         count=0
         for uio in /sys/class/uio/uio*; do
@@ -67,6 +58,7 @@ case "${1:-}" in
         [ "$count" = 1 ]
         ;;
     start)
+        select_staged_modem
         name
         [ "$(cat "$mss/state")" = offline ]
         systemctl is-active --quiet marble-rmtfs-shadow.service
@@ -96,13 +88,10 @@ case "${1:-}" in
         rm "$run/owns-mss"
         ;;
     unstage)
-        [ -f "$run/created-firmware" ] || exit 0
-        name
-        [ "$(cat "$mss/state")" = offline ]
-        while read -r image; do
-            target=/lib/firmware/${image##*/}
-            if [ "$(readlink "$target" || :)" = "$hal/firmware_mnt/$image" ]; then rm "$target"; fi
-        done < "$run/created-firmware"
+        if [ -e "$run/created-firmware" ] || [ -e "$run/modem-a-device" ]; then
+            name && [ "$(cat "$mss/state")" = offline ] || exit 1
+        fi
+        unstage_modem_firmware
         ;;
     status)
         name
@@ -117,5 +106,5 @@ case "${1:-}" in
             rm -f "$run/reply"
         done
         ;;
-    *) echo "usage: modem-control prepare|start|stop|status" >&2; exit 2;;
+    *) echo "usage: modem-control prepare|start|stop|unstage|status" >&2; exit 2;;
 esac

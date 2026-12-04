@@ -1,0 +1,5 @@
+dir.fp = /vendor/bin
+[fp]
+namespace.default.isolated = true
+namespace.default.search.paths = /vendor/lib64:/system/lib64/bootstrap:/system/lib64:/system_ext/lib64
+namespace.default.permitted.paths = /vendor/lib64:/system/lib64:/system_ext/lib64

@@ -1,0 +1,66 @@
+#!/bin/sh
+set -eu
+export PATH=/bin
+/bin/busybox --install -s /bin
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+exec </dev/console >/dev/console 2>&1
+trap 'echo FP_QEMU_FAILED; poweroff -f' 0
+p=/usr/libexec/marble-fingerprint
+run=/run/marble-fingerprint
+test "$(uname -r)" = 5.10.245-gki-g992742f9cdcc
+taint=$(cat /proc/sys/kernel/tainted)
+echo module-start >/dev/kmsg
+insmod /goodix_tee.ko
+test -d /sys/module/goodix_tee
+test -d /sys/class/goodix_fp
+echo module-end >/dev/kmsg
+test "$(cat /proc/sys/kernel/tainted)" = "$taint"
+dmesg -r | sed -n '/module-start/,/module-end/p' >/module.log
+if grep -E '^<[0-4]>' /module.log; then exit 1; fi
+echo 'module load: no warning-level messages; kernel taint unchanged'
+dmesg | sed -n '/module-start/,/module-end/p'
+mkdir -p "$run" /var/lib/marble-fingerprint
+chmod 0700 /var/lib/marble-fingerprint
+for part in system vendor system_ext firmware_mnt; do
+    view=/mnt/marble-hal/$part
+    mkdir -p "$view"
+    mount --bind "$view" "$view"
+    mount -o remount,bind,ro "$view"
+done
+unshare -m -p -f "$p/run-hal" &
+pid=$!
+run=/proc/$pid/root/run/marble-fingerprint
+probe() { nsenter -t "$pid" -m "$p/probe-fp-aidl" "$1" /run/marble-fingerprint/binderfs/binder; }
+i=0
+while [ ! -d "$run/root/dev/socket" ]; do sleep 1; i=$((i+1)); [ "$i" -lt 10 ]; done
+/receive-logdw "$run/root/dev/socket/logdw" > /hal.log 2>&1 &
+receiver=$!
+while [ ! -S "$run/root/dev/socket/logdw" ]; do sleep 1; done
+chmod 0666 "$run/root/dev/socket/logdw"
+i=0
+while ! probe --props; do
+    i=$((i+1)); if [ "$i" -ge 5 ] || ! kill -0 "$pid"; then cat /hal.log; exit 1; fi
+    sleep 1
+done
+cat /hal.log
+if grep -Ei 'dlopen failed|cannot locate symbol|CANNOT LINK EXECUTABLE|SIGABRT|linker: [Ww]arning' /hal.log; then exit 1; fi
+test ! -e /run/marble-fingerprint/binderfs
+test ! -e "$run/root/dev/uinput"
+test ! -e "$run/root/dev/input"
+test ! -e "$run/root/dev/block"
+test "$(stat -c %a /var/lib/marble-fingerprint)" = 700
+echo 'private mounts and character device allowlist verified'
+if [ -f /session-fixture ]; then
+    probe --session
+else
+    grep -F "Failed to open device(/dev/goodix_fp)" /hal.log
+    test ! -e "$run/backend-goodix"
+    if probe --session; then exit 1; else test "$?" = 3; fi
+fi
+if [ -f /session-fixture ]; then nsenter -t "$pid" -m unshare -m sh /qemu-sailfish; fi
+kill "$pid" "$receiver"
+echo FP_QEMU_PASS
+trap - 0
+poweroff -f

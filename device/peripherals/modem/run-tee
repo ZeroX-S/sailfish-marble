@@ -1,0 +1,52 @@
+#!/bin/sh
+# Called in its own mount/PID namespace. QRTR remains in the host network namespace.
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+if [ "${MARBLE_MODEM_TEE:-0}" != 1 ]; then
+    echo 'marble_modem_tee=disabled'
+    exit 0
+fi
+[ "$$" = 1 ]
+hal=/mnt/marble-hal
+run=/run/marble-p3-tee
+root=$run/android
+libexec=/usr/libexec/marble-modem
+mount --make-rprivate /
+[ "$(findmnt -n -o FSTYPE -T "$run")" = tmpfs ]
+mkdir -m 0700 "$run/socket" "$root"
+mount -t tmpfs -o mode=0755,size=8m,nosuid tmpfs "$root"
+mkdir -p "$root/system" "$root/system_ext" "$root/vendor" "$root/dev/socket" "$root/data/vendor/qwes"
+bind_ro() {
+    mount --bind "$1" "$root/$2"
+    mount -o remount,bind,ro,nosuid,nodev "$root/$2"
+}
+system=$hal/system/system
+[ -d "$system/lib64" ] || system=$hal/system
+bind_ro "$system" system
+bind_ro "$hal/system_ext" system_ext
+bind_ro "$hal/vendor" vendor
+[ -d "$root/vendor/firmware_mnt" ] && [ ! -L "$root/vendor/firmware_mnt" ]
+bind_ro "$hal/firmware_mnt" vendor/firmware_mnt
+chown 1000:1000 "$root/data/vendor/qwes"
+mount --bind "$run/socket" "$root/dev/socket"
+chmod 0755 "$root/dev/socket"
+"$libexec/radio-properties" --seed "$root/dev/__properties__" "$system/build.prop" "$hal/vendor/build.prop"
+chmod 0444 "$root/dev/__properties__"
+
+for node in null zero random urandom smcinvoke; do
+    [ -c "/dev/$node" ] || continue
+    hex=$(stat -Lc '%t:%T' "/dev/$node")
+    major=$((0x${hex%:*}))
+    minor=$((0x${hex#*:}))
+    if [ "$node" = smcinvoke ]; then
+        grep -Fxq 'DEVNAME=smcinvoke' "/sys/dev/char/$major:$minor/uevent"
+    fi
+    mknod -m 0600 "$root/dev/$node" c "$major" "$minor"
+    chown 1000:1000 "$root/dev/$node"
+done
+if [ -c "$root/dev/smcinvoke" ]; then
+    echo 'marble_modem_tee=launch|smcinvoke=present'
+else
+    echo 'marble_modem_tee=launch|smcinvoke=absent'
+fi
+exec "$libexec/enter-tee" "$root" "$run/socket"
