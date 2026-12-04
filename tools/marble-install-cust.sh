@@ -33,7 +33,7 @@ fail() { echo "cust safety gate: $*" >&2; exit 1; }
 set --
 for f in /sys/class/block/*/uevent; do
     [ -r "$f" ] || continue
-    if grep -qx 'PARTNAME=cust' "$f"; then set -- "$@" "$f"; fi
+    if /bin/busybox grep -qx 'PARTNAME=cust' "$f"; then set -- "$@" "$f"; fi
 done
 [ "$#" -eq 1 ] || fail "expected exactly one PARTNAME=cust (found $#)"
 uevent=$1
@@ -79,7 +79,7 @@ else
     trap 'rm -f -- "${tmp_gz:-}" "${tmp_sha:-}" "${image_tmp:-}"' EXIT
     # Hash the uncompressed stream while retaining the compressed byte-exact image.
     set +e
-    "$script_dir/marble-ssh" "dd if=$(quote "$cust_dev") bs=4M 2>/dev/null" \
+    "$script_dir/marble-ssh" "/bin/busybox dd if=$(quote "$cust_dev") bs=4M 2>/dev/null" \
         | tee >(shasum -a 256 | awk '{print $1}' > "$tmp_sha") \
         | gzip -c > "$tmp_gz"
     statuses=(${PIPESTATUS[@]})
@@ -114,22 +114,23 @@ cust_dev=$("$script_dir/marble-ssh" "$remote_gate_cmd") || die 'cust identity ga
 flash_remote=$(cat <<'REMOTE'
 set -eu
 dev=$1 bytes=$2 digest=$3
+bb() { if [ -x /bin/busybox ]; then /bin/busybox "$@"; else "$@"; fi; }
 fail() { echo "cust flash: $*" >&2; exit 1; }
-tmp=$(mktemp /tmp/cust-image.XXXXXX)
-trap 'rm -f "$tmp"' EXIT
-cat > "$tmp.gz"
-gzip -t "$tmp.gz" || fail "compressed image stream is corrupt"
-gzip -dc "$tmp.gz" > "$tmp"
-actual=$(wc -c < "$tmp" | tr -d ' ')
+bb mkdir -p /tmp
+tmp=$(bb mktemp /tmp/cust-image.XXXXXX)
+trap 'bb rm -f "$tmp" "$tmp.gz"' EXIT
+bb cat > "$tmp.gz"
+bb gzip -t "$tmp.gz" || fail "compressed image stream is corrupt"
+actual=$(bb gzip -dc "$tmp.gz" | bb wc -c | bb tr -d ' ')
 [ "$actual" = "$bytes" ] || fail "decompressed image is $actual bytes, expected $bytes"
-actual_sha=$(sha256sum "$tmp" | awk '{print $1}')
+actual_sha=$(bb gzip -dc "$tmp.gz" | bb sha256sum | bb awk '{print $1}')
 [ "$actual_sha" = "$digest" ] || fail "transit image digest mismatch"
-gzip -dc "$tmp.gz" | dd of="$dev" bs=4M
-sync
+bb gzip -dc "$tmp.gz" | bb dd of="$dev" bs=4M
+bb sync
 # Full raw partition readback hash, including untouched trailing bytes.
-readback=$(dd if="$dev" bs=4M 2>/dev/null | sha256sum | awk '{print $1}')
+readback=$(bb dd if="$dev" bs=4M 2>/dev/null | bb sha256sum | bb awk '{print $1}')
 # The image is allowed to be shorter than cust: compare written prefix first.
-prefix=$(head -c "$bytes" "$dev" | sha256sum | awk '{print $1}')
+prefix=$(bb head -c "$bytes" "$dev" | bb sha256sum | bb awk '{print $1}')
 [ "$prefix" = "$digest" ] || fail "readback prefix SHA-256 mismatch (got $prefix)"
 printf 'CUST_FLASH_OK device=%s image_bytes=%s image_sha256=%s partition_sha256=%s\n' "$dev" "$bytes" "$digest" "$readback"
 REMOTE
