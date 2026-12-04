@@ -1,0 +1,11 @@
+--- a/src/plugins/ffmemless/plugin.c
++++ b/src/plugins/ffmemless/plugin.c
+@@ -680,7 +680,7 @@
+ 	 * Setup effects defined in system level ini file, this is ok to fail.
+ 	 * If there are effects with same name, they get overwritten.
+ 	 */
+-	if (ffm_setup_effects(ffm.sys_props, ffm.effects)) {
++	if (ffm.sys_props && ffm_setup_effects(ffm.sys_props, ffm.effects)) {
+ 		N_DEBUG (LOG_CAT "No system level effect settings");
+ 	}
+ 

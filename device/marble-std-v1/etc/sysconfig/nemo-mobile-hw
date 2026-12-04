@@ -1,0 +1,11 @@
+HOME=/home/defaultuser
+WAYLAND_DISPLAY=../../display/wayland-0
+QT_QPA_PLATFORM=wayland
+QT_IM_MODULE=Maliit
+MESA_VK_WSI_DEBUG=sw
+GALLIUM_DRIVER=zink
+MESA_LOADER_DRIVER_OVERRIDE=zink
+LIBGL_DRIVERS_PATH=/marble-gpu/lib/dri
+VK_DRIVER_FILES=/marble-gpu/share/vulkan/icd.d/marble-freedreno.json
+VK_ICD_FILENAMES=/marble-gpu/share/vulkan/icd.d/marble-freedreno.json
+QT_WAYLAND_DISABLE_WINDOWDECORATION=1

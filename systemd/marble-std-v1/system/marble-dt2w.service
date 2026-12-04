@@ -1,0 +1,14 @@
+[Unit]
+Description=Forward Goodix double taps to Sailfish MCE
+Requires=dbus.service mce.service
+After=dbus.service mce.service marble-hw-prep.service
+ConditionPathExists=/run/marble-hardware
+
+[Service]
+Type=simple
+ExecStart=/usr/local/libexec/marble-dt2w-daemon
+Restart=on-failure
+RestartSec=2s
+
+[Install]
+WantedBy=multi-user.target

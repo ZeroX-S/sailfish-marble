@@ -1,0 +1,15 @@
+[Unit]
+Description=DHCP for Marble USB ECM recovery
+DefaultDependencies=no
+BindsTo=marble-usb-ecm.service
+PartOf=marble-usb-ecm.service
+After=marble-usb-ecm.service
+Before=sysinit.target shutdown.target
+Conflicts=shutdown.target
+ConditionPathExists=/run/marble-hardware
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/udhcpd -f /etc/marble-usb-ecm-udhcpd.conf
+Restart=on-failure
+RestartSec=2s

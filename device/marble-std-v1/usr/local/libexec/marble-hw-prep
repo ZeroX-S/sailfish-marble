@@ -1,0 +1,57 @@
+#!/bin/sh
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+ready_cnss() {
+    modprobe cnss2 &&
+        modprobe qca_cld3_qca6490 &&
+        printf '1\n' > /sys/kernel/cnss/fs_ready
+}
+
+start_adsp() {
+    firmware=/sys/firmware/devicetree/base/soc/qcom,msm-adsp-loader/adsp-fw-name
+    [ "$(tr -d '\000' < "$firmware")" = adsp2.mdt ] || return 1
+    modprobe qcom_q6v5_pas && modprobe qti_battery_charger_main || return 1
+    for attempt in 1 2 3 4 5; do
+        for name in /sys/class/remoteproc/remoteproc*/name; do
+            [ -r "$name" ] || continue
+            IFS= read -r processor < "$name"
+            [ "$processor" = 3000000.remoteproc-adsp ] || continue
+            node=${name%/name}
+            IFS= read -r state < "$node/state"
+            if [ "$state" = offline ]; then
+                printf 'adsp2.mdt\n' > "$node/firmware" || return 1
+                (printf 'start\n' > "$node/state") &
+                start_pid=$!
+                waited=0
+                while kill -0 "$start_pid" 2>/dev/null; do
+                    if [ "$waited" -ge 18 ]; then
+                        kill "$start_pid" 2>/dev/null || :
+                        return 1
+                    fi
+                    sleep 1
+                    waited=$((waited + 1))
+                done
+                wait "$start_pid" || return 1
+            fi
+            IFS= read -r state < "$node/state"
+            [ "$state" = running ] || return 1
+            IFS= read -r selected < "$node/firmware"
+            [ "$selected" = adsp2.mdt ] || return 1
+            return 0
+        done
+        sleep 1
+    done
+    return 1
+}
+status=0
+modprobe goodix_core || status=1
+modprobe msm_drm || status=1
+if ready_cnss; then
+    start_adsp || { printf '%s\n' 'Marble ADSP failed to start.' >&2; status=1; }
+    modprobe qcom-hv-haptics || status=1
+else
+    printf '%s\n' 'Marble CNSS barrier failed. ADSP startup was skipped.' >&2
+    status=1
+fi
+exit "$status"

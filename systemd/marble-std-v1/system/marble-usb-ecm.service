@@ -1,0 +1,22 @@
+[Unit]
+Description=Marble USB ECM recovery
+DefaultDependencies=no
+Requires=sys-kernel-config.mount
+Wants=marble-usb-ecm-dhcp.service
+After=sys-kernel-config.mount
+Before=marble-usb-ecm-dhcp.service sysinit.target shutdown.target
+Conflicts=shutdown.target
+ConditionPathExists=/run/marble-hardware
+
+[Service]
+Type=simple
+RuntimeDirectory=marble-usb-ecm
+RuntimeDirectoryMode=0700
+ExecStartPre=/usr/local/libexec/marble-usb-ecm-setup
+ExecStart=/usr/local/libexec/marble-dropbearmulti dropbear -F -E -s -j -k -p 192.168.231.1:2222 -r /var/lib/marble-usb-ecm/host-key
+Restart=on-failure
+RestartSec=2s
+TimeoutStartSec=20s
+
+[Install]
+WantedBy=sysinit.target

@@ -1,0 +1,16 @@
+[Unit]
+Description=Order Marble Qualcomm firmware consumers
+DefaultDependencies=no
+After=systemd-modules-load.service
+Before=local-fs-pre.target sysinit.target basic.target shutdown.target
+Conflicts=shutdown.target
+ConditionPathExists=/run/marble-hardware
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=55s
+ExecStart=/usr/local/libexec/marble-hw-prep
+
+[Install]
+WantedBy=sysinit.target

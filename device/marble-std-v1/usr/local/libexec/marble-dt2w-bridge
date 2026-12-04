@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+[ "$#" -eq 1 ] && [ "$1" = --pending ] || exit 2
+mce_call() {
+    /usr/bin/busctl --system --timeout=2s call com.nokia.mce \
+        /com/nokia/mce/request com.nokia.mce.request "$@"
+}
+IFS= read -r enabled < /sys/class/touch/touch_dev/gesture_double_tap_enabled
+[ "$enabled" = 1 ] || exit 0
+action=$(mce_call get_config s /system/osso/dsm/powerkey/actions_gesture4)
+[ "$action" = 'v s "unblank"' ] || exit 0
+display=$(mce_call get_display_status)
+[ "$display" = 's "off"' ] || exit 0
+mce_call req_display_state_on
+printf '%s\n' 'marble_dt2w=wake-requested|source=goodix'

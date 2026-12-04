@@ -1,0 +1,48 @@
+#!/bin/sh
+set -eu
+umask 077
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+udc=a600000.dwc3
+role=/sys/class/usb_role/a600000.ssusb-role-switch/role
+gadget=/sys/kernel/config/usb_gadget/marble_rescue
+
+for second in 1 2 3 4 5 6 7 8 9 10; do
+    if [ -r "$role" ]; then
+        IFS= read -r current < "$role"
+        if [ "$current" = none ]; then printf 'device\n' > "$role"; fi
+    fi
+    [ ! -d "/sys/class/udc/$udc" ] || break
+    sleep 1
+done
+[ -d "/sys/class/udc/$udc" ]
+
+mkdir -p "$gadget"
+if [ -z "$(cat "$gadget/UDC")" ]; then
+    printf '0x18d1\n' > "$gadget/idVendor"
+    printf '0xd001\n' > "$gadget/idProduct"
+    printf '0xef\n' > "$gadget/bDeviceClass"
+    printf '0x02\n' > "$gadget/bDeviceSubClass"
+    printf '0x01\n' > "$gadget/bDeviceProtocol"
+    mkdir -p "$gadget/strings/0x409" "$gadget/configs/c.1" \
+        "$gadget/functions/acm.GS0" "$gadget/functions/ecm.usb0"
+    printf 'Marble Sailfish recovery\n' > "$gadget/strings/0x409/product"
+    printf 'Sailfish OS\n' > "$gadget/strings/0x409/manufacturer"
+    printf 'marble-sailfish\n' > "$gadget/strings/0x409/serialnumber"
+    printf '02:00:00:4d:00:01\n' > "$gadget/functions/ecm.usb0/host_addr"
+    printf '02:00:00:4d:00:02\n' > "$gadget/functions/ecm.usb0/dev_addr"
+    [ -L "$gadget/configs/c.1/acm.GS0" ] ||
+        ln -s "$gadget/functions/acm.GS0" "$gadget/configs/c.1/acm.GS0"
+    [ -L "$gadget/configs/c.1/ecm.usb0" ] ||
+        ln -s "$gadget/functions/ecm.usb0" "$gadget/configs/c.1/ecm.usb0"
+    printf '%s\n' "$udc" > "$gadget/UDC"
+fi
+[ "$(cat "$gadget/UDC")" = "$udc" ]
+[ "$(cat "$gadget/functions/ecm.usb0/ifname")" = usb0 ]
+ip link set dev usb0 up
+ip address replace 192.168.231.1/30 dev usb0
+
+state=/var/lib/marble-usb-ecm
+mkdir -p -m 0700 "$state"
+[ -s "$state/host-key" ] ||
+    /usr/local/libexec/marble-dropbearmulti dropbearkey -t ed25519 -f "$state/host-key"
+[ -s /root/.ssh/authorized_keys ]

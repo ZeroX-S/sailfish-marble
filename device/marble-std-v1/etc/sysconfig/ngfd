@@ -1,0 +1,2 @@
+NGF_CONF_PATH=/usr/share/ngfd
+NGF_PLUGIN_PATH=/usr/lib64/ngf
