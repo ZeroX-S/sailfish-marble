@@ -1,6 +1,5 @@
 #!/bin/sh
 set -eu
-bb=/usr/local/libexec/marble-netboot/busybox
 hal=${MARBLE_HAL_ROOT:?use the verified slot-B HAL storage probe}
 camera=/vendor/bin/hw/vendor.qti.camera.provider@2.7-service_64
 allocator=/vendor/bin/hw/vendor.qti.hardware.display.allocator-service
@@ -29,8 +28,9 @@ if [ "${1:-}" = --vendor ] || [ "${1:-}" = --allocator ]; then
     if [ -d /dev/dma_heap ]; then mount --bind /dev/dma_heap "$android/dev/dma_heap"; fi
     program=$camera
     if [ "$1" = --allocator ]; then program=$allocator; fi
-    exec chroot "$android" /busybox env \
+    exec env \
         LD_LIBRARY_PATH=/vendor/lib64:/vendor/lib64/hw:/system/lib64/bootstrap:/system/lib64:/system_ext/lib64 \
+        chroot "$android" \
         /system/bin/bootstrap/linker64 "$program"
 fi
 
@@ -40,6 +40,7 @@ fi
 grep -Fxq ID=sailfishos /etc/sailfish-release
 bundle=$(CDPATH='' cd "$(dirname "$0")" && pwd)
 (cd "$bundle" && sha256sum -c SHA256SUMS >/dev/null)
+. "$bundle/run-timeout.sh"
 lock=/run/marble-camera-provider.lock
 test -x "$hal$camera"
 test -r /sys/class/video4linux/video0/name
@@ -89,7 +90,7 @@ cleanup() {
         fi
     fi
     if [ -n "$nodes" ]; then
-        for node in "$nodes/"*; do [ ! -e "$node" ] || "$bb" unlink "$node"; done
+        for node in "$nodes/"*; do [ ! -e "$node" ] || unlink "$node"; done
         rmdir "$nodes"
     fi
     rmdir "$lock"
@@ -114,12 +115,11 @@ for _ in 1 2 3 4 5; do
 done
 test -S "$android/dev/socket/property_service"
 kill -0 "$property_service"
-install -m 0700 "$bb" "$android/busybox"
 for path in /sys/class/video4linux/* /sys/bus/media/devices/* /sys/class/kgsl/kgsl-3d0; do
     [ -r "$path/dev" ] || continue
     name=${path##*/}
     IFS=: read -r major minor < "$path/dev"
-    "$bb" mknod -m 0600 "$nodes/$name" c "$major" "$minor"
+    mknod -m 0600 "$nodes/$name" c "$major" "$minor"
     : > "$android/dev/$name"
 done
 mount -t binder binder "$fds"
@@ -163,7 +163,7 @@ for firmware in "$firmware_dir/CAMERA_ICP.mdt" "$firmware_dir"/CAMERA_ICP.b[0-9]
 done
 grep -Fqx PARTNAME=persist /sys/class/block/sdf7/uevent
 IFS=: read -r major minor < /sys/class/block/sdf7/dev
-"$bb" mknod -m 0600 "$nodes/persist" b "$major" "$minor"
+mknod -m 0600 "$nodes/persist" b "$major" "$minor"
 mkdir "$scope/persist"
 mount -t ext4 -o ro,noload,nosuid,nodev,noexec "$nodes/persist" "$scope/persist"
 persist_mounted=yes
@@ -179,7 +179,7 @@ printf 'marble_camera_calibration_files=%s|source=persist-readonly\n' "$firmware
 umount "$scope/persist"
 persist_mounted=
 printf 'marble_camera_icp_firmware=staged|files=%s\n'  "$(wc -l < "$firmware_added" | tr -d '[:space:]')"
-"$bb" unshare -m /bin/sh "$0" --allocator "$android" "$nodes" "$fds" > "$scope/allocator.log" 2>&1 &
+unshare -m /bin/sh "$0" --allocator "$android" "$nodes" "$fds" > "$scope/allocator.log" 2>&1 &
 allocator_pid=$!
 for _ in 1 2 3 4 5; do
     kill -0 "$allocator_pid"
@@ -187,15 +187,20 @@ for _ in 1 2 3 4 5; do
     sleep 1
 done
 grep -q '^marble_hwbinder_allocator=registered' "$scope/registry.log"
-"$bb" unshare -m /bin/sh "$0" --vendor "$android" "$nodes" "$fds" > "$scope/provider.log" 2>&1 &
+unshare -m /bin/sh "$0" --vendor "$android" "$nodes" "$fds" > "$scope/provider.log" 2>&1 &
 provider=$!
-for _ in $(seq 1 24); do
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24; do
     kill -0 "$provider"
     if grep -q '^marble_hwbinder_provider=registered' "$scope/registry.log"; then break; fi
     sleep 1
 done
 grep -q '^marble_hwbinder_provider=registered' "$scope/registry.log"
-"$bb" timeout -s KILL 18 "$loader" --library-path "$bundle/lib" "$bundle/bin/probe-camera-provider" "$fds/marble-hwbinder"
+rc=0
+run_timeout 18 "$loader" --library-path "$bundle/lib" "$bundle/bin/probe-camera-provider" \
+    "$fds/marble-hwbinder" > "$scope/ids.log" || rc=$?
+cat "$scope/ids.log"
+test "$rc" -eq 0
+grep -Fxq 'marble_camera_ids=ready|count=7' "$scope/ids.log"
 for index in 0 1 2 3; do
     grep -F "marble_camera_property=updated|name=persist.vendor.camera.modulename$index.info|" "$scope/property.log"
 done

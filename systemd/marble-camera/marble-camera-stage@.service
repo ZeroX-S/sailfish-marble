@@ -1,0 +1,14 @@
+[Unit]
+Description=Opt-in Marble Camera3 staged probe
+After=marble-native-sensors.service
+ConditionPathIsMountPoint=/mnt/marble-hal/vendor
+ConditionPathExists=/mnt/marble-hal/vendor/firmware/CAMERA_ICP.mdt
+ConditionPathExists=/sys/class/video4linux/video0/name
+
+[Service]
+Type=oneshot
+User=root
+UMask=0077
+Environment=MARBLE_HAL_ROOT=/mnt/marble-hal
+ExecStart=/usr/libexec/marble-camera-suspend-v1/camera/probe-native-camera-stage.sh %i
+TimeoutStartSec=300

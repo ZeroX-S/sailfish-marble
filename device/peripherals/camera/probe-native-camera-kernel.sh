@@ -5,7 +5,6 @@ test "$#" -eq 1
 test "$(id -u)" -eq 0
 test "$(cat /proc/sys/kernel/random/boot_id)" = "$1"
 grep -Fxq ID=sailfishos /etc/sailfish-release
-bb=/usr/local/libexec/marble-netboot/busybox
 bundle=$(CDPATH='' cd "$(dirname "$0")" && pwd)
 test "$(cat "$bundle/kernel.release")" = "$(uname -r)"
 (cd "$bundle" && sha256sum -c SHA256SUMS >/dev/null)
@@ -13,7 +12,7 @@ test "$(cat "$bundle/kernel.release")" = "$(uname -r)"
 while IFS= read -r module; do
     name=$(printf '%s' "${module%.ko}" | tr '-' '_')
     if [ ! -d "/sys/module/$name" ]; then
-        "$bb" insmod "$bundle/modules/$module"
+        modprobe "$name"
         printf 'marble_camera_module_loaded=%s\n' "$name"
     fi
 done < "$bundle/modules.load"
@@ -47,5 +46,12 @@ for path in /sys/class/video4linux/v4l-subdev*; do
     printf 'marble_camera_v4l=%s|name=%s|dev=%s\n' "${path##*/}" "$name" "$(cat "$path/dev")"
 done
 test "$sensors" -eq 4
-test -r /sys/bus/media/devices/media0/dev
+test "$subdevices" -eq 24
+media_devices=0
+for path in /sys/bus/media/devices/media*; do
+    [ -r "$path/dev" ] || continue
+    printf 'marble_camera_media=%s|dev=%s\n' "${path##*/}" "$(cat "$path/dev")"
+    media_devices=$((media_devices + 1))
+done
+test "$media_devices" -eq 2
 printf 'marble_camera_kernel=ready|mode=device-enumeration|sensors=%s|subdevices=%s\n' "$sensors" "$subdevices"

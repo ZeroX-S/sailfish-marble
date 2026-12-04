@@ -41,7 +41,8 @@ test -x "$bundle/lib/ld-linux-aarch64.so.1"
 cc -O2 -Wall -Wextra -Werror -static "$platform/camera-property-service.c" -o "$bundle/bin/camera-property-service"
 cc -O2 -Wall -Wextra -Werror -static "$platform/../bluetooth/create-hwbinder.c" -o "$bundle/bin/create-hwbinder"
 install -m 0755 "$platform/probe-native-camera-provider.sh" "$bundle/"
-(cd "$bundle" && sha256sum bin/* lib/* probe-native-camera-provider.sh > SHA256SUMS)
+install -m 0644 "$platform/run-timeout.sh" "$bundle/"
+(cd "$bundle" && sha256sum bin/* lib/* probe-native-camera-provider.sh run-timeout.sh > SHA256SUMS)
 mkdir "$output"
 tar -C "$bundle" -czf "$output/marble-native-camera-provider.tar.gz" .
 (cd "$output" && sha256sum marble-native-camera-provider.tar.gz > SHA256SUMS)
