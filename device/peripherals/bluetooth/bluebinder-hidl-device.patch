@@ -1,0 +1,86 @@
+--- a/bluebinder.c
++++ b/bluebinder.c
+@@ -681,7 +681,7 @@
+     gbinder_remote_object_remove_handler(proxy->remote, proxy->death_id);
+     gbinder_remote_object_unref(proxy->remote);
+ 
+-    asprintf(&fqname, "%s/%s", proxy->protocol->service_name, proxy->protocol->service_slot);
++    fqname = g_strdup_printf("%s/%s", proxy->protocol->service_name, proxy->protocol->service_slot);
+ 
+     int retries = 0;
+     while (retries < 10) {
+@@ -698,7 +698,7 @@
+         retries++;
+     }
+ 
+-    free(fqname);
++    g_free(fqname);
+ 
+     if (!proxy->remote) goto failed;
+ 
+@@ -1144,40 +1144,47 @@
+     proxy.own_hci_index = -1;
+     proxy.global_bt_rfkill_index = -1;
+ 
+-    proxy.sm = gbinder_servicemanager_new(GBINDER_DEFAULT_BINDER);
+-    if (!proxy.sm) {
+-        fprintf(stderr, "Failed to connect to %s servicemanager\n", GBINDER_DEFAULT_BINDER);
+-        return 1;
++    gboolean hidl_only = argc == 3 && !strcmp(argv[1], "--hidl-device");
++    if (argc != 1 && !hidl_only) {
++        fprintf(stderr, "usage: %s [--hidl-device PATH]\n", argv[0]);
++        return 2;
+     }
+ 
+-    fqname = g_strdup_printf("%s/%s", protocol_aidl.service_name, protocol_aidl.service_slot);
+-    proxy.remote = gbinder_remote_object_ref
+-        (gbinder_servicemanager_get_service_sync(proxy.sm, fqname, &status));
+-    g_free(fqname);
++    if (!hidl_only) {
++        proxy.sm = gbinder_servicemanager_new(GBINDER_DEFAULT_BINDER);
++        if (proxy.sm) {
++            fqname = g_strdup_printf("%s/%s", protocol_aidl.service_name, protocol_aidl.service_slot);
++            proxy.remote = gbinder_remote_object_ref
++                (gbinder_servicemanager_get_service_sync(proxy.sm, fqname, &status));
++            g_free(fqname);
++        }
++    }
+ 
+     if (proxy.remote) {
+         printf("Connected to AIDL bluetooth service\n");
+         proxy.protocol = &protocol_aidl;
+-        proxy.binder_client = gbinder_client_new(proxy.remote, protocol_aidl.service_iface);
+     } else {
+         gbinder_servicemanager_unref(proxy.sm);
+-        proxy.sm = gbinder_servicemanager_new(BINDER_BLUETOOTH_SERVICE_DEVICE);
+-
+-        fqname = g_strdup_printf("%s/%s", protocol_hidl.service_name, protocol_hidl.service_slot);
+-        proxy.remote = gbinder_remote_object_ref
+-            (gbinder_servicemanager_get_service_sync(proxy.sm, fqname, &status));
+-        g_free(fqname);
+-
++        proxy.sm = hidl_only ? gbinder_servicemanager_new2(argv[2], "hidl", "hidl") :
++            gbinder_servicemanager_new(BINDER_BLUETOOTH_SERVICE_DEVICE);
++        if (proxy.sm) {
++            fqname = g_strdup_printf("%s/%s", protocol_hidl.service_name, protocol_hidl.service_slot);
++            proxy.remote = gbinder_remote_object_ref
++                (gbinder_servicemanager_get_service_sync(proxy.sm, fqname, &status));
++            g_free(fqname);
++        }
+         if (proxy.remote) {
+             printf("Connected to HIDL bluetooth service\n");
+             proxy.protocol = &protocol_hidl;
+-            proxy.binder_client = gbinder_client_new(proxy.remote, protocol_hidl.service_iface);
+         }
+     }
++    if (proxy.remote) {
++        proxy.binder_client = gbinder_client_new(proxy.remote, proxy.protocol->service_iface);
++    }
+ 
+     if (!proxy.binder_client) {
+         fprintf(stderr, "Failed to connect to bluetooth binder service\n");
+-        g_main_loop_quit(proxy.loop);
++        err = 1;
+         goto unref;
+     }
+ 

@@ -1,0 +1,100 @@
+--- a/ipc/gpr-lite.c
++++ b/ipc/gpr-lite.c
+@@ -378,15 +378,12 @@
+ {
+ 	struct gpr_device *adev = to_gpr_device(dev);
+ 	struct gpr_driver *adrv;
+-	struct gpr *gpr = dev_get_drvdata(adev->dev.parent);
+ 
++	/* The service remains registered until the GPR device is removed. */
+ 	if (dev->driver) {
+ 		adrv = to_gpr_driver(dev->driver);
+ 		if (adrv->remove)
+ 			adrv->remove(adev);
+-		spin_lock(&gpr->svcs_lock);
+-		idr_remove(&gpr->svcs_idr, adev->svc_id);
+-		spin_unlock(&gpr->svcs_lock);
+ 	}
+ 
+ 	return 0;
+@@ -413,11 +410,21 @@
+ };
+ EXPORT_SYMBOL_GPL(gprbus);
+ 
++static void gpr_remove_service(struct gpr *gpr, uint16_t svc_id)
++{
++	unsigned long flags;
++
++	spin_lock_irqsave(&gpr->svcs_lock, flags);
++	idr_remove(&gpr->svcs_idr, svc_id);
++	spin_unlock_irqrestore(&gpr->svcs_lock, flags);
++}
++
+ static int gpr_add_device(struct device *dev, struct device_node *np,
+ 			  const struct gpr_device_id *id)
+ {
+ 	struct gpr *gpr = dev_get_drvdata(dev);
+ 	struct gpr_device *adev = NULL;
++	unsigned long flags;
+ 	int ret;
+ 
+ 	adev = kzalloc(sizeof(*adev), GFP_KERNEL);
+@@ -434,28 +441,35 @@
+ 	else
+ 		strscpy(adev->name, id->name, GPR_NAME_SIZE);
+ 
+-	dev_set_name(&adev->dev, "gprsvc:%s:%x:%x", adev->name,
+-		     id->domain_id, id->svc_id);
+-
++	device_initialize(&adev->dev);
+ 	adev->dev.bus = &gprbus;
+ 	adev->dev.parent = dev;
+ 	adev->dev.of_node = np;
+ 	adev->dev.release = gpr_dev_release;
+-	adev->dev.driver = NULL;
+ 
+-	spin_lock(&gpr->svcs_lock);
+-	idr_alloc(&gpr->svcs_idr, adev, id->svc_id,
+-		  id->svc_id + 1, GFP_ATOMIC);
+-	spin_unlock(&gpr->svcs_lock);
++	ret = dev_set_name(&adev->dev, "gprsvc:%s:%x:%x", adev->name,
++			   id->domain_id, id->svc_id);
++	if (ret)
++		goto put_device;
++
++	spin_lock_irqsave(&gpr->svcs_lock, flags);
++	ret = idr_alloc(&gpr->svcs_idr, adev, id->svc_id,
++			id->svc_id + 1, GFP_ATOMIC);
++	spin_unlock_irqrestore(&gpr->svcs_lock, flags);
++	if (ret < 0)
++		goto put_device;
+ 
+ 	dev_info(dev, "Adding GPR dev: %s\n", dev_name(&adev->dev));
+ 
+-	ret = device_register(&adev->dev);
+-	if (ret) {
+-		dev_err(dev, "device_register failed: %d\n", ret);
+-		put_device(&adev->dev);
+-	}
++	ret = device_add(&adev->dev);
++	if (!ret)
++		return 0;
+ 
++	gpr_remove_service(gpr, adev->svc_id);
++	dev_err(dev, "device_add failed: %d\n", ret);
++
++put_device:
++	put_device(&adev->dev);
+ 	return ret;
+ }
+ 
+@@ -558,6 +572,9 @@
+ static int gpr_remove_device(struct device *dev, void *null)
+ {
+ 	struct gpr_device *adev = to_gpr_device(dev);
++	struct gpr *gpr = dev_get_drvdata(dev->parent);
++
++	gpr_remove_service(gpr, adev->svc_id);
+ 	device_unregister(&adev->dev);
+ 	return 0;
+ }

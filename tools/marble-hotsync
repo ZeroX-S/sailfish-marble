@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+    printf 'Usage: %s LOCAL_FILE_OR_DIR /ABSOLUTE_PHONE_TARGET\n' "${0##*/}"
+}
+
+if [[ $# -eq 1 && $1 == --help ]]; then
+    usage
+    exit 0
+fi
+if [[ $# -ne 2 ]]; then
+    usage >&2
+    exit 2
+fi
+
+source_path=$1
+target=$2
+while [[ $source_path == */ && $source_path != / ]]; do source_path=${source_path%/}; done
+if [[ -L $source_path || ( ! -f $source_path && ! -d $source_path ) ]]; then
+    printf 'Expected a regular file or directory: %s\n' "$source_path" >&2
+    exit 2
+fi
+if [[ -d $source_path ]]; then
+    source_path=$(cd -- "$source_path" && pwd -P)
+fi
+case "$target" in
+    //*|*/|*/./*|*/../*|*/.|*/..) usage >&2; exit 2 ;;
+    /*) ;;
+    *) usage >&2; exit 2 ;;
+esac
+
+source_name=${source_path##*/}
+if [[ -z $source_name ]]; then
+    printf 'Specify a source below the local filesystem root.\n' >&2
+    exit 2
+fi
+source_parent=$(dirname -- "$source_path")
+tool_dir=$(cd -- "$(dirname -- "$0")" && pwd)
+
+# SSH passes one command string to the login shell. Quote each word for /bin/sh.
+quote() {
+    local escaped=${1//\'/\'\\\'\'}
+    printf "'%s'" "$escaped"
+}
+
+remote_script=$(cat <<'REMOTE'
+set -eu
+target=$1
+source_name=$2
+receipt=$3
+boot_id=/proc/sys/kernel/random/boot_id
+
+fail() {
+    printf 'marble-hotsync: %s\n' "$*" >&2
+    exit 1
+}
+
+check_boot() {
+    IFS= read -r current_boot < "$boot_id"
+    [ "$current_boot" = "$original_boot" ] || fail "boot_id changed"
+}
+
+IFS= read -r original_boot < "$boot_id"
+[ -n "$original_boot" ] || fail "boot_id unavailable"
+parent=${target%/*}
+stage=$(mktemp -d "${parent:-/}/.marble-hotsync.XXXXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+trap 'exit 1' HUP INT TERM
+
+mkdir "$stage/tree"
+cat > "$stage/payload.tar"
+[ "$(tail -c "${#receipt}" "$stage/payload.tar")" = "$receipt" ] || fail "incomplete tar stream"
+# The receipt follows the tar end-of-archive records.
+if command -v tar >/dev/null 2>&1; then
+    tar -xopf "$stage/payload.tar" -C "$stage/tree"
+else
+    busybox tar -xopf "$stage/payload.tar" -C "$stage/tree"
+fi
+staged=$stage/tree/$source_name
+[ ! -L "$staged" ] || fail "unexpected symlink at archive root"
+[ ! -L "$target" ] || fail "target is a symlink"
+if [ -d "$staged" ]; then
+    [ ! -e "$target" ] || [ -d "$target" ] || fail "directory target has a different type"
+elif [ -f "$staged" ]; then
+    [ ! -e "$target" ] || [ -f "$target" ] || fail "file target has a different type"
+else
+    fail "archive is missing its file or directory"
+fi
+
+check_boot
+if [ -d "$target" ]; then
+    exchange=/usr/local/libexec/marble-rename-exchange
+    if [ -x "$exchange" ]; then
+        "$exchange" "$staged" "$target"
+    elif command -v exch >/dev/null 2>&1; then
+        exch "$staged" "$target"
+    else
+        fail "directory replacement requires $exchange or exch"
+    fi
+else
+    mv -fT -- "$staged" "$target"
+fi
+check_boot
+printf 'Synced %s (boot_id=%s)\n' "$target" "$original_boot"
+REMOTE
+)
+
+receipt=marble-hotsync-complete-$RANDOM-$RANDOM
+{
+    COPYFILE_DISABLE=1 tar -cf - -C "$source_parent" -- "$source_name" &&
+        printf '%s' "$receipt"
+} | "$tool_dir/marble-ssh" \
+    "sh -c $(quote "$remote_script") marble-hotsync $(quote "$target") $(quote "$source_name") $(quote "$receipt")"

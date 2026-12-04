@@ -1,0 +1,73 @@
+--- a/src/egl/drivers/dri2/platform_wayland.c
++++ b/src/egl/drivers/dri2/platform_wayland.c
+@@ -2287,6 +2287,8 @@
+    presentation_handle_clock_id,
+ };
+ 
++static const struct wl_shm_listener shm_listener;
++
+ static void
+ registry_handle_global_drm(void *data, struct wl_registry *registry,
+                            uint32_t name, const char *interface,
+@@ -2330,6 +2332,28 @@
+    .global_remove = registry_handle_global_remove,
+ };
+ 
++/* Kopper can present through Vulkan WSI even on a compositor that only
++ * advertises shared-memory buffers. Use those formats for EGLConfigs. */
++static void
++registry_handle_global_kopper(void *data, struct wl_registry *registry,
++                              uint32_t name, const char *interface,
++                              uint32_t version)
++{
++   struct dri2_egl_display *dri2_dpy = data;
++
++   if (strcmp(interface, wl_shm_interface.name) == 0) {
++      dri2_dpy->wl_shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
++      wl_shm_add_listener(dri2_dpy->wl_shm, &shm_listener, dri2_dpy);
++   } else {
++      registry_handle_global_drm(data, registry, name, interface, version);
++   }
++}
++
++static const struct wl_registry_listener registry_listener_kopper = {
++   .global = registry_handle_global_kopper,
++   .global_remove = registry_handle_global_remove,
++};
++
+ static void
+ dri2_wl_setup_swap_interval(_EGLDisplay *disp)
+ {
+@@ -2688,8 +2712,9 @@
+       wl_display_dispatch_pending(dri2_dpy->wl_dpy);
+ 
+    dri2_dpy->wl_registry = wl_display_get_registry(dri2_dpy->wl_dpy_wrapper);
+-   wl_registry_add_listener(dri2_dpy->wl_registry, &registry_listener_drm,
+-                            dri2_dpy);
++   const struct wl_registry_listener *listener =
++      disp->Options.Zink ? &registry_listener_kopper : &registry_listener_drm;
++   wl_registry_add_listener(dri2_dpy->wl_registry, listener, dri2_dpy);
+ 
+    if (roundtrip(dri2_dpy) < 0)
+       goto cleanup;
+@@ -2735,7 +2760,10 @@
+    if (!dri2_create_screen(disp))
+       goto cleanup;
+ 
+-   if (!dri2_setup_device(disp, false)) {
++   /* A display-only DRM device may expose no render node.  Kopper uses
++    * Vulkan's device selection and WSI independently of the EGLDevice. */
++   const bool fdless_kopper = dri2_dpy->kopper && dri2_dpy->fd_render_gpu < 0;
++   if (!dri2_setup_device(disp, fdless_kopper)) {
+       _eglError(EGL_NOT_INITIALIZED, "DRI2: failed to setup EGLDevice");
+       goto cleanup;
+    }
+@@ -3129,7 +3157,7 @@
+    struct dri2_egl_display *dri2_dpy = data;
+    int visual_idx = dri2_wl_visual_idx_from_shm_format(format);
+ 
+-   if (visual_idx == -1)
++   if (visual_idx == -1 || dri2_dpy->wl_dmabuf)
+       return;
+ 
+    BITSET_SET(dri2_dpy->formats.formats_bitmap, visual_idx);

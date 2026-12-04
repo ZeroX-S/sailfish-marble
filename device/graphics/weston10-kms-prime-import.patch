@@ -1,0 +1,68 @@
+--- a/libweston/backend-drm/drm-internal.h
++++ b/libweston/backend-drm/drm-internal.h
+@@ -348,6 +348,7 @@
+ 	/* Used by gbm fbs */
+ 	struct gbm_bo *bo;
+ 	struct gbm_surface *gbm_surface;
++	uint32_t imported_scanout_handle;
+ 
+ 	/* Used by dumb fbs */
+ 	void *map;
+--- a/libweston/backend-drm/fb.c
++++ b/libweston/backend-drm/fb.c
+@@ -48,6 +48,10 @@
+ {
+ 	if (fb->fb_id != 0)
+ 		drmModeRmFB(fb->fd, fb->fb_id);
++	if (fb->imported_scanout_handle) {
++		struct drm_gem_close request = { .handle = fb->imported_scanout_handle };
++		drmIoctl(fb->fd, DRM_IOCTL_GEM_CLOSE, &request);
++	}
+ 	free(fb);
+ }
+ 
+@@ -396,7 +400,28 @@
+ 		weston_log("bo geometry out of bounds\n");
+ 		goto err_free;
+ 	}
++
++	/*
++	 * A render-only GBM driver can export a DMA-BUF without owning a
++	 * display-device GEM handle. Import the single-plane renderer output
++	 * on the KMS fd before registering it as a framebuffer.
++	 */
++	if (type == BUFFER_GBM_SURFACE && fb->num_planes == 1 &&
++	    (fb->handles[0] == UINT32_MAX || fb->handles[0] == 0)) {
++		int dma_fd = gbm_bo_get_fd(bo);
++		int ret;
+ 
++		if (dma_fd < 0)
++			goto err_free;
++		ret = drmPrimeFDToHandle(fb->fd, dma_fd, &fb->imported_scanout_handle);
++		close(dma_fd);
++		if (ret != 0) {
++			fb->imported_scanout_handle = 0;
++			goto err_free;
++		}
++		fb->handles[0] = fb->imported_scanout_handle;
++	}
++
+ 	if (drm_fb_addfb(backend, fb) != 0) {
+ 		if (type == BUFFER_GBM_SURFACE)
+ 			weston_log("failed to create kms fb: %s\n",
+@@ -404,12 +429,14 @@
+ 		goto err_free;
+ 	}
+ 
++	if (fb->imported_scanout_handle)
++		weston_log("marble_kms_scanout=registered|method=prime-import\n");
+ 	gbm_bo_set_user_data(bo, fb, drm_fb_destroy_gbm);
+ 
+ 	return fb;
+ 
+ err_free:
+-	free(fb);
++	drm_fb_destroy(fb);
+ 	return NULL;
+ }
+ #endif

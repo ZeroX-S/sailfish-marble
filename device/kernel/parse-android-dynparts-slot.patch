@@ -1,0 +1,20 @@
+--- a/main.cpp
++++ b/main.cpp
+@@ -13,13 +13,13 @@
+ constexpr std::string_view kDmPrefix = "dynpart-";
+ 
+ int main(int argc, char* argv[]) {
+-  if (argc != 2) {
+-    cerr << "Usage: dmsetup create --concise \"$(" << argv[0] << " device)\""
+-         << endl;
++  if (argc != 3 || (argv[2][0] != 'a' && argv[2][0] != 'b') || argv[2][1] != '\0') {
++    cerr << "Usage: " << argv[0] << " device a|b" << endl;
+     return 1;
+   }
+ 
+-  auto metadata = ReadMetadata(argv[1], 0);
++  const char slot = argv[2][0];
++  auto metadata = ReadMetadata(argv[1], slot == 'a' ? 0 : 1);
+   if (!metadata) {
+     cerr << "Failed to parse metadata from \"" << argv[1] << "\"" << endl;
+     return 1;

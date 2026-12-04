@@ -1,0 +1,12 @@
+[Unit]
+Description=Marble SSC accelerometer and orientation
+ConditionPathExists=/marble-net/session-kept
+Requires=dbus.service
+After=dbus.service
+
+[Service]
+Type=notify
+NotifyAccess=all
+TimeoutStartSec=35s
+TimeoutStopSec=20s
+ExecStart=/usr/local/libexec/marble-native-sensors

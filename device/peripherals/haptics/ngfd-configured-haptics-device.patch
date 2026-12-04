@@ -1,0 +1,126 @@
+diff --git a/src/plugins/ffmemless/plugin.c b/src/plugins/ffmemless/plugin.c
+index 7131e78..e2c5d50 100644
+--- a/src/plugins/ffmemless/plugin.c
++++ b/src/plugins/ffmemless/plugin.c
+@@ -88,6 +88,12 @@ static int ffm_setup_device(const NProplist *props, int *dev_fd)
+ 		N_DEBUG (LOG_CAT "%s found with value \"%s\"",
+ 					FFM_DEVFILE_KEY, device_file);
+ 		*dev_fd = ffmemless_evdev_file_open(device_file, ffm.features);
++		if (*dev_fd >= 0 && !ffmemless_has_feature(FF_CONSTANT, ffm.features) &&
++		    !ffmemless_has_feature(FF_RUMBLE, ffm.features) &&
++		    !ffmemless_has_feature(FF_PERIODIC, ffm.features)) {
++			ffmemless_evdev_file_close(*dev_fd);
++			*dev_fd = -1;
++		}
+ 		/* do a fall back to automatic search, in case open fails */
+ 		if (*dev_fd == -1) {
+ 			N_DEBUG (LOG_CAT "%s is not a valid event device",
+@@ -249,7 +255,8 @@ static int ffm_setup_default_effect(GHashTable *effects, int dev_fd)
+ 							N_HAPTIC_EFFECT_DEFAULT);
+ 	if (!data) {
+ 		data = g_new0(struct ffm_effect_data, 1);
+-		data->id = 1;
++		data->id = -1;
++		data->repeat = 1;
+ 		ff.id = -1;
+ 		g_hash_table_insert(effects, g_strdup(N_HAPTIC_EFFECT_DEFAULT),
+ 				data);
+@@ -276,8 +283,10 @@ static int ffm_setup_default_effect(GHashTable *effects, int dev_fd)
+ 		ff.u.rumble.strong_magnitude = NGF_DEFAULT_RMAGNITUDE;
+ 		ff.u.rumble.weak_magnitude = NGF_DEFAULT_RMAGNITUDE;
+ 	}
++	data->playback_time = ff.replay.length;
+ 	if (ffm.cache_effects) {
+ 		memcpy(&data->cached_effect, &ff, sizeof(ff));
++		return 0;
+ 	}
+ 	if (ffmemless_upload_effect(&ff, dev_fd)) {
+ 		N_DEBUG (LOG_CAT "%s effect load failed", N_HAPTIC_EFFECT_DEFAULT);
+@@ -479,15 +488,14 @@ static int ffm_setup_effects(const NProplist *props, GHashTable *effects)
+ 			continue;
+ 		}
+ 
+-		/* Finally load the effect */
+-		if (ffmemless_upload_effect(&ff, ffm.dev_file)) {
++		/* A custom waveform reports its duration only when uploaded. */
++		if ((!ffm.cache_effects || custom_data_applied) &&
++		    ffmemless_upload_effect(&ff, ffm.dev_file)) {
+ 			N_DEBUG (LOG_CAT "%s effect loading failed",
+ 							key);
+ 			goto ffm_eff_error1;
+ 		}
+ 
+-		/* If the id was -1, kernel has updated it with valid value */
+-		data->id = ff.id;
+ 		/* Calculate the playback time */
+ 		if (ff.type == FF_PERIODIC && ff.u.periodic.waveform == FF_CUSTOM) {
+ 			data->playback_time = ff.u.periodic.custom_data[1] * 1000
+@@ -500,13 +508,17 @@ static int ffm_setup_effects(const NProplist *props, GHashTable *effects)
+ 		}
+ 
+ 		if (ffm.cache_effects) {
+-			// custom data is not needed after upload and would point anyway to stack
++			/* Keep templates in userspace until they are played. */
+ 			if (custom_data_applied) {
++				if (ffmemless_erase_effect(ff.id, ffm.dev_file))
++					goto ffm_eff_error1;
+ 				ff.u.periodic.custom_data = NULL;
+ 				ff.u.periodic.custom_len = 0;
+ 			}
++			ff.id = -1;
+ 			memcpy(&data->cached_effect, &ff, sizeof(ff));
+ 		}
++		data->id = ff.id;
+ 
+ 		N_DEBUG (LOG_CAT "Created effect %s with id %d", key, data->id);
+ 		N_DEBUG (LOG_CAT "Parameters:\n"
+@@ -556,8 +568,9 @@ gboolean ffm_playback_done(gpointer userdata)
+ 
+ 	N_DEBUG (LOG_CAT "Effect id %d completed", data->id);
+ 
+-	if (ffm.cache_effects) {
++	if (ffm.cache_effects && data->cached_effect.id >= 0) {
+ 		ffmemless_erase_effect(data->cached_effect.id, ffm.dev_file);
++		data->cached_effect.id = -1;
+ 	}
+ 	data->poll_id = 0;
+ 	n_sink_interface_complete(data->iface, data->request);
+@@ -577,10 +590,15 @@ static int ffm_play(struct ffm_effect_data *data, int play)
+ 		}
+ 		N_DEBUG (LOG_CAT "Starting playback %d", data->id);
+ 	} else {
++		N_DEBUG (LOG_CAT "Stopping playback %d", data->id);
+ 		if (ffm.cache_effects) {
++			if (data->cached_effect.id < 0)
++				return TRUE;
++			ffmemless_play(data->cached_effect.id, ffm.dev_file, 0);
+ 			ffmemless_erase_effect(data->cached_effect.id, ffm.dev_file);
++			data->cached_effect.id = -1;
++			return TRUE;
+ 		}
+-		N_DEBUG (LOG_CAT "Stopping playback %d", data->id);
+ 	}
+ 
+ 	if (ffm.cache_effects) {
+@@ -589,7 +607,8 @@ static int ffm_play(struct ffm_effect_data *data, int play)
+ 
+ 		if (play) {
+ 			data->cached_effect.id = -1;
+-			if (data->cached_effect.type == FF_PERIODIC) {
++			if (data->cached_effect.type == FF_PERIODIC &&
++			    data->cached_effect.u.periodic.waveform == FF_CUSTOM) {
+ 				custom_data[0] = data->customEffectId;
+ 				custom_data_applied = TRUE;
+ 				data->cached_effect.u.periodic.custom_data = custom_data;
+@@ -803,9 +822,8 @@ N_PLUGIN_LOAD(plugin)
+ 		.stop       = ffm_sink_stop
+ 	};
+ 
+-	/* Checking if there is a device, no point in loading plugin if not..*/
+-	device_fd = ffmemless_evdev_file_search(ffm.features);
+-	if (device_fd < 0) {
++	/* Use the same device selection during initialization and playback. */
++	if (ffm_setup_device(props, &device_fd) < 0) {
+ 		N_DEBUG (LOG_CAT "No force feedback device, stopping plugin");
+ 		return FALSE;
+ 	}

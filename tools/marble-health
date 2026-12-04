@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# -ne 0 ]]; then
+    printf 'Usage: %s\n' "${0##*/}"
+    [[ $# -eq 1 && $1 == --help ]]
+    exit
+fi
+
+tool_dir=$(cd -- "$(dirname -- "$0")" && pwd)
+exec "$tool_dir/marble-ssh" 'sh -s' <<'REMOTE'
+set -eu
+export LC_ALL=C
+
+read -r uptime_seconds _ < /proc/uptime
+read -r boot_id < /proc/sys/kernel/random/boot_id
+printf 'uptime_seconds=%s\nboot_id=%s\n' "$uptime_seconds" "$boot_id"
+
+# Native netboot can start these processes outside systemd units.
+for service in lipstick connman wpa mce dsme sailjaild; do
+    case "$service" in
+        connman) process=connmand ;;
+        wpa) process=wpa_supplicant ;;
+        dsme) process=dsme-server ;;
+        *) process=$service ;;
+    esac
+    if pids=$(pidof "$process") && [ -n "$pids" ]; then
+        printf '%s=running (pid %s)\n' "$service" "$pids"
+    else
+        printf '%s=stopped\n' "$service"
+    fi
+done
+
+for interface in wlan0 wlp1s0; do
+    if addresses=$(ip -o addr show dev "$interface" 2>/dev/null); then
+        printf '%s\n' "$addresses" | awk -v dev="$interface" '
+            $3 == "inet" || $3 == "inet6" { print dev "_ip=" $4; found = 1 }
+            END { if (!found) print dev "_ip=none" }'
+    else
+        printf '%s_ip=unavailable\n' "$interface"
+    fi
+done
+
+services=unavailable
+if reply=$(busctl --system --timeout=2s call net.connman / net.connman.Manager GetServices 2>/dev/null); then
+    services=$(printf '%s\n' "$reply" | awk '
+        $1 == "a(oa{sv})" && $2 ~ /^[0-9]+$/ { count = $2; exit }
+        END { print (count == "" ? "unavailable" : count) }')
+fi
+printf 'connman_services=%s\n' "$services"
+
+printf 'Failed systemd units\n'
+if failed=$(timeout 2 systemctl --system --failed --no-legend --no-pager --plain 2>/dev/null); then
+    printf '%s\n' "${failed:-none}"
+else
+    printf 'unavailable\n'
+fi
+
+awk '/^MemFree:/ { printf "ram_free_kib=%s\n", $2 }
+     /^MemAvailable:/ { printf "ram_available_kib=%s\n", $2 }' /proc/meminfo
+REMOTE

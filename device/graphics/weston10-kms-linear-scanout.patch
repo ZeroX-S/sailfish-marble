@@ -1,0 +1,19 @@
+--- a/libweston/backend-drm/drm-gbm.c
++++ b/libweston/backend-drm/drm-gbm.c
+@@ -192,6 +192,16 @@
+ 	if (!fmt) {
+ 		weston_log("format 0x%x not supported by output %s\n",
+ 			   output->gbm_format, output->base.name);
++		return;
++	}
++
++	/* KGSL and the display controller use separate kernel interfaces.
++	 * Require linear buffers when testing their shared scanout path. */
++	if (getenv("MARBLE_DRM_LINEAR_SCANOUT")) {
++		output->gbm_surface =
++			gbm_surface_create(gbm, mode->width, mode->height,
++					   output->gbm_format,
++					   output->gbm_bo_flags | GBM_BO_USE_LINEAR);
+ 		return;
+ 	}
+ 

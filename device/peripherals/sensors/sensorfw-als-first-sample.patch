@@ -1,0 +1,54 @@
+diff --git a/sensors/alssensor/alssensor.cpp b/sensors/alssensor/alssensor.cpp
+--- a/sensors/alssensor/alssensor.cpp
++++ b/sensors/alssensor/alssensor.cpp
+@@ -37,7 +37,8 @@
+ ALSSensorChannel::ALSSensorChannel(const QString& id) :
+         AbstractSensorChannel(id),
+         DataEmitter<TimedUnsigned>(1),
+-        previousValue_(0,0)
++        previousValue_(0,0),
++        initialReadingPending_(1)
+ #ifdef PROVIDE_CONTEXT_INFO
+         ,service(QDBusConnection::systemBus()),
+         isDarkProperty(service, "Environment.IsDark"),
+@@ -113,6 +114,7 @@
+ bool ALSSensorChannel::start()
+ {
+     qCInfo(lcSensorFw) << id() << "Starting ALSSensorChannel";
++    initialReadingPending_.storeRelease(1);
+ 
+     if (AbstractSensorChannel::start()) {
+         marshallingBin_->start();
+@@ -136,9 +138,11 @@
+ 
+ void ALSSensorChannel::emitData(const TimedUnsigned& value)
+ {
+-    if (value.value_ != previousValue_.value_) {
+-        previousValue_.value_ = value.value_;
++    const bool initial = initialReadingPending_.fetchAndStoreOrdered(0) != 0;
++    const bool changed = initial || value.value_ != previousValue_.value_;
++    previousValue_ = value;
+ 
++    if (changed) {
+         writeToClients((const void*)(&value), sizeof(value));
+     }
+ 
+diff --git a/sensors/alssensor/alssensor.h b/sensors/alssensor/alssensor.h
+--- a/sensors/alssensor/alssensor.h
++++ b/sensors/alssensor/alssensor.h
+@@ -27,6 +27,7 @@
+ #define ALS_SENSOR_CHANNEL_H
+ 
+ #include <QObject>
++#include <QAtomicInt>
+ 
+ #include "deviceadaptor.h"
+ #include "abstractsensor.h"
+@@ -92,6 +93,7 @@
+ 
+ private:
+     TimedUnsigned                 previousValue_;
++    QAtomicInt                    initialReadingPending_;
+     Bin*                          filterBin_;
+     Bin*                          marshallingBin_;
+     DeviceAdaptor*                alsAdaptor_;

@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+KEY="${MARBLE_SSH_KEY:-/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble/native-basics-20261203/marble-ecm-ed25519}"
+HOST="${MARBLE_SSH_HOST:-192.168.231.1}"
+PORT="${MARBLE_SSH_PORT:-2222}"
+
+exec ssh -T \
+    -o BatchMode=yes \
+    -o ConnectTimeout=4 \
+    -o ServerAliveInterval=2 \
+    -o ServerAliveCountMax=3 \
+    -o StrictHostKeyChecking=no \
+    -o UserKnownHostsFile=/dev/null \
+    -o LogLevel=ERROR \
+    -i "$KEY" \
+    -p "$PORT" \
+    "root@${HOST}" "$@"
