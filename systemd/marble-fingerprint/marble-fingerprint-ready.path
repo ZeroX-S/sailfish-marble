@@ -1,0 +1,13 @@
+[Unit]
+Description=Start the Sailfish fingerprint daemon when its private HALs register
+Wants=marble-fp-hal.service
+Before=marble-fp-hal.service
+PartOf=marble-fp-hal.service
+
+[Path]
+PathChanged=/run/marble-fingerprint/backend-goodix
+PathChanged=/run/marble-fingerprint/gatekeeper-ready
+Unit=sailfish-fpd.service
+
+[Install]
+WantedBy=multi-user.target marble-fp-hal.service

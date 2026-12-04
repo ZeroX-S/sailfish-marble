@@ -1,0 +1,43 @@
+#!/bin/sh
+# Isolate socket visibility and fpd availability with the same release QML.
+set -eu
+finish() {
+    rc=$?
+    [ "$rc" = 0 ] || echo "QEMU_SOCKET_FAILED step=$step rc=$rc"
+    systemctl --force --force poweroff
+}
+step=boot
+trap finish 0
+p=/usr/libexec/marble-fingerprint
+mkdir -p /run/systemd/boot-status /run/dbus
+touch /run/systemd/boot-status/init-done
+test ! -e /dev/sailfish/home
+/bin/sh /v3pack/install-fingerprint-v3.sh >/dev/null
+sed 's@"$p/OTA-SHA256SUMS"@/v3lab/fixture-list@g' "$p/run-hal" >/run/test-hal
+cat /run/test-hal >"$p/run-hal"
+step=switch
+/bin/sh /v3pack/install-fingerprint-v3.sh --device-lock >/run/v3-switch.log 2>&1
+step=fpd
+i=0
+until systemctl is-active --quiet sailfish-fpd && busctl call org.sailfishos.fingerprint1 /org/sailfishos/fingerprint1 org.sailfishos.fingerprint1 GetState 2>/dev/null | grep FPSTATE_INACTIVE; do
+    sleep 1; i=$((i+1)); [ "$i" -lt 75 ]
+done
+probe() {
+    unshare -m sh -ec '
+        mount --make-rprivate /
+        if [ "$1" = hidden ]; then mount -t tmpfs tmpfs /run/nemo-devicelock; fi
+        exec /v3lab/busybox su -s /bin/sh -c "QT_LOGGING_TO_CONSOLE=1 /v3lab/run-qml-core /v3lab/qemu-sensor.qml" defaultuser
+    ' sh "$1" >/run/v3-observation 2>&1
+    value=$(sed -n 's/.*SETTINGS_HAS_SENSOR=//p' /run/v3-observation)
+    case $value in true|false) ;; *) exit 1 ;; esac
+    echo "encrypted_home=absent socket=$1 fpd=$2 hasSensor=$value"
+    [ -z "${3:-}" ] || [ "$value" = "$3" ]
+}
+step=socket
+probe accessible active true
+probe hidden active false
+probe accessible active true
+systemctl stop marble-fp-hal
+if systemctl is-active --quiet sailfish-fpd; then exit 1; fi
+probe accessible inactive
+echo QEMU_SOCKET_CONTROL_PASS

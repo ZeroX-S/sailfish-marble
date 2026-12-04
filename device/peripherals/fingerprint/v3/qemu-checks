@@ -1,0 +1,131 @@
+#!/bin/sh
+# Only in the disposable matched-kernel QEMU systemd root built for v3.
+set -eu
+step=boot
+lab=/v3lab
+pack=/v3pack
+p=/usr/libexec/marble-fingerprint
+fpd=org.sailfishos.fingerprint1
+r=/run/marble-fingerprint
+plugin=/usr/lib64/qt5/plugins/devicelock
+state=/usr/share/lipstick/devicelock
+finish() {
+    rc=$?
+    [ "$rc" = 0 ] || echo "QEMU_CHECK_FAILED step=$step rc=$rc"
+    journalctl -b -u marble-fp-hal -o cat --no-pager | grep -E 'registered android|lookup android|HIDL registry request|Gatekeeper HIDL|listener registration reported|backend selection' | tail -30 || :
+    systemctl --force --force poweroff
+}
+trap finish 0
+probe() {
+    QT_LOGGING_TO_CONSOLE=1 "$lab/busybox" su -s /bin/sh -c '/v3lab/run-qml-core /v3lab/qemu-sensor.qml' defaultuser > /run/v3-qml 2>&1
+    grep -F "SETTINGS_HAS_SENSOR=$1" /run/v3-qml
+}
+check_pin() {
+    for kind in luks file; do
+        unshare -m sh -ec '
+            mount --make-rprivate /
+            if [ "$1" = file ]; then mount -t tmpfs tmpfs /dev/sailfish
+            else mount --bind /run/v3-empty-state "$4"; fi
+            "$2" --check-code "$3" >/dev/null 2>&1
+            if "$2" --check-code invalid >/dev/null 2>&1; then exit 1; fi
+        ' sh "$kind" "$plugin/encpartition" "$pin" "$state"
+        echo "$kind PIN accepted and incorrect PIN rejected via $(readlink "$plugin/encpartition")"
+    done
+    for file in .devicelock.enc .sfa_lock.enc; do cmp -s "/run/v3-saved/$file" "$state/$file"; done
+}
+wait_fpd() {
+    i=0
+    until systemctl is-active --quiet sailfish-fpd && busctl --system call "$fpd" /org/sailfishos/fingerprint1 "$fpd" GetState 2>/dev/null | grep FPSTATE_INACTIVE; do
+        sleep 1; i=$((i+1)); [ "$i" -lt 75 ]
+    done
+    test -f "$r/backend-goodix" && test -f "$r/gatekeeper-ready"
+}
+install_v3() { /bin/busybox ash "$pack/install-fingerprint-v3.sh" "$@"; }
+mkdir -p /dev/sailfish /run/dbus /run/systemd/boot-status
+touch /run/systemd/boot-status/init-done
+ln -s /dev/sdc /dev/sailfish/home
+pin=$(cat "$lab/test-pin")
+mkdir -m 0700 /run/v3-empty-state /run/v3-saved
+cp -a "$state/." /run/v3-empty-state/
+# Provision a disposable file-backed PIN independently of the preformatted test LUKS disk.
+unshare -m sh -ec 'mount --make-rprivate /; mount -t tmpfs tmpfs /dev/sailfish; exec "$1" --set-code "" "$2"' sh "$plugin/encsfa" "$pin" >/dev/null 2>&1
+for file in .devicelock.enc .sfa_lock.enc; do cp "$state/$file" /run/v3-saved/; done
+echo "release=$(sed -n 's/^VERSION_ID=//p' /etc/sailfish-release) kernel=$(uname -r)"
+step=install_hal
+sh -n "$pack/install-fingerprint-v3.sh"
+install_v3 --dry-run
+install_v3
+install_v3 --dry-run
+# Only the two test HAL libraries differ from the slot-B input. Use their own digest list.
+sed 's@"$p/OTA-SHA256SUMS"@/v3lab/fixture-list@g' "$p/run-hal" > /run/v3-test-hal
+cat /run/v3-test-hal > "$p/run-hal"
+step=original_provider
+systemctl start marble-fp-hal
+i=0
+while [ ! -f "$r/backend-goodix" ] || [ ! -f "$r/gatekeeper-ready" ]; do sleep 1; i=$((i+1)); [ "$i" -lt 75 ]; done
+registry=$(pidof servicemanager)
+[ "$(readlink "/proc/$registry/exe")" = "$p/servicemanager" ]
+trace=/run/v3-trace
+mkdir "$trace"
+mount -t tracefs tracefs "$trace"
+event=$trace/events/binder/binder_transaction
+echo "to_proc == $registry && code == 3 && reply == 0" >"$event/filter"
+echo 1 >"$event/enable"
+systemctl start sailfish-fpd nemo-devicelock.socket
+wait_fpd
+echo 0 >"$event/enable"
+grep 'binder_transaction:' "$trace/trace" > /run/v3-lookup-events
+cat /run/v3-lookup-events
+umount "$trace"
+# Identify the actual service process independently of the manager's registration log.
+qti=/vendor/bin/hw/android.hardware.gatekeeper@1.0-service-qti
+qti_hash=$(awk -v path="${qti#/}" '$2 == path {print $1}' "$pack/payload/usr/libexec/marble-fingerprint/OTA-SHA256SUMS")
+found=no
+for proc in /proc/[0-9]*; do
+    [ -r "$proc/cmdline" ] || continue
+    if tr '\000' '\n' <"$proc/cmdline" 2>/dev/null | grep -Fxq "$qti"; then
+        printf '%s  %s\n' "$qti_hash" "$proc/root$qti" | sha256sum -c - >/dev/null
+        grep -Fq '/vendor/lib64/hw/android.hardware.gatekeeper@1.0-impl-qti.so' "$proc/maps"
+        echo "slot-B QTI executable digest matched in running process pid=${proc##*/} (generated registration-only HAL)"
+        found=yes
+    fi
+done
+[ "$found" = yes ]
+main=$(systemctl show -p MainPID --value sailfish-fpd)
+[ "$(readlink "/proc/$main/exe")" = /usr/bin/sailfish-fpd ]
+[ "$(stat -Lc '%t:%T' "/proc/$main/root/dev/binder")" = "$(stat -Lc '%t:%T' "$r/binderfs/binder")" ]
+echo "stock sailfish-fpd pid=$main has the private Binder device"
+probe false
+systemctl is-active --quiet jolla-devicelock-encsfa
+check_pin
+# Snapshot only the synthetic LUKS header digest privately. No keyslot data goes to the console.
+dd if=/dev/sdc bs=1M count=2 2>/dev/null | sha256sum > /run/v3-luks-before
+step=install_provider
+install_v3 --device-lock --dry-run
+install_v3 --device-lock
+rpm -q sailfish-devicelock-fpd sailfish-devicelock-libs
+test "$(readlink "$plugin/encpartition")" = encsfa-fpd
+test -S /run/nemo-devicelock/socket
+probe true
+check_pin
+install_v3 --device-lock --dry-run
+step=readiness
+systemctl stop marble-fp-hal
+if systemctl is-active --quiet sailfish-fpd; then exit 1; fi
+systemctl is-active --quiet sailfish-devicelock-encsfa-fpd
+check_pin
+echo 'both PIN checks passed with the HAL and sailfish-fpd stopped'
+systemctl start marble-fp-hal
+wait_fpd
+echo 'stock fpd restarted automatically after both private registrations'
+step=rollback
+install_v3 --restore-device-lock --dry-run
+install_v3 --restore-device-lock
+rpm -q jolla-devicelock-daemon-encsfa jolla-devicelock-plugin-encsfa
+test "$(readlink "$plugin/encpartition")" = encsfa
+probe false
+check_pin
+dd if=/dev/sdc bs=1M count=2 2>/dev/null | sha256sum > /run/v3-luks-after
+cmp -s /run/v3-luks-before /run/v3-luks-after
+echo 'synthetic LUKS header and keyslot area unchanged across both RPM transactions'
+echo QEMU_V3_INSTALL_UI_ROLLBACK_PASS
