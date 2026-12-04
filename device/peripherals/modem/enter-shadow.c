@@ -5,6 +5,7 @@
 #include <linux/capability.h>
 #include <stdio.h>
 #include <sys/prctl.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 static int run(const char *root)
@@ -17,9 +18,13 @@ static int run(const char *root)
         }
         if (cap != CAP_NET_ADMIN && prctl(PR_CAPBSET_DROP, cap, 0UL, 0UL, 0UL)) return -1;
     }
-    if (prctl(PR_SET_NO_NEW_PRIVS, 1UL, 0UL, 0UL, 0UL)) return -1;
+    struct __user_cap_header_struct header = {_LINUX_CAPABILITY_VERSION_3, 0};
+    struct __user_cap_data_struct caps[2] = {{0}};
+    caps[0].effective = caps[0].permitted = 1U << CAP_NET_ADMIN;
+    if (syscall(SYS_capset, &header, caps) ||
+        prctl(PR_SET_NO_NEW_PRIVS, 1UL, 0UL, 0UL, 0UL)) return -1;
     char *argv[] = {"/lib/ld-linux-aarch64.so.1", "--library-path", "/lib",
-                    "/bin/rmtfs", "-r", "-o", "/efs", NULL};
+                    "/bin/rmtfs", "-v", "-o", "/efs", NULL};
     char *env[] = {NULL};
     return execve(argv[0], argv, env);
 }

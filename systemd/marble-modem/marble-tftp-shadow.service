@@ -1,0 +1,9 @@
+[Unit]
+Description=Qualcomm QRTR TFTP with verified firmware and volatile RFS
+BindsTo=marble-modem-prepare.service
+After=marble-modem-prepare.service
+PartOf=marble-mss.service
+
+[Service]
+NoNewPrivileges=yes
+ExecStart=/usr/bin/unshare --mount --pid --fork --kill-child=SIGKILL /usr/libexec/marble-modem/run-tftp

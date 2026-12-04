@@ -11,8 +11,14 @@ for dir in bin lib; do
     mount --bind "$source/$dir" "$root/$dir"
     mount -o remount,bind,ro,nosuid,nodev "$root/$dir"
 done
-mount --bind /run/marble-p3-efs "$root/efs"
-mount -o remount,bind,ro,nosuid,nodev,noexec "$root/efs"
+seed=/run/marble-p3-efs
+[ "$(findmnt -n -o FSTYPE -T "$seed")" = tmpfs ]
+mount -t tmpfs -o mode=0700,nosuid,nodev,noexec,size=40m tmpfs "$root/efs"
+for n in modem_fs1 modem_fs2 modem_fsg modem_fsc; do
+    [ -f "$seed/$n" ] && [ ! -L "$seed/$n" ]
+    install -m 0600 "$seed/$n" "$root/efs/$n"
+    cmp -s "$seed/$n" "$root/efs/$n"
+done
 mount -t proc -o ro,nodev,nosuid,noexec proc "$root/proc"
 mount -t sysfs -o ro,nodev,nosuid,noexec sysfs "$root/sys"
 [ -c /run/marble-p3/uio ]

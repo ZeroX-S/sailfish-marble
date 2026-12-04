@@ -29,6 +29,9 @@ case "$mode" in
             [ "$(findmnt -n -o FSTYPE -T /run)" = tmpfs ]
             mkdir -m 0700 "$run"
             stage=$run
+            # A failed prepare must leave neither a stale ready stamp nor a partial seed.
+            trap 'rm -rf "$stage"' 0
+            trap 'exit 1' HUP INT TERM
         fi
         ;;
     *) fail "unknown mode";;
@@ -66,6 +69,10 @@ if [ "$mode" = capture ]; then
     : > "$backup/COMPLETE"
 else
     (cd "$backup" && sha256sum -c SHA256SUMS >/dev/null)
-    if [ "$mode" = prepare ]; then cat /proc/sys/kernel/random/boot_id > "$run/boot-id"; fi
+    if [ "$mode" = prepare ]; then
+        unshare --mount /usr/libexec/marble-modem/seed-modem-rfs "$backup/persist" "$run/rfs"
+        cat /proc/sys/kernel/random/boot_id > "$run/boot-id"
+        trap - 0 HUP INT TERM
+    fi
 fi
 echo "$mode completed"

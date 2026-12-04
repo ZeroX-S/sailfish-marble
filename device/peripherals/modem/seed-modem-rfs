@@ -1,0 +1,29 @@
+#!/bin/sh
+# Run in a private mount namespace after efs-shadow has verified the backup.
+set -eu
+umask 077
+[ "$#" = 2 ]
+image=$1
+seed=$2
+[ -f "$image" ] && [ ! -L "$image" ]
+[ "$(findmnt -n -o FSTYPE -T "${seed%/*}")" = tmpfs ]
+mount --make-rprivate /
+source=$(mktemp -d "${seed%/*}/.persist.XXXXXX")
+cleanup() {
+    if mountpoint -q "$source"; then umount "$source"; fi
+    rmdir "$source"
+}
+trap cleanup 0
+trap 'exit 1' HUP INT TERM
+mount -t ext4 -o loop,ro,noload,nodev,nosuid,noexec "$image" "$source"
+mkdir "$seed"
+for path in rfs/msm/mpss rfs/shared hlos_rfs/shared; do
+    mkdir -p "$seed/$path"
+    [ -d "$source/$path" ] || continue
+    # Only regular data from the approved trees can enter the writable jail.
+    unexpected=$(find "$source/$path" -xdev ! -type d ! -type f -print -quit)
+    [ -z "$unexpected" ]
+    cp -R -P "$source/$path/." "$seed/$path/"
+    chmod -R u=rwX,go= "$seed/$path"
+done
+echo 'marble_modem_rfs_seed=ready'

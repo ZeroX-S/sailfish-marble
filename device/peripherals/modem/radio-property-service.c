@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -135,8 +136,11 @@ static bool allowed(const char *name, uid_t uid)
         return !strcmp(name, "hwservicemanager.ready") || !strcmp(name, "servicemanager.ready") ||
                !strcmp(name, "hwservicemanager.disabled");
     if (uid == 1001)
-        return !strncmp(name, "vendor.radio.", 13) || !strncmp(name, "persist.vendor.radio.", 21) ||
-               !strncmp(name, "gsm.", 4);
+        return !strncmp(name, "vendor.radio.", sizeof("vendor.radio.") - 1) ||
+               !strncmp(name, "persist.radio.", sizeof("persist.radio.") - 1) ||
+               !strncmp(name, "persist.vendor.radio.", sizeof("persist.vendor.radio.") - 1) ||
+               !strncmp(name, "persist.vendor.data.", sizeof("persist.vendor.data.") - 1) ||
+               !strncmp(name, "gsm.", sizeof("gsm.") - 1);
     return false;
 }
 
@@ -153,7 +157,10 @@ static uint32_t handle(int fd)
     if (!receive(fd, &command, sizeof(command)) || command != SET_PROPERTY ||
         !receive_string(fd, name, sizeof(name), &length) || !receive_string(fd, value, sizeof(value), &length))
         return INVALID_VALUE;
-    if (strspn(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-") != strlen(name))
+    size_t name_length = strlen(name);
+    if (!name_length || name[0] == '.' || name[name_length - 1] == '.' ||
+        strstr(name, "..") ||
+        strspn(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-") != name_length)
         return INVALID_VALUE;
     if (!allowed(name, credentials.uid)) {
         fprintf(stderr, "marble_radio_property=denied|name=%s\n", name);
@@ -224,7 +231,69 @@ static bool import_build_properties(const char *path)
     return ok;
 }
 
-static int seed(const char *path, const char *system, const char *vendor)
+static char *trim(char *value)
+{
+    while (isspace((unsigned char)*value)) ++value;
+    char *end = value + strlen(value);
+    while (end > value && isspace((unsigned char)end[-1])) --end;
+    *end = '\0';
+    return value;
+}
+
+static bool import_boot_assignment(char *assignment)
+{
+    static const char *const names[] = {"hwc", "hwlevel", "hwversion", "hardware.revision"};
+    char *value = strchr(assignment, '=');
+    if (!value) return true;
+    *value++ = '\0';
+    const char *name = trim(assignment);
+    const char prefix[] = "androidboot.";
+    if (strncmp(name, prefix, sizeof(prefix) - 1)) return true;
+    name += sizeof(prefix) - 1;
+    for (size_t i = 0; i < sizeof(names) / sizeof(*names); ++i) {
+        if (strcmp(name, names[i])) continue;
+        value = trim(value);
+        size_t length = strlen(value);
+        if (length >= 2 && value[0] == '"' && value[length - 1] == '"') {
+            value[--length] = '\0';
+            ++value;
+            --length;
+        }
+        if (!length || length >= VALUE_SIZE ||
+            strspn(value, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-") != length)
+            return true;
+        char property[sizeof("ro.boot.hardware.revision")];
+        snprintf(property, sizeof(property), "ro.boot.%s", name);
+        return set_property(property, value, length);
+    }
+    return true;
+}
+
+static bool import_boot_properties(const char *path, bool bootconfig)
+{
+    FILE *file = fopen(path, "r");
+    if (!file) return errno == ENOENT;
+    char *line = NULL;
+    size_t capacity = 0;
+    bool ok = true;
+    while (ok && getline(&line, &capacity, file) >= 0) {
+        if (bootconfig) {
+            ok = import_boot_assignment(line);
+        } else {
+            char *next;
+            for (char *token = strtok_r(line, " \t\r\n", &next); token && ok;
+                 token = strtok_r(NULL, " \t\r\n", &next))
+                ok = import_boot_assignment(token);
+        }
+    }
+    ok = ok && !ferror(file);
+    free(line);
+    fclose(file);
+    return ok;
+}
+
+static int seed(const char *path, const char *system, const char *vendor,
+                const char *cmdline, const char *bootconfig)
 {
     static const struct {
         const char *name, *value;
@@ -237,18 +306,24 @@ static int seed(const char *path, const char *system, const char *vendor)
         {"ro.boot.hardware", "qcom"}, {"ro.boot.hardware.sku", "marble"},
         {"ro.boot.product.hardware.sku", "marble"}, {"ro.boot.hwc", "CN"},
         {"ro.boot.hwlevel", "MP"}, {"persist.radio.multisim.config", "dsds"}, {"ro.boot.slot_suffix", "_b"},
+        {"ro.vendor.ril.mbn_copy_completed", "1"},
     };
     if (!open_area(path, true)) return 1;
     for (size_t i = 0; i < sizeof(properties) / sizeof(*properties); ++i) {
         if (!set_property(properties[i].name, properties[i].value, strlen(properties[i].value))) return 1;
     }
-    if (!import_build_properties(system) || !import_build_properties(vendor)) return 1;
+    if (!import_build_properties(system) || !import_build_properties(vendor) ||
+        !import_boot_properties(cmdline, false) || !import_boot_properties(bootconfig, true))
+        return 1;
     return munmap(area, AREA_SIZE) < 0;
 }
 
 int main(int argc, char **argv)
 {
-    if (argc == 5 && strcmp(argv[1], "--seed") == 0) return seed(argv[2], argv[3], argv[4]);
+    if ((argc == 5 || argc == 7) && strcmp(argv[1], "--seed") == 0)
+        return seed(argv[2], argv[3], argv[4],
+                    argc == 7 ? argv[5] : "/proc/cmdline",
+                    argc == 7 ? argv[6] : "/proc/bootconfig");
     struct sockaddr_un socket_address = {.sun_family = AF_UNIX};
     if (argc != 3 || strlen(argv[2]) >= sizeof(socket_address.sun_path)) return 2;
     if (!open_area(argv[1], false)) return 1;

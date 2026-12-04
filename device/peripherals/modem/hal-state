@@ -13,6 +13,7 @@ case "${1:-}" in
     start)
         [ -x /usr/libexec/marble-hal/hal-helper ]
         [ -r "$hal/vendor/etc/qcril_database/qcrilNr.db" ]
+        [ "$(findmnt -n -o FSTYPE -T "$r")" = tmpfs ]
         mkdir -p "$b" "$r/socket" "$r/data/vendor" "$r/persist"
         if mountpoint -q "$b"; then exit 1; fi
         mount -t binder -o nosuid,noexec,max=3 binder "$b"
@@ -29,12 +30,23 @@ case "${1:-}" in
         for n in mq xtra ehub dgnss; do mkdir -p "$r/socket/location/$n"; done
         for n in mq xtwifi; do mkdir -p "$r/data/vendor/location/$n"; done
         cp "$hal/vendor/etc/qcril_database/qcrilNr.db" "$r/data/vendor/radio/qcrilNr_prebuilt.db"
+        # Mirror init.qcom.sh before reporting copy_complete to QCRIL.
+        mcfg=$hal/firmware_mnt/image/modem_pr/mcfg/configs
+        config=$r/data/vendor/modem_config
+        [ -s "$mcfg/mcfg_hw/mbn_hw.txt" ] && [ -s "$mcfg/mcfg_sw/mbn_sw.txt" ]
+        cp -pR "$mcfg/." "$config/"
+        for file in verinfo/ver_info.txt image/modem_pr/mbn_ota.txt; do
+            [ ! -f "$hal/firmware_mnt/$file" ] || cp -p "$hal/firmware_mnt/$file" "$config/"
+        done
+        chown -R 1001:0 "$config"
+        find "$config" -type d -exec chmod 0550 {} +
+        find "$config" -type f -exec chmod 0440 {} +
         echo 1 > "$r/data/vendor/radio/prebuilt_db_support"
         echo 0 > "$r/data/vendor/radio/db_check_done"
         echo 1 > "$r/data/vendor/radio/copy_complete"
         : > "$r/data/vendor/netmgr/recovery/recovery_info"
         chown -R 1001:1001 "$r/socket/qcrild" "$r/socket/qmux_radio" "$r/socket/netmgr" \
-            "$r/data/vendor/radio" "$r/data/vendor/modem_config" "$r/data/vendor/netmgr"
+            "$r/data/vendor/radio" "$r/data/vendor/netmgr"
         chown -R 1021:1021 "$r/socket/location" "$r/data/vendor/location"
         chmod 0755 "$r/socket" "$r/data" "$r/data/vendor" "$r/persist"
         chmod 0750 "$r/socket/qcrild" "$r/socket/netmgr"
@@ -67,10 +79,18 @@ case "${1:-}" in
         [ "$(cat "$mss/state")" = offline ]
         marker=marble_p3_ipa_$(cat /proc/sys/kernel/random/uuid)
         printf '<6>%s\n' "$marker" > /dev/kmsg
+        already_loaded=no
+        if [ -c /dev/wwan_ioctl ] && [ -d /sys/module/ipam ] && [ -d /sys/module/ipa_clientsm ] && [ -d /sys/module/ipanetm ]; then
+            already_loaded=yes
+        fi
         for module in glink_pkt rmnet_ctl rmnet_core gsim ipa_fmwk ipam ipa_clientsm ipanetm; do
             modprobe "$module"
         done
         udevadm settle --timeout=10
+        if [ "$already_loaded" = yes ] && [ -c /dev/wwan_ioctl ]; then
+            printf '%s\n' "$marker" > /run/marble-p3/ipa-start-marker
+            exit 0
+        fi
         attempt=0
         while [ "$attempt" -lt 20 ]; do
             if ipa_present && dmesg | awk -v mark="$marker" '

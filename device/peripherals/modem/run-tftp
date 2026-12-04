@@ -1,0 +1,29 @@
+#!/bin/sh
+set -eu
+[ "$$" = 1 ] || exit 1
+hal=/mnt/marble-hal
+seed=/run/marble-p3-efs/rfs
+root=/run/marble-p3/tftp-root
+mount --make-rprivate /
+[ "$(findmnt -n -o FSTYPE -T "$seed")" = tmpfs ]
+mkdir -p "$root"
+mount -t tmpfs -o mode=0755,size=32m,nosuid,nodev tmpfs "$root"
+for d in system system_ext vendor mnt/vendor/persist data/vendor/tombstones/rfs data/vendor/pddump; do
+    mkdir -p "$root/$d"
+done
+bind_ro() {
+    mount --bind "$1" "$root/$2"
+    mount -o remount,bind,ro,nosuid,nodev "$root/$2"
+}
+system=$hal/system/system
+[ -d "$system/lib64" ] || system=$hal/system
+bind_ro "$system" system
+bind_ro "$hal/system_ext" system_ext
+bind_ro "$hal/vendor" vendor
+[ -d "$root/vendor/firmware_mnt" ] && [ ! -L "$root/vendor/firmware_mnt" ]
+bind_ro "$hal/firmware_mnt" vendor/firmware_mnt
+[ -d "$root/vendor/firmware_mnt/image/modem_pr" ]
+# Android RFS owns only the copies and the transient dump directories.
+cp -R -P "$seed/." "$root/mnt/vendor/persist/"
+chown -R 2903:2903 "$root/mnt/vendor/persist" "$root/data"
+exec /usr/libexec/marble-modem/enter-tftp "$root"

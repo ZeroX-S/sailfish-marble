@@ -1,0 +1,98 @@
+#!/bin/sh
+# Read-only queries. Keep subscriber identifiers and raw journal lines private.
+set -eu
+export LC_ALL=C
+base=/usr/lib/marble-modem
+jail=$base/jail
+libexec=/usr/libexec/marble-modem
+qrtr_node=0
+case "$#" in
+    0) ;;
+    1) qrtr_node=$1; case "$qrtr_node" in ''|*[!0-9]*) exit 2;; esac ;;
+    *) echo 'usage: diagnose-dms-online [modem-qrtr-node]' >&2; exit 2 ;;
+esac
+qmi() {
+    timeout "$1" "$jail/lib/ld-linux-aarch64.so.1" --library-path "$jail/lib" \
+        "$base/qmicli" -d "qrtr://$qrtr_node" "--$2"
+}
+
+services=$(timeout 6 "$jail/lib/ld-linux-aarch64.so.1" --library-path "$jail/lib" \
+    "$jail/bin/qrtr-lookup" 2>/dev/null) || echo 'qrtr_lookup=failed'
+printf '%s\n' "$services" | awk '
+    $1 == 14 || $1 == 64 || $1 == 4096 {
+        count[$1]++; printf "qrtr_service=%s|version=%s|instance=%s|node=%s|port=%s\n", $1,$2,$3,$4,$5
+    }
+    END {
+        if (!count[14]) print "qrtr_service=14|absent"
+        if (!count[64]) print "qrtr_service=64|absent"
+        if (!count[4096]) print "qrtr_service=4096|absent"
+    }'
+for query in dms-get-operating-mode dms-get-capabilities dms-get-band-capabilities nas-get-rf-band-info; do
+    if reply=$(qmi 7 "$query" 2>&1); then
+        printf '%s\n' "$reply" | awk '/^[[:space:]]*((HW restricted|Offline reason|Mode|Networks|.* bands|Bands|Max [RT]X channel rate|Active band class|Radio Interface):)/'
+    else
+        printf '%s\n' "$reply" | awk -v query="$query" '
+            match($0,/QMI protocol error \([0-9]+\)/) {
+                printf "%s=%s\n",query,substr($0,RSTART,RLENGTH); found=1
+            }
+            END {if (!found) print query "=unavailable"}'
+    fi
+done
+dms_port=$(printf '%s\n' "$services" |
+    awk -v node="$qrtr_node" '$1 == 2 && $4 == node {if ($3 == 0) {print $5; found=1; exit}; if (!port) port=$5}
+                                END {if (!found && port) print port}')
+if [ -n "$dms_port" ]; then
+    timeout 6 "$libexec/dms-offline-reason" "$qrtr_node" "$dms_port" ||
+        echo 'dms_offline_reason=query-failed'
+else
+    echo 'dms_offline_reason=no-dms-endpoint'
+fi
+
+for kind in platform software; do
+    if reply=$(qmi 12 "pdc-list-configs=$kind" 2>&1); then
+        printf '%s\n' "$reply" | awk -v kind="$kind" '
+            $1 == "Configuration" {description=version=status=""}
+            $1 == "Description:" {
+                description=$0; sub(/^[[:space:]]*Description:[[:space:]]*/, "", description)
+                gsub(/[[:cntrl:]]/, "", description)
+                gsub(/[0-9][0-9][0-9][0-9][0-9][0-9]+/, "[redacted]", description)
+            }
+            $1 == "Status:" {status=$2}
+            $1 == "Version:" {if ($2 ~ /^0x[0-9A-Fa-f]+$/) version=$2}
+            $1 == "ID:" && (status == "Active" || status == "Pending") {
+                id=$2; if (id !~ /^[0-9A-Fa-f][0-9A-Fa-f](:[0-9A-Fa-f][0-9A-Fa-f])+$/) id="unavailable"
+                printf "pdc=%s|state=%s|description=%s|version=%s|id_hex=%s\n",kind,status,description,version,id
+                if (status == "Active") active=1
+            }
+            END {if (!active) printf "pdc=%s|state=no-active-config-reported\n",kind}'
+    else
+        printf 'pdc=%s|query-failed\n' "$kind"
+    fi
+done
+
+journalctl -b -u marble-rmtfs-shadow.service -o cat --no-pager 2>/dev/null | awk '
+    $1 == "[RMTFS]" && $2 == "open" {
+        opens++; if ($NF != "(0:0)") open_fail++; else seen[$3]++
+    }
+    $1 == "[RMTFS]" && $2 == "iovec" && ($4 == "read" || $4 == "write") {
+        count[$4]++; if ($NF != "(0:0)") failed[$4]++
+    }
+    END {
+        printf "rmtfs_open=%d|failed=%d|fs1=%d|fs2=%d|fsg=%d|fsc=%d\n",
+            opens,open_fail,seen["/boot/modem_fs1"],seen["/boot/modem_fs2"],
+            seen["/boot/modem_fsg"],seen["/boot/modem_fsc"]
+        printf "rmtfs_read=%d|failed=%d\nrmtfs_write=%d|failed=%d\n",
+            count["read"],failed["read"],count["write"],failed["write"]
+    }'
+journalctl -b -u ofono.service -o cat --no-pager 2>/dev/null | awk '
+    match($0, /Power request failed: [0-9]+/) {
+        code=substr($0,RSTART,RLENGTH); sub(/.*: /,"",code); last=code; attempts++
+    }
+    /failed to set rat mode/ {rat++}
+    END {
+        reason="unknown"
+        if (last == "71") reason="NO_RF_CALIBRATION_INFO"
+        if (last == "70") reason="RF_HARDWARE_ISSUE"
+        printf "qcril_power_response=%s|meaning=%s|source=ofono|failed_attempts=%d|rat_failures=%d\n",
+            (attempts ? last : "no-error-reply-logged"),reason,attempts,rat
+    }'

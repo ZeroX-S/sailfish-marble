@@ -1,0 +1,257 @@
+--- a/rmtfs.c
++++ b/rmtfs.c
+@@ -30,6 +30,8 @@
+ static char slot_suffix[SLOT_SUFFIX_LEN];
+ 
+ static bool dbgprintf_enabled;
++static void dbgprintf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
++
+ static void dbgprintf(const char *fmt, ...)
+ {
+ 	va_list ap;
+@@ -57,8 +59,8 @@
+ 	struct rmtfs_open_resp resp = {};
+ 	struct rmtfs_open_req req = {};
+ 	DEFINE_QRTR_PACKET(resp_buf, 256);
+-	struct rmtfd *rmtfd;
+-	unsigned int txn;
++	struct rmtfd *rmtfd = NULL;
++	unsigned int txn = 0;
+ 	ssize_t len;
+ 	int caller_id = -1;
+ 	int ret;
+@@ -82,7 +84,7 @@
+ 
+ respond:
+ 	dbgprintf("[RMTFS] open %s => %d (%d:%d)\n",
+-		  req.path, caller_id, resp.result.result, resp.result.error);
++		  rmtfd ? req.path : "(rejected)", caller_id, resp.result.result, resp.result.error);
+ 
+ 	len = qmi_encode_message(&resp_buf,
+ 				 QMI_RESPONSE, QMI_RMTFS_OPEN, txn, &resp,
+@@ -106,7 +108,7 @@
+ 	struct rmtfs_close_req req = {};
+ 	DEFINE_QRTR_PACKET(resp_buf, 256);
+ 	struct rmtfd *rmtfd;
+-	unsigned int txn;
++	unsigned int txn = 0;
+ 	ssize_t len;
+ 	int ret;
+ 
+@@ -127,7 +129,7 @@
+ 	rmtfs_mem_free(rmem);
+ 
+ respond:
+-	dbgprintf("[RMTFS] close %s => %d (%d:%d)\n",
++	dbgprintf("[RMTFS] close %u => (%d:%d)\n",
+ 		  req.caller_id, resp.result.result, resp.result.error);
+ 
+ 	len = qmi_encode_message(&resp_buf,
+@@ -159,14 +161,14 @@
+ 	uint8_t is_write = 0;
+ 	off_t phys_base;
+ 	uint8_t force = 0;
+-	unsigned txn;
++	unsigned txn = 0;
+ 	off_t offset;
+ 	ssize_t len;
+ 	ssize_t n;
+ 	char buf[SECTOR_SIZE];
+ 	int ret;
+ 	int i;
+-	int j;
++	uint32_t j;
+ 
+ 	ret = qmi_decode_message(&req, &txn, pkt, QMI_REQUEST,
+ 				 QMI_RMTFS_RW_IOVEC, rmtfs_iovec_req_ei);
+@@ -188,9 +190,14 @@
+ 		goto respond;
+ 	}
+ 
+-	for (i = 0; i < num_entries; i++) {
++	if (is_write > 1) {
++		qmi_result_error(&resp.result, QMI_RMTFS_ERR_MALFORMED_MSG);
++		goto respond;
++	}
++
++	for (i = 0; i < (int)num_entries; i++) {
+ 		phys_base = entries[i].phys_offset;
+-		sector_base = entries[i].sector_addr * SECTOR_SIZE;
++		sector_base = (off_t)entries[i].sector_addr * SECTOR_SIZE;
+ 		offset = 0;
+ 
+ 		for (j = 0; j < entries[i].num_sector; j++) {
+@@ -208,7 +215,7 @@
+ 			}
+ 
+ 			if (n != SECTOR_SIZE) {
+-				fprintf(stderr, "[RMTFS] failed to %s sector %d\n",
++				fprintf(stderr, "[RMTFS] failed to %s sector %u\n",
+ 					is_write ? "write" : "read", entries[i].sector_addr + j);
+ 				qmi_result_error(&resp.result, QMI_RMTFS_ERR_INTERNAL);
+ 				goto respond;
+@@ -219,13 +226,15 @@
+ 	}
+ 
+ respond:
+-	dbgprintf("[RMTFS] iovec %d, %sforced => (%d:%d)\n", caller_id, force ? "" : "not ",
++	if (rmtfd && is_write == 1 && storage_sync(rmtfd) < 0) {
++		fprintf(stderr, "[RMTFS] write sync failed: %s\n", strerror(errno));
++		qmi_result_error(&resp.result, QMI_RMTFS_ERR_INTERNAL);
++	}
++	dbgprintf("[RMTFS] iovec %u %s, %sforced => (%d:%d)\n", caller_id,
++						is_write ? "write" : "read", force ? "" : "not ",
+ 							     resp.result.result, resp.result.error);
+ 
+-	if (is_write)
+-		storage_sync(rmtfd);
+-
+-	for (i = 0; i < num_entries; i++) {
++	for (i = 0; i < (int)num_entries; i++) {
+ 		dbgprintf("[RMTFS]       %s %d:%d 0x%x\n", is_write ? "write" : "read",
+ 							   entries[i].sector_addr,
+ 							   entries[i].num_sector,
+@@ -256,7 +265,7 @@
+ 	uint32_t alloc_size = 0;
+ 	uint32_t caller_id = 0;
+ 	int64_t address = 0;
+-	unsigned txn;
++	unsigned txn = 0;
+ 	ssize_t len;
+ 	int ret;
+ 
+@@ -303,7 +312,7 @@
+ 	struct rmtfs_dev_error_req req = {};
+ 	DEFINE_QRTR_PACKET(resp_buf, 256);
+ 	struct rmtfd *rmtfd;
+-	unsigned txn;
++	unsigned txn = 0;
+ 	ssize_t len;
+ 	int ret;
+ 
+@@ -316,7 +325,7 @@
+ 	}
+ 
+ 	rmtfd = storage_get(pkt->node, req.caller_id);
+-	if (rmtfd) {
++	if (!rmtfd) {
+ 		qmi_result_error(&resp.result, QMI_RMTFS_ERR_INTERNAL);
+ 		goto respond;
+ 	}
+@@ -375,8 +384,6 @@
+ 		return ret;
+ 	}
+ 
+-	dbgprintf("[RMTFS] packet; from: %d:%d\n", sq.sq_node, sq.sq_port);
+-
+ 	ret = qrtr_decode(&pkt, buf, ret, &sq);
+ 	if (ret < 0) {
+ 		fprintf(stderr, "[RMTFS] unable to decode qrtr packet\n");
+@@ -505,6 +512,7 @@
+ 	int option;
+ 	const char *storage_root = NULL;
+ 
++	setvbuf(stdout, NULL, _IOLBF, 0);
+ 	while ((option = getopt(argc, argv, "o:S:Prsv")) != -1) {
+ 		switch (option) {
+ 		/*
+@@ -586,5 +594,5 @@
+ close_rmtfs_mem:
+ 	rmtfs_mem_close(rmem);
+ 
+-	return 0;
++	return ret < 0;
+ }
+--- a/storage.c
++++ b/storage.c
+@@ -25,6 +25,7 @@
+ 	unsigned id;
+ 	unsigned node;
+ 	int fd;
++	off_t file_size;
+ 	unsigned dev_error;
+ 	const struct partition *partition;
+ 
+@@ -82,12 +83,22 @@
+ 
+ static int fd_open(struct rmtfd *rmtfd, const char *fspath, const struct partition *part)
+ {
++	struct stat st;
+ 	int saved_errno;
+ 	int ret;
+ 	int fd;
+ 
+ 	if (!storage_read_only) {
+-		fd = open(fspath, O_RDWR);
++		fd = open(fspath, O_RDWR | (storage_use_partitions ? 0 : O_NOFOLLOW));
++		if (fd >= 0 && !storage_use_partitions) {
++			if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode)) {
++				close(fd);
++				fd = -1;
++				errno = EINVAL;
++			} else {
++				rmtfd->file_size = st.st_size;
++			}
++		}
+ 		if (fd < 0) {
+ 			saved_errno = errno;
+ 			fprintf(stderr, "[storage] failed to open '%s' (requested '%s'): %s\n",
+@@ -124,7 +135,7 @@
+ 			goto found;
+ 	}
+ 
+-	fprintf(stderr, "[RMTFS storage] request for unknown partition '%s', rejecting\n", path);
++	fprintf(stderr, "[RMTFS storage] request for unknown partition, rejecting\n");
+ 	return NULL;
+ 
+ found:
+@@ -169,6 +180,7 @@
+ 
+ 	rmtfd->node = node;
+ 	rmtfd->partition = part;
++	rmtfd->dev_error = 0;
+ 
+ 	return rmtfd;
+ }
+@@ -191,11 +203,11 @@
+ {
+ 	struct rmtfd *rmtfd;
+ 
+-	if (caller_id >= MAX_CALLERS)
++	if (caller_id < 0 || caller_id >= MAX_CALLERS)
+ 		return NULL;
+ 
+ 	rmtfd = &rmtfds[caller_id];
+-	if (rmtfd->node != node)
++	if (rmtfd->node != node || !rmtfd->partition)
+ 		return NULL;
+ 
+ 	return rmtfd;
+@@ -233,10 +245,7 @@
+ 			n = 0;
+ 	}
+ 
+-	if (n < nbyte)
+-		memset((char*)buf + n, 0, nbyte - n);
+-
+-	return nbyte;
++	return n;
+ }
+ 
+ ssize_t storage_pwrite(struct rmtfd *rmtfd, const void *buf, size_t nbyte, off_t offset)
+@@ -244,8 +253,14 @@
+ 	size_t new_len = offset + nbyte;
+ 	void *new_buf;
+ 
+-	if (!storage_read_only)
++	if (!storage_read_only) {
++		if (!storage_use_partitions &&
++		    (offset < 0 || offset > rmtfd->file_size || nbyte > (size_t)(rmtfd->file_size - offset))) {
++			errno = ENOSPC;
++			return -1;
++		}
+ 		return pwrite(rmtfd->fd, buf, nbyte, offset);
++	}
+ 
+ 	if (new_len >= STORAGE_MAX_SIZE) {
+ 		fprintf(stderr, "write to %zd bytes exceededs max size\n", new_len);

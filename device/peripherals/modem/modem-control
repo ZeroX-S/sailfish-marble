@@ -24,6 +24,7 @@ lookup() { run_timeout 5 "$base/jail/lib/ld-linux-aarch64.so.1" --library-path "
 case "${1:-}" in
     prepare)
         [ "$(cat /run/marble-p3-efs/boot-id)" = "$(cat /proc/sys/kernel/random/boot_id)" ]
+        [ -d /run/marble-p3-efs/rfs/rfs/msm/mpss ]
         [ "$(uname -r)" = 5.10.245-gki-g992742f9cdcc ]
         systemctl is-active --quiet marble-hw-prep.service
         [ -d /sys/module/cnss2 ]
@@ -44,12 +45,12 @@ case "${1:-}" in
         (cd "$hal/firmware_mnt" &&
             sha256sum -c "$base/FIRMWARE-SHA256SUMS" &&
             sha256sum -c "$libexec/ipa-firmware.sha256") >/dev/null
-        for p in rmtfs rmt_storage qcrilNrd; do
+        for p in rmtfs rmt_storage tftp_server qcrilNrd; do
             if pgrep -x "$p" >/dev/null; then echo "active $p" >&2; exit 1; fi
         done
         modprobe qrtr-smd
         lookup > "$run/services"
-        awk '$1 == 14 {busy=1} END {exit busy}' "$run/services"
+        awk '$1 == 14 || $1 == 4096 {busy=1} END {exit busy}' "$run/services"
         : > "$run/created-firmware"
         for manifest in "$base/FIRMWARE-SHA256SUMS" "$libexec/ipa-firmware.sha256"; do
             while read -r hash image; do
@@ -80,12 +81,18 @@ case "${1:-}" in
         name
         [ "$(cat "$mss/state")" = offline ]
         systemctl is-active --quiet marble-rmtfs-shadow.service
+        systemctl is-active --quiet marble-tftp-shadow.service
+        storage_ready() {
+            awk '$1 == 14 && $4 == 1 {rmtfs++}
+                 $1 == 4096 && $2 == 1 && $4 == 1 {tftp++}
+                 END {exit !(rmtfs == 1 && tftp == 1)}' "$run/services"
+        }
         for attempt in 1 2 3 4 5; do
             lookup > "$run/services"
-            if awk '$1 == 14 && $4 == 1 {n++} END {exit n != 1}' "$run/services"; then break; fi
+            if storage_ready; then break; fi
             sleep 1
         done
-        awk '$1 == 14 && $4 == 1 {n++} END {exit n != 1}' "$run/services"
+        storage_ready || { echo 'Local QRTR RMTFS and TFTP must be ready before MSS' >&2; exit 1; }
         : > "$run/owns-mss"
         run_timeout 20 sh -ec 'echo start > "$1/state"' sh "$mss"
         [ "$(cat "$mss/state")" = running ]
