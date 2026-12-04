@@ -1,0 +1,17 @@
+[Unit]
+Description=Private Marble BinderFS and Bluetooth HIDL service manager
+Requires=marble-hal-mounts.service
+After=marble-hal-mounts.service
+PartOf=marble-hal-bt-sensors.target
+
+[Service]
+Type=notify
+RuntimeDirectory=marble-hal-binder
+RuntimeDirectoryMode=0700
+ExecStartPre=/usr/libexec/marble-hal/binder-fs start
+ExecStart=/usr/libexec/marble-hal/hwservicemanager /run/marble-hal-binder/binderfs/hwbinder
+ExecStopPost=/usr/libexec/marble-hal/binder-fs stop
+Restart=on-failure
+RestartSec=3s
+TimeoutStartSec=10s
+TimeoutStopSec=10s

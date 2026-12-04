@@ -1,0 +1,16 @@
+[Unit]
+Description=Marble SSC %i uinput worker
+Requires=marble-sscrpcd.service
+After=marble-sscrpcd.service
+PartOf=marble-sscrpcd.service marble-hal-bt-sensors.target
+
+[Service]
+Type=simple
+Environment=LD_LIBRARY_PATH=/usr/lib64/marble-ssc
+ExecStart=/usr/libexec/marble/ssc-accelerometer-uinput /dev/uinput %i
+ExecStartPost=/usr/libexec/marble-hal/ready input %i
+Restart=always
+RestartSec=3s
+TimeoutStartSec=15s
+TimeoutStopSec=5s
+NoNewPrivileges=yes

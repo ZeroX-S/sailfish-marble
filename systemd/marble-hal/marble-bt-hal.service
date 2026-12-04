@@ -1,0 +1,17 @@
+[Unit]
+Description=Qualcomm Bluetooth HIDL HAL for Marble
+Requires=marble-hal-binder.service marble-hw-prep.service
+After=marble-hal-binder.service marble-hw-prep.service
+PartOf=marble-hal-binder.service marble-hal-bt-sensors.target
+
+[Service]
+Type=simple
+RuntimeDirectory=marble-bt-hal
+RuntimeDirectoryMode=0700
+ExecStartPre=/sbin/modprobe -a btpower hci_vhci bnep
+ExecStart=/usr/bin/unshare --mount --pid --fork --kill-child=SIGKILL /usr/libexec/marble-hal/run-vendor bluetooth
+ExecStartPost=/usr/libexec/marble-hal/ready hidl
+Restart=on-failure
+RestartSec=3s
+TimeoutStartSec=35s
+TimeoutStopSec=8s

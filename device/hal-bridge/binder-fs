@@ -1,0 +1,28 @@
+#!/bin/sh
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+runtime=/run/marble-hal-binder
+binder=$runtime/binderfs
+helper=/usr/libexec/marble-hal/hal-helper
+
+case "${1:-}" in
+    start)
+        mkdir -m 0700 -p "$binder"
+        ! findmnt -nr -M "$binder" >/dev/null || exit 1
+        : > "$runtime/owns-binderfs"
+        mount -t binder -o nosuid,noexec,max=3 binder "$binder"
+        "$helper" binder-create "$binder"
+        for node in binder hwbinder vndbinder; do
+            chmod 0600 "$binder/$node"
+            "$helper" binder-verify "$binder/$node"
+        done
+        ;;
+    stop)
+        if [ -e "$runtime/owns-binderfs" ]; then
+            if findmnt -nr -t binder -M "$binder" >/dev/null; then umount "$binder"; fi
+            rm -f "$runtime/owns-binderfs"
+        fi
+        ;;
+    *) exit 2 ;;
+esac

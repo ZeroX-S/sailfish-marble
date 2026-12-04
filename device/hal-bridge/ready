@@ -1,0 +1,60 @@
+#!/bin/sh
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+tools=/usr/libexec/marble-hal
+
+case "${1:-}" in
+    vhci)
+        [ -c /dev/vhci ] && [ -c /dev/rfkill ] || exit 1
+        for controller in /sys/class/bluetooth/hci*; do
+            [ ! -e "$controller" ] || exit 1
+        done
+        exit 0
+        ;;
+    bluetooth)
+        # Only the newly created vhci controller is eligible for rfkill changes.
+        for second in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+            for rf in /sys/class/bluetooth/hci0/rfkill*; do
+                [ -r "$rf/type" ] || continue
+                [ "$(cat "$rf/type")" = bluetooth ] && [ "$(cat "$rf/name")" = hci0 ] || continue
+                if [ "$(cat "$rf/hard")" = 0 ] && [ "$(cat "$rf/soft")" = 1 ]; then
+                    rfkill unblock "${rf##*/rfkill}"
+                fi
+            done
+            if "$tools/hal-helper" hci-ready; then exit 0; fi
+            sleep 1
+        done
+        ;;
+    sensors)
+        export LD_LIBRARY_PATH=/usr/lib64/marble-ssc
+        output=$(mktemp /run/marble-sscrpcd/preflight.XXXXXX)
+        trap 'rm -f "$output"' 0
+        for attempt in 1 2 3; do
+            if "$tools/hal-helper" timeout 5 /usr/libexec/marble/ssccli \
+                    --sensor accelerometer --timeout 1 >"$output" 2>&1 &&
+                    grep -q '^Accelerometer sensor measurement:' "$output"; then
+                exit 0
+            fi
+            sleep 1
+        done
+        tail -10 "$output" >&2
+        ;;
+    input)
+        case "${2:-}" in accelerometer|light|proximity|gyroscope|magnetometer) ;; *) exit 2 ;; esac
+        for second in 1 2 3 4 5 6 7 8 9 10; do
+            if [ -c "/dev/input/marble-$2" ]; then exit 0; fi
+            sleep 1
+        done
+        ;;
+    hidl)
+        for second in 1 2 3 4 5 6 7 8 9 10; do
+            if "$tools/hal-helper" timeout 2 "$tools/hwservicemanager" --check \
+                    /run/marble-hal-binder/binderfs/hwbinder; then exit 0; fi
+            sleep 1
+        done
+        ;;
+    *) exit 2 ;;
+esac
+printf 'marble-hal: %s readiness check timed out\n' "$*" >&2
+exit 1

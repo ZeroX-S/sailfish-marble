@@ -1,0 +1,107 @@
+#!/bin/sh
+set -eu
+umask 077
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+hal=/mnt/marble-hal
+tools=/usr/libexec/marble-hal
+binder=/run/marble-hal-binder/binderfs
+calibration=/var/lib/marble-hal/persist-sensors/current
+
+fail() { printf 'marble-%s-hal: %s\n' "$mode" "$*" >&2; exit 1; }
+
+[ "$#" -eq 1 ] || exit 2
+mode=$1
+case "$mode" in
+    bluetooth) base=/run/marble-bt-hal ;;
+    sensors) base=/run/marble-sscrpcd ;;
+    *) exit 2 ;;
+esac
+android=$base/android
+mount --make-rprivate /
+mkdir -p "$android"
+mount -t tmpfs -o mode=0700,size=32m,nosuid,noexec tmpfs "$android"
+
+for path in dev/socket data/vendor proc sys system vendor system_ext mnt/vendor/persist; do
+    mkdir -p "$android/$path"
+done
+system=$hal/system/system
+[ -d "$system/lib64" ] || system=$hal/system
+
+bind()
+{
+    mount --bind "$1" "$android/$2"
+}
+
+char_bind()
+{
+    [ -c "$1" ] || fail "missing character device $1"
+    : > "$android/dev/$2"
+    bind "$1" "dev/$2"
+}
+
+board_char()
+{
+    name=$1
+    sys=$2
+    for second in 1 2 3 4 5; do
+        [ ! -r "$sys" ] || break
+        sleep 1
+    done
+    [ -r "$sys" ] || fail "missing device number $sys"
+    IFS=: read -r major minor < "$sys"
+    case "$major:$minor" in *[!0-9:]*|:*|*:) fail "invalid device number for $name" ;; esac
+    mknod -m 0600 "$android/dev/$name" c "$major" "$minor"
+}
+
+firmware_bind()
+{
+    if findmnt -nr -M "$hal/$1" >/dev/null; then
+        [ -d "$android/vendor/$1" ] && [ ! -L "$android/vendor/$1" ] ||
+            fail "missing Android vendor mountpoint $1"
+        bind "$hal/$1" "vendor/$1"
+    elif [ "${2:-}" = required ]; then
+        fail "firmware mount $1 is unavailable"
+    fi
+}
+
+bind "$system" system
+bind "$hal/vendor" vendor
+bind "$hal/system_ext" system_ext
+mount -t proc -o ro,nodev,nosuid,noexec proc "$android/proc"
+bind /sys sys
+mount -o remount,bind,ro,nodev,nosuid,noexec "$android/sys"
+for device in null random urandom; do char_bind "/dev/$device" "$device"; done
+firmware_bind firmware_mnt
+
+case "$mode" in
+    bluetooth)
+        firmware_bind dsp
+        for device in binder hwbinder vndbinder; do char_bind "$binder/$device" "$device"; done
+        firmware_bind bt_firmware required
+        for file in hpbtfw21.tlv hpnv21g.bin; do
+            [ -s "$android/vendor/bt_firmware/image/$file" ] ||
+                fail "expected Hastings Bluetooth firmware is absent: $file"
+        done
+        board_char btpower /sys/class/bt-dev/btpower/dev
+        board_char ttyHS0 /sys/class/tty/ttyHS0/dev
+        mkdir -p "$android/data/vendor/bluetooth"
+        install -m 0444 "$tools/hal.properties" "$android/dev/__properties__"
+        ;;
+    sensors)
+        firmware_bind dsp required
+        [ -f /run/marble-hal-mounts/seed-ready ] && [ -d "$calibration/registry" ] ||
+            fail 'sensor registry copy is unavailable'
+        [ -r "$android/vendor/etc/sensors/sns_reg_config" ] || fail 'missing vendor sensor registry configuration'
+        mkdir -p "$android/data/vendor/sensors" "$android/mnt/vendor/persist/sensors/registry"
+        cp -R "$calibration/." "$android/mnt/vendor/persist/sensors/registry/"
+        # These are the actual legacy FastRPC names exported by the matched kernel.
+        board_char adsprpc-smd /sys/class/fastrpc/adsprpc-smd/dev
+        board_char adsprpc-smd-secure /sys/class/fastrpc/adsprpc-smd-secure/dev
+        if [ -d /dev/dma_heap ]; then
+            mkdir "$android/dev/dma_heap"
+            bind /dev/dma_heap dev/dma_heap
+        fi
+        ;;
+esac
+exec "$tools/hal-helper" "$mode" "$android"

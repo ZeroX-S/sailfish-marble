@@ -1,0 +1,11 @@
+[Unit]
+Description=Marble Bluetooth and sensor integration
+Wants=bluetooth.service sensorfwd.service
+# Stock sensorfwd already participates in graphical.target. This target adds no
+# ordering dependency of its own from graphical.target to the optional services.
+DefaultDependencies=no
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Install]
+WantedBy=graphical.target

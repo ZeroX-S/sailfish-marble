@@ -1,0 +1,13 @@
+[Unit]
+Description=Mount the read-only Marble slot-B Android HAL filesystems
+After=local-fs.target systemd-udev-trigger.service
+Before=marble-hal-binder.service marble-sscrpcd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/marble-hal/marble-hal-mounts start
+ExecStop=/usr/libexec/marble-hal/marble-hal-mounts stop
+ExecStopPost=/usr/libexec/marble-hal/marble-hal-mounts stop
+TimeoutStartSec=30s
+TimeoutStopSec=20s

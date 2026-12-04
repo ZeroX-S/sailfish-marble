@@ -1,0 +1,11 @@
+[Unit]
+Description=Start Marble SLPI after CNSS and ADSP
+Requires=marble-hw-prep.service
+After=marble-hw-prep.service
+PartOf=marble-hal-bt-sensors.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/marble/start-slpi
+TimeoutStartSec=20s

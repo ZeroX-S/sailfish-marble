@@ -1,0 +1,17 @@
+[Unit]
+Description=Qualcomm SSC sensor FastRPC daemon for Marble
+Requires=marble-hal-mounts.service marble-slpi.service
+After=marble-hal-mounts.service marble-slpi.service
+PartOf=marble-hal-bt-sensors.target
+
+[Service]
+Type=simple
+RuntimeDirectory=marble-sscrpcd
+RuntimeDirectoryMode=0700
+ExecStartPre=/sbin/modprobe -a qrtr-smd frpc-adsprpc sensors_ssc
+ExecStart=/usr/bin/unshare --mount --pid --fork --kill-child=SIGKILL /usr/libexec/marble-hal/run-vendor sensors
+ExecStartPost=/usr/libexec/marble-hal/ready sensors
+Restart=on-failure
+RestartSec=3s
+TimeoutStartSec=28s
+TimeoutStopSec=8s

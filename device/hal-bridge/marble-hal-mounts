@@ -1,0 +1,197 @@
+#!/bin/sh
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+root=/mnt/marble-hal
+state=/run/marble-hal-mounts
+libexec=/usr/libexec/marble-hal
+# The complete archived B metadata and both geometries are inside this prefix.
+prefix_sha=41f338ba0dff9751d5df2e401f83f7828d1dd7c4a7f67750de3bf34eb2f55bb0
+# Salt and roots from the SHA-256-pinned signed LineageOS 22.2 OTA AVB descriptors.
+verity_salt=fe8554b1f49f68d1b1d92cba3af1a188976eadd49a36bd0500bc9775f577b6bb
+logical='system vendor system_ext'
+firmware='firmware_mnt bt_firmware dsp'
+
+fail() { printf 'marble-hal-mounts: %s\n' "$*" >&2; exit 1; }
+
+block_id()
+{
+    hex=$(stat -Lc '%t %T' "$1") || return 1
+    set -- $hex
+    [ "$#" -eq 2 ] || return 1
+    printf '%d:%d\n' "0x$1" "0x$2"
+}
+
+partition()
+{
+    label=$1
+    device=$(readlink -f "/dev/disk/by-partlabel/$label") || return 1
+    [ -b "$device" ] || return 1
+    sys=/sys/class/block/${device##*/}
+    grep -Fxq "PARTNAME=$label" "$sys/uevent" &&
+        [ "$(cat "$sys/dev")" = "$(block_id "$device")" ] || return 1
+    printf '%s\n' "$device"
+}
+
+mount_id() { findmnt -nr -M "$root/$1" -o MAJ:MIN; }
+
+mount_owned()
+{
+    item=$1 source=$2 type=$3 options=$4
+    id=$(block_id "$source") || return 1
+    printf '%s\n' "$id" > "$state/$item" || return 1
+    mount -t "$type" -o "$options" "$source" "$root/$item" || return 1
+    [ "$(mount_id "$item")" = "$(cat "$state/$item")" ] || return 1
+    flags=$(findmnt -nr -M "$root/$item" -o VFS-OPTIONS) || return 1
+    case ",$flags," in *,ro,*) ;; *) return 1 ;; esac
+}
+
+unmount_owned()
+{
+    item=$1
+    [ -f "$state/$item" ] || return 0
+    current=$(mount_id "$item" || :)
+    if [ -n "$current" ]; then
+        [ "$current" = "$(cat "$state/$item")" ] || return 1
+        umount "$root/$item" || return 1
+    fi
+    rm -f "$state/$item"
+}
+
+map_name() { printf 'marble-hal-%s-b\n' "$(printf '%s' "$1" | tr _ -)"; }
+
+stop()
+{
+    result=0
+    for part in dsp bt_firmware firmware_mnt system_ext vendor system; do
+        unmount_owned "$part" || result=1
+    done
+    for part in system_ext-verified system_ext vendor-verified vendor system-verified system; do
+        name=$(map_name "$part")
+        # Use the UUID recorded at creation. A same-name foreign map is untouched.
+        [ -f "$state/dm-$part" ] || continue
+        uuid=$(dmsetup info -c --noheadings -o uuid "$name" 2>/dev/null) || uuid=
+        if [ "$uuid" = "MARBLE_HAL_V1_$part" ]; then
+            dmsetup remove --noudevsync "$name" || { result=1; continue; }
+        elif [ -n "$uuid" ] || [ -b "/dev/mapper/$name" ]; then
+            result=1
+            continue
+        fi
+        rm -f "$state/dm-$part"
+    done
+    rm -f "$state/ready" "$state/seed-ready" "$state/super-prefix"
+    return "$result"
+}
+
+create_dm()
+(
+    tag=$1 count=$2 table=$3
+    name=$(map_name "$tag")
+    ! dmsetup info "$name" >/dev/null 2>&1 || fail "map $name already exists"
+    : > "$state/dm-$tag"
+    dmsetup create --noudevsync --readonly --uuid "MARBLE_HAL_V1_$tag" --table "$table" "$name"
+    dmsetup mknodes "$name"
+    node=/dev/mapper/$name
+    [ -b "$node" ]
+    [ "$(block_id "$node")" = "$(dmsetup info -c --noheadings -o major,minor --separator : "$name")" ]
+    [ "$(blockdev --getro "$node")" = 1 ]
+    [ "$(blockdev --getsz "$node")" = "$count" ]
+    [ "$(dmsetup table --showkeys "$name")" = "$table" ]
+)
+
+create_map()
+(
+    part=$1 count=$2 start=$3 blocks=$4 tree_blocks=$5 digest=$6
+    [ "$((blocks + tree_blocks))" -le "$((count / 8))" ]
+    create_dm "$part" "$count" "0 $count linear $super_id $start"
+    linear=$(block_id "/dev/mapper/$(map_name "$part")")
+    verified=$((blocks * 8))
+    create_dm "$part-verified" "$verified" \
+        "0 $verified verity 1 $linear $linear 4096 4096 $blocks $blocks sha256 $digest $verity_salt"
+    mount_owned "$part" "/dev/mapper/$(map_name "$part-verified")" ext4 ro,noload,nodev,nosuid
+)
+
+mount_firmware()
+{
+    item=$1 label=$2 type=$3 options=$4
+    if source=$(partition "$label") && mount_owned "$item" "$source" "$type" "$options"; then
+        return 0
+    fi
+    unmount_owned "$item" || return 1
+    printf 'marble_hal_firmware=unavailable|partition=%s\n' "$label" >&2
+}
+
+start()
+{
+    [ ! -e /run/marble-hal-mounts.ready ] || fail 'previous HAL service is still active'
+    if [ -e "$state/ready" ]; then
+        for part in $logical; do
+            [ "$(mount_id "$part")" = "$(cat "$state/$part")" ] || fail "lost $part mount"
+        done
+        return 0
+    fi
+    if ! stop; then fail 'could not clear all previous mounts'; fi
+    for part in $logical $firmware; do
+        [ ! -L "$root/$part" ] || fail "symlink mountpoint $root/$part"
+        if mount_id "$part" >/dev/null; then fail "foreign mount at $root/$part"; fi
+        mkdir -p "$root/$part"
+    done
+
+    udevadm settle --timeout=4 || :
+
+    # LP slot 1 is always selected, including when Sailfish boots from boot_a.
+    super=$(partition super) || fail 'super PARTNAME/block identity check failed'
+    super_id=$(block_id "$super")
+    sectors=$(blockdev --getsz "$super")
+    case "$sectors" in ''|*[!0-9]*) fail 'invalid super size' ;; esac
+    [ "$sectors" -ge 10611984 ] || fail 'slot-B extent exceeds live super bounds'
+    dd if="$super" of="$state/super-prefix" bs=4096 count=512 2>/dev/null
+    [ "$(wc -c < "$state/super-prefix")" -eq 2097152 ]
+    actual=$(sha256sum "$state/super-prefix")
+    rm -f "$state/super-prefix"
+    [ "${actual%% *}" = "$prefix_sha" ] || fail 'unexpected super LP metadata'
+
+    if [ ! -c /dev/mapper/control ]; then
+        mkdir -p /dev/mapper
+        IFS=: read -r major minor < /sys/class/misc/device-mapper/dev
+        mknod -m 0600 /dev/mapper/control c "$major" "$minor"
+    fi
+    create_map system 2181928 3345408 268416 2115 \
+        30e09c2dda3cc800d925c6fb3f8f4e8895acd21efbb7ba26a1a6ffe6c92b5a19
+    create_map vendor 4018448 6593536 494359 3895 \
+        b96b64598dff5250023e250344e8ed7c2c07febc82f3ddff02baeaca15f3c0f1
+    create_map system_ext 1065040 5527552 131007 1033 \
+        b93d6cd7340b0bb15d585181428070b529be5daa5951632161187029fe616498
+    [ -s "$root/system/system/build.prop" ] || [ -s "$root/system/build.prop" ]
+    [ -d "$root/vendor/etc/vintf" ]
+    [ -x "$root/system_ext/bin/hwservicemanager" ]
+
+    mount_firmware firmware_mnt modem_b vfat ro,nodev,nosuid,noexec
+    mount_firmware bt_firmware bluetooth_b vfat ro,nodev,nosuid,noexec
+    mount_firmware dsp dsp_b ext4 ro,noload,nodev,nosuid,noexec
+    if unshare --mount "$libexec/seed-sensors"; then
+        : > "$state/seed-ready"
+    else
+        printf '%s\n' 'marble_hal_calibration=unavailable' >&2
+    fi
+    : > "$state/ready"
+    printf '%s\n' 'marble_hal_mounts=ready|lp-slot=1|mode=read-only|avb=verity'
+}
+
+[ "$#" -eq 1 ] || exit 2
+[ ! -L "$root" ] && [ ! -L "$state" ] || fail 'unexpected mount or state symlink'
+umask 077
+mkdir -p "$state"
+exec 9>"$state/lock"
+flock -x -w 10 9
+case "$1" in
+    start)
+        trap 'exit 1' HUP INT TERM
+        trap 'rc=$?; stop || :; exit "$rc"' 0
+        start
+        trap - 0 HUP INT TERM
+        ;;
+    stop) stop ;;
+    *) exit 2 ;;
+esac

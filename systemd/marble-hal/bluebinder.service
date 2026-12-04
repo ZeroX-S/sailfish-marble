@@ -1,0 +1,17 @@
+[Unit]
+Description=Marble Bluetooth HIDL to Linux vhci bridge
+Requires=marble-bt-hal.service
+After=marble-bt-hal.service
+PartOf=marble-bt-hal.service marble-hal-bt-sensors.target
+Before=bluetooth.service
+
+[Service]
+Type=simple
+ExecStartPre=/usr/libexec/marble-hal/ready vhci
+ExecStart=/usr/libexec/marble-hal/bluebinder --hidl-device /run/marble-hal-binder/binderfs/hwbinder
+ExecStartPost=/usr/libexec/marble-hal/ready bluetooth
+Restart=always
+RestartSec=3s
+TimeoutStartSec=25s
+TimeoutStopSec=8s
+NoNewPrivileges=yes

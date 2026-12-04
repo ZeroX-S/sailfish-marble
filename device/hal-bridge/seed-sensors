@@ -1,0 +1,53 @@
+#!/bin/sh
+set -eu
+umask 077
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+store=/var/lib/marble-hal/persist-sensors
+
+# This helper runs in an unshared mount namespace even on interrupted startup.
+mount --make-rprivate /
+[ ! -L /var/lib/marble-hal ] && [ ! -L "$store" ]
+install -d -m 0700 "$store"
+persist=$(readlink -f /dev/disk/by-partlabel/persist)
+[ -b "$persist" ]
+sys=/sys/class/block/${persist##*/}
+grep -Fxq PARTNAME=persist "$sys/uevent"
+hex=$(stat -Lc '%t %T' "$persist")
+set -- $hex
+[ "$#" -eq 2 ]
+[ "$(cat "$sys/dev")" = "$(printf '%d:%d' "0x$1" "0x$2")" ]
+
+scratch=$(mktemp -d /run/marble-persist.XXXXXX)
+stage=
+mounted=
+clean()
+{
+    [ -z "$mounted" ] || umount "$scratch" || :
+    if [ -n "$stage" ]; then rm -rf "$stage" "$stage.link"; fi
+    rmdir "$scratch" || :
+}
+trap clean 0
+trap 'exit 1' HUP INT TERM
+stage=$(mktemp -d "$store/.seed.XXXXXX")
+mount -t ext4 -o ro,noload,nodev,nosuid,noexec "$persist" "$scratch"
+mounted=yes
+source=$scratch/sensors/registry
+[ ! -L "$scratch/sensors" ] && [ ! -L "$source" ] && [ ! -L "$source/registry" ]
+[ -d "$source/registry" ]
+unexpected=$(find "$source" ! -type f ! -type d -print)
+[ -z "$unexpected" ]
+count=$(find "$source/registry" -type f | wc -l)
+[ "$count" -gt 0 ]
+cp -R "$source/." "$stage/"
+umount "$scratch"
+mounted=
+# Publish only a complete generation. A daemon receives its own writable copy.
+ln -s "${stage##*/}" "$stage.link"
+mv -Tf "$stage.link" "$store/current"
+stage=
+for old in "$store"/.seed.*; do
+    [ -d "$old" ] && [ ! -L "$old" ] || continue
+    [ "${old##*/}" = "$(readlink "$store/current")" ] || rm -rf "$old"
+done
+printf 'marble_hal_calibration=ready|files=%s\n' "$count"

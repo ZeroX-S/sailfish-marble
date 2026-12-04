@@ -1,0 +1,70 @@
+--- a/bluebinder.c
++++ b/bluebinder.c
+@@ -323,6 +323,7 @@
+     int status,
+     void* user_data)
+ {
++    (void)client;
+     struct proxy *proxy = user_data;
+ 
+     proxy->binder_replies_pending--;
+@@ -482,6 +483,7 @@
+     GIOCondition io_conditions,
+     gpointer user_data)
+ {
++    (void)channel;
+     struct proxy *proxy = user_data;
+     GError *error = NULL;
+     gsize len;
+@@ -669,6 +671,7 @@
+     GBinderRemoteObject* obj,
+     void* user_data)
+ {
++    (void)obj;
+     struct proxy *proxy = user_data;
+     char *fqname = NULL;
+     int status;
+@@ -919,11 +922,11 @@
+ 
+     if (!g_strcmp0(iface, proxy->protocol->callback_iface)) {
+ 
+-        gboolean is_init_complete = (code == proxy->protocol->rx_init_complete);
+-        gboolean is_data_received = (code == proxy->protocol->rx_hci_event ||
+-                                     code == proxy->protocol->rx_acl_data ||
+-                                     code == proxy->protocol->rx_sco_data ||
+-                                     (proxy->protocol->rx_iso_data != -1 && code == proxy->protocol->rx_iso_data));
++        gboolean is_init_complete = (code == (guint)proxy->protocol->rx_init_complete);
++        gboolean is_data_received = (code == (guint)proxy->protocol->rx_hci_event ||
++                                     code == (guint)proxy->protocol->rx_acl_data ||
++                                     code == (guint)proxy->protocol->rx_sco_data ||
++                                     (proxy->protocol->rx_iso_data != -1 && code == (guint)proxy->protocol->rx_iso_data));
+ 
+         if (is_init_complete) {
+             int result = 0;
+@@ -979,13 +982,13 @@
+             packet = malloc(count + 1);
+             memcpy(packet + 1, vec, count);
+ 
+-            if (code == proxy->protocol->rx_hci_event) {
++            if (code == (guint)proxy->protocol->rx_hci_event) {
+                 packet[0] = HCI_EVENT_PKT;
+-            } else if (code == proxy->protocol->rx_acl_data) {
++            } else if (code == (guint)proxy->protocol->rx_acl_data) {
+                 packet[0] = HCI_ACLDATA_PKT;
+-            } else if (code == proxy->protocol->rx_sco_data) {
++            } else if (code == (guint)proxy->protocol->rx_sco_data) {
+                 packet[0] = HCI_SCODATA_PKT;
+-            } else if (code == proxy->protocol->rx_iso_data) {
++            } else if (code == (guint)proxy->protocol->rx_iso_data) {
+                 packet[0] = HCI_ISODATA_PKT;
+             } else {
+                 /* unknown? */
+@@ -1123,6 +1126,8 @@
+ }
+ 
+ void stop_watch(struct proxy *proxy) {
++    if (!proxy->channel)
++        return;
+     g_io_channel_shutdown(proxy->channel, TRUE, NULL);
+     g_io_channel_unref(proxy->channel);
+     proxy->channel = NULL;
