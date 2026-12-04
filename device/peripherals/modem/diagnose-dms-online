@@ -2,9 +2,11 @@
 # Read-only queries. Keep subscriber identifiers and raw journal lines private.
 set -eu
 export LC_ALL=C
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 base=/usr/lib/marble-modem
 jail=$base/jail
 libexec=/usr/libexec/marble-modem
+. "$libexec/run-bounded"
 qrtr_node=0
 case "$#" in
     0) ;;
@@ -12,21 +14,45 @@ case "$#" in
     *) echo 'usage: diagnose-dms-online [modem-qrtr-node]' >&2; exit 2 ;;
 esac
 qmi() {
-    timeout "$1" "$jail/lib/ld-linux-aarch64.so.1" --library-path "$jail/lib" \
+    run_timeout "$1" "$jail/lib/ld-linux-aarch64.so.1" --library-path "$jail/lib" \
         "$base/qmicli" -d "qrtr://$qrtr_node" "--$2"
 }
 
-services=$(timeout 6 "$jail/lib/ld-linux-aarch64.so.1" --library-path "$jail/lib" \
-    "$jail/bin/qrtr-lookup" 2>/dev/null) || echo 'qrtr_lookup=failed'
-printf '%s\n' "$services" | awk '
-    $1 == 14 || $1 == 64 || $1 == 4096 {
-        count[$1]++; printf "qrtr_service=%s|version=%s|instance=%s|node=%s|port=%s\n", $1,$2,$3,$4,$5
-    }
-    END {
-        if (!count[14]) print "qrtr_service=14|absent"
-        if (!count[64]) print "qrtr_service=64|absent"
-        if (!count[4096]) print "qrtr_service=4096|absent"
-    }'
+if services=$(run_timeout 6 "$jail/lib/ld-linux-aarch64.so.1" --library-path "$jail/lib" \
+    "$jail/bin/qrtr-lookup" 2>/dev/null); then
+    echo 'qrtr_lookup=ok'
+    printf '%s\n' "$services" | awk '
+        BEGIN {
+            n=split("2 14 64 85 1059 1067 4096 5009", id, " ")
+            for (i=1; i<=n; i++) watched[id[i]]=1
+        }
+        $1 in watched {
+            count[$1]++; printf "qrtr_service=%s|version=%s|instance=%s|node=%s|port=%s\n", $1,$2,$3,$4,$5
+        }
+        END {
+            for (i=1; i<=n; i++)
+                if (!count[id[i]]) printf "qrtr_service=%s|absent\n", id[i]
+        }'
+else
+    printf 'qrtr_lookup=failed|exit=%d\n' "$?"
+    services=
+fi
+
+for daemon in qseecomd ssgtzd ssgqmigd; do
+    process=absent
+    if pgrep -x "$daemon" >/dev/null 2>&1; then process=present; fi
+    case "$daemon" in
+        qseecomd) endpoint=/dev/qseecom; type=character ;;
+        ssgtzd) endpoint=/dev/socket/ssgtzd; type=socket ;;
+        ssgqmigd) endpoint=/dev/socket/ssgqmig; type=socket ;;
+    esac
+    visible=absent
+    if { [ "$type" = character ] && [ -c "$endpoint" ]; } ||
+        { [ "$type" = socket ] && [ -S "$endpoint" ]; }; then
+        visible=present
+    fi
+    printf '%s|process=%s|host_endpoint=%s|path=%s\n' "$daemon" "$process" "$visible" "$endpoint"
+done
 for query in dms-get-operating-mode dms-get-capabilities dms-get-band-capabilities nas-get-rf-band-info; do
     if reply=$(qmi 7 "$query" 2>&1); then
         printf '%s\n' "$reply" | awk '/^[[:space:]]*((HW restricted|Offline reason|Mode|Networks|.* bands|Bands|Max [RT]X channel rate|Active band class|Radio Interface):)/'
@@ -42,7 +68,7 @@ dms_port=$(printf '%s\n' "$services" |
     awk -v node="$qrtr_node" '$1 == 2 && $4 == node {if ($3 == 0) {print $5; found=1; exit}; if (!port) port=$5}
                                 END {if (!found && port) print port}')
 if [ -n "$dms_port" ]; then
-    timeout 6 "$libexec/dms-offline-reason" "$qrtr_node" "$dms_port" ||
+    run_timeout 6 "$libexec/dms-offline-reason" "$qrtr_node" "$dms_port" ||
         echo 'dms_offline_reason=query-failed'
 else
     echo 'dms_offline_reason=no-dms-endpoint'
@@ -66,9 +92,44 @@ for kind in platform software; do
             }
             END {if (!active) printf "pdc=%s|state=no-active-config-reported\n",kind}'
     else
-        printf 'pdc=%s|query-failed\n' "$kind"
+        rc=$?
+        printf '%s\n' "$reply" | awk -v kind="$kind" -v rc="$rc" '
+            /Failed to send QRTR message/ {phase="qrtr-send"}
+            /Resource temporarily unavailable|EAGAIN/ {errno="EAGAIN"}
+            /QMI protocol error \([0-9]+\)/ && match($0, /QMI protocol error \([0-9]+\)/) {
+                protocol=substr($0,RSTART,RLENGTH)
+            }
+            END {
+                printf "pdc=%s|query-failed|exit=%d",kind,rc
+                if (phase) printf "|phase=%s",phase
+                if (errno) printf "|errno=%s",errno
+                if (protocol) printf "|%s",protocol
+                printf "\n"
+            }'
     fi
 done
+
+if tftp=$(journalctl -b -u marble-tftp-shadow.service -o cat --no-pager 2>/dev/null); then
+    printf '%s\n' "$tftp" | awk -v mss="$qrtr_node" '
+        $0 == "marble_tftp_observer=ready" {runs++}
+        $1 == "marble_tftp_request" && ($2 == "rrq" || $2 == "wrq") &&
+            $3 ~ /^[0-9]+$/ && $4 ~ /^[0-9]+$/ && $5 ~ /^[0-9]+$/ {
+            count[$2]++; if ($3 == mss) modem[$2]++
+            ports[$5 SUBSEP $2]++
+        }
+        END {
+            if (!runs) {print "tftp_monitor=not-observed"; exit}
+            printf "tftp_monitor=ready|runs=%d|scope=boot-journal\n", runs
+            printf "tftp_requests=%d|rrq=%d|wrq=%d|modem_rrq=%d|modem_wrq=%d\n",
+                count["rrq"]+count["wrq"], count["rrq"], count["wrq"], modem["rrq"], modem["wrq"]
+            for (p in ports) {
+                split(p,k,SUBSEP)
+                printf "tftp_local_port=%s|type=%s|count=%d\n", k[1],k[2],ports[p]
+            }
+        }'
+else
+    printf '%s\n' 'tftp_monitor=journal-unavailable'
+fi
 
 journalctl -b -u marble-rmtfs-shadow.service -o cat --no-pager 2>/dev/null | awk '
     $1 == "[RMTFS]" && $2 == "open" {

@@ -6,4 +6,6 @@ PartOf=marble-mss.service
 
 [Service]
 NoNewPrivileges=yes
+StandardError=journal
+LogRateLimitIntervalSec=0
 ExecStart=/usr/bin/unshare --mount --pid --fork --kill-child=SIGKILL /usr/libexec/marble-modem/run-tftp

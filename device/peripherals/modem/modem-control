@@ -1,24 +1,13 @@
 #!/bin/sh
 set -eu
 umask 077
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 hal=/mnt/marble-hal
 base=/usr/lib/marble-modem
 libexec=/usr/libexec/marble-modem
 mss=/sys/class/remoteproc/remoteproc2
 run=/run/marble-p3
-run_timeout() {
-    secs=$1
-    shift
-    "$@" &
-    cmd_pid=$!
-    (sleep "$secs"; kill -TERM "$cmd_pid" 2>/dev/null; sleep 1; kill -KILL "$cmd_pid" 2>/dev/null) >/dev/null 2>&1 &
-    wd_pid=$!
-    rc=0
-    wait "$cmd_pid" || rc=$?
-    kill "$wd_pid" 2>/dev/null || :
-    wait "$wd_pid" 2>/dev/null || :
-    return "$rc"
-}
+. "$libexec/run-bounded"
 name() { [ "$(cat "$mss/name")" = 4080000.remoteproc-mss ] && [ "$(tr -d '\000' < "$mss/device/of_node/compatible")" = qcom,cape-modem-pas ]; }
 lookup() { run_timeout 5 "$base/jail/lib/ld-linux-aarch64.so.1" --library-path "$base/jail/lib" "$base/jail/bin/qrtr-lookup"; }
 case "${1:-}" in

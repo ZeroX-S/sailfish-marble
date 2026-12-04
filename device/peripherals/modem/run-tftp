@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 [ "$$" = 1 ] || exit 1
 hal=/mnt/marble-hal
 seed=/run/marble-p3-efs/rfs
@@ -20,6 +21,10 @@ system=$hal/system/system
 bind_ro "$system" system
 bind_ro "$hal/system_ext" system_ext
 bind_ro "$hal/vendor" vendor
+observer=/usr/libexec/marble-modem/tftp-observe.so
+[ -f "$observer" ] && [ ! -L "$observer" ]
+: > "$root/tftp-observe.so"
+bind_ro "$observer" tftp-observe.so
 [ -d "$root/vendor/firmware_mnt" ] && [ ! -L "$root/vendor/firmware_mnt" ]
 bind_ro "$hal/firmware_mnt" vendor/firmware_mnt
 [ -d "$root/vendor/firmware_mnt/image/modem_pr" ]

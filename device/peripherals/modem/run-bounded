@@ -1,0 +1,19 @@
+# Sourced by the modem scripts. Sailfish 5.3 does not ship timeout in its base image.
+run_timeout() (
+    secs=$1
+    shift
+    "$@" &
+    command_pid=$!
+    (
+        sleep "$secs"
+        kill -TERM "$command_pid" 2>/dev/null || exit 0
+        sleep 1
+        kill -KILL "$command_pid" 2>/dev/null || :
+    ) >/dev/null 2>&1 &
+    watchdog_pid=$!
+    rc=0
+    wait "$command_pid" || rc=$?
+    kill "$watchdog_pid" 2>/dev/null || :
+    wait "$watchdog_pid" 2>/dev/null || :
+    exit "$rc"
+)

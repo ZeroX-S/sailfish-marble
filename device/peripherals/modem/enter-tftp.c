@@ -24,7 +24,11 @@ static int enter(const char *root)
     }
     if (prctl(PR_SET_NO_NEW_PRIVS, 1UL, 0UL, 0UL, 0UL)) return -1;
     char *args[] = {"/system/bin/bootstrap/linker64", "/vendor/bin/tftp_server", NULL};
-    char *env[] = {"LD_LIBRARY_PATH=/vendor/lib64:/system/lib64/bootstrap:/system/lib64:/system_ext/lib64", NULL};
+    char *env[] = {
+        "LD_LIBRARY_PATH=/vendor/lib64:/system/lib64/bootstrap:/system/lib64:/system_ext/lib64",
+        "LD_PRELOAD=/tftp-observe.so",
+        NULL
+    };
     return execve(args[0], args, env);
 }
 
