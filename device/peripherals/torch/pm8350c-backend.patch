@@ -1,0 +1,44 @@
+diff -ru torch-orig/flashlightservice.cpp torch-new/flashlightservice.cpp
+--- torch-orig/flashlightservice.cpp	2026-12-04 23:36:34.092105686 +0800
++++ torch-new/flashlightservice.cpp	2026-12-04 23:36:34.095105686 +0800
+@@ -11,7 +11,7 @@
+ 
+ #include <policy/resource-set.h>
+ #include <policy/resources.h>
+-#include <droidmediacamera.h>
++extern bool marbleTorch(bool on);
+ 
+ #include "flashlightservice.h"
+ 
+@@ -19,7 +19,7 @@
+     : QObject(parent),
+       m_resourceSet(nullptr),
+       m_wantedState(false), m_flashlightAvailable(true),
+-      m_cameraServiceTorchActive(false), m_droidMediaInitialized(droid_media_init())
++      m_cameraServiceTorchActive(false)
+ {
+     // Resource-policy reports availability asynchronously after D-Bus activation.
+     // Allow the first request through and let acquire()/resourcesDenied() arbitrate.
+@@ -70,10 +70,7 @@
+ 
+ bool FlashlightService::setCameraServiceTorch(bool active)
+ {
+-    if (!m_droidMediaInitialized)
+-        return false;
+-
+-    if (!droid_media_camera_set_torch_mode(active)) {
++    if (!marbleTorch(active)) {
+         if (!active)
+             m_cameraServiceTorchActive = false;
+         return false;
+diff -ru torch-orig/flashlightservice.h torch-new/flashlightservice.h
+--- torch-orig/flashlightservice.h	2026-12-04 23:36:34.093105686 +0800
++++ torch-new/flashlightservice.h	2026-12-04 23:36:34.096105686 +0800
+@@ -47,7 +47,6 @@
+     bool m_wantedState;
+     bool m_flashlightAvailable;
+     bool m_cameraServiceTorchActive;
+-    bool m_droidMediaInitialized;
+ };
+ 
+ #endif // FLASHLIGHTSERVICE_H

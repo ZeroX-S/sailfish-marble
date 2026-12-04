@@ -1,0 +1,18 @@
+[Unit]
+Description=Mark the current Marble boot slot successful
+# Prevent graphical.target from adding the opposite ordering for its Wants=.
+DefaultDependencies=no
+Requisite=graphical.target
+After=graphical.target
+Before=shutdown.target
+Conflicts=shutdown.target
+ConditionPathExists=/run/marble-hardware
+ConditionPathExists=/run/marble-slot-suffix
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/libexec/marble-bootctrl --mark-successful --repair-stale-backup
+
+[Install]
+WantedBy=graphical.target

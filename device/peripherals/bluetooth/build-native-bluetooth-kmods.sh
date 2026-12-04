@@ -18,9 +18,9 @@ cp "$kernel/net/bluetooth/bnep/"{Makefile,bnep.h,core.c,sock.c,netdev.c} "$build
 
 export PATH="$kernel_output/host-tools:$llvm:$PATH"
 make -j2 -C "$kernel" O="$kernel_output" M="$build/drivers" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
-    HOSTCC=gcc HOSTCXX=g++ modules
+    HOSTCC=gcc HOSTCXX=g++ CONFIG_LTO_CLANG_THIN= modules
 make -j2 -C "$kernel" O="$kernel_output" M="$build/bnep" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
-    HOSTCC=gcc HOSTCXX=g++ CONFIG_BT_BNEP=m \
+    HOSTCC=gcc HOSTCXX=g++ CONFIG_LTO_CLANG_THIN= CONFIG_BT_BNEP=m \
     KCFLAGS='-DCONFIG_BT_BNEP_MC_FILTER=1 -DCONFIG_BT_BNEP_PROTO_FILTER=1' modules
 
 mkdir "$output"

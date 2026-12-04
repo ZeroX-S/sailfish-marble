@@ -18,9 +18,10 @@ mkdir "$output"
 cp -a "$sources/qcom/opensource/audio-kernel" "$output/"
 audio="$output/audio-kernel"
 patch --batch --forward -d "$audio" -p1 < "$platform/audioreach-gpr-device-lifetime.patch"
+patch --batch --forward -d "$audio" -p1 < "$platform/audio-pkt-probe-order.patch"
 export PATH="$kernel_output/host-tools:$llvm:$PATH"
 make -j"$jobs" -C "$kernel" O="$kernel_output" M="$audio" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
-    HOSTCC=gcc HOSTCXX=g++ AUDIO_ROOT="$audio" MODNAME=audio_dlkm BOARD_PLATFORM=taro \
+    HOSTCC=gcc HOSTCXX=g++ CONFIG_LTO_CLANG_THIN= AUDIO_ROOT="$audio" MODNAME=audio_dlkm BOARD_PLATFORM=taro \
     CONFIG_SND_SOC_WAIPIO=m modules
 test -s "$audio/Module.symvers"
 test -s "$audio/asoc/machine_dlkm.ko"

@@ -1,0 +1,13 @@
+--- a/asoc/codecs/swr-haptics.c
++++ b/asoc/codecs/swr-haptics.c
+@@ -586,7 +586,9 @@
+ 	return 0;
+ dev_err:
+ 	swr_haptics_slave_disable(swr_hap);
+-	swr_remove_device(sdev);
++	/* The controller still owns this slave when the driver core retries. */
++	if (rc != -EPROBE_DEFER)
++		swr_remove_device(sdev);
+ clean:
+ 	swr_set_dev_data(sdev, NULL);
+ 	return rc;

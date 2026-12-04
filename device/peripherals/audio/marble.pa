@@ -1,0 +1,23 @@
+.fail
+load-module module-device-restore
+load-module module-meego-parameters cache=1 directory=/var/lib/nemo-pulseaudio-parameters initial_mode=ihf use_voice=false
+load-module module-meego-mainvolume virtual_stream=false unmute_delay=600
+load-module module-stream-restore-nemo restore_device=no restore_volume=yes restore_muted=no route_table=/etc/pulse/x-maemo-route.table fallback_table=/etc/pulse/x-maemo-stream-restore.table sink_volume_table=/etc/pulse/x-maemo-sink-volume.table use_voice=false
+load-module module-card-restore
+load-module module-augment-properties
+load-module module-switch-on-port-available
+load-module module-udev-detect use_ucm=1
+load-module module-native-protocol-unix
+load-module module-dbus-protocol
+load-module module-default-device-restore
+load-module module-always-sink
+load-module module-intended-roles
+load-module module-suspend-on-idle
+load-module module-systemd-login
+load-module module-position-event-sounds
+load-module module-role-cork
+# This board exposes HCI through the packaged bluebinder bridge.
+.ifexists /usr/sbin/bluebinder
+load-module module-bluetooth-policy
+load-module module-bluetooth-discover
+.endif

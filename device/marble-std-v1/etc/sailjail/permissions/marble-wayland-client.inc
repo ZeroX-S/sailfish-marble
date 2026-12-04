@@ -3,7 +3,7 @@
 env WAYLAND_DISPLAY=../../display/wayland-0
 env QT_QPA_PLATFORM=wayland
 env QT_IM_MODULE=Maliit
-env QSG_RENDER_LOOP=basic
+env QSG_RENDER_LOOP=threaded
 env MESA_VK_WSI_DEBUG=sw
 env GALLIUM_DRIVER=zink
 env MESA_LOADER_DRIVER_OVERRIDE=zink

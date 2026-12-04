@@ -1,0 +1,4 @@
+#!/bin/sh
+# Linux 5.10 generate_cfi_kallsyms.pl recognizes "hint #0x22" at the
+# start of an AArch64 BTI jump-table entry. Use LLVM's canonical spelling.
+exec /work/android-source/prebuilts/clang/host/linux-x86/clang-r536225/bin/llvm-objdump -M no-aliases "$@"
