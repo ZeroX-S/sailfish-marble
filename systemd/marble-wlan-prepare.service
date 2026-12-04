@@ -1,0 +1,10 @@
+[Unit]
+Description=Prepare Marble CNSS WLAN hardware
+Before=marble-battery.service marble-wlan.service
+After=local-fs.target systemd-udevd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/marble-native-wlan --prepare
+RemainAfterExit=yes
+TimeoutStartSec=20s

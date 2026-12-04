@@ -1,0 +1,10 @@
+[Unit]
+Description=Start Marble battery and ADSP support
+Requires=marble-wlan-prepare.service
+After=marble-wlan-prepare.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/marble-native-battery
+RemainAfterExit=yes
+TimeoutStartSec=45s

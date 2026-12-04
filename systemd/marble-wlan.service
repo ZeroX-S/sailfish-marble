@@ -1,0 +1,11 @@
+[Unit]
+Description=Marble WLAN with wpa_supplicant and ConnMan
+Requires=marble-wlan-prepare.service dbus.service
+After=dbus.service marble-wlan-prepare.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/libexec/marble-native-wlan
+Restart=on-failure
+RestartSec=3s
+TimeoutStartSec=60s

@@ -1,0 +1,13 @@
+[Unit]
+Description=Marble USB ECM SSH access
+After=network-pre.target
+Wants=network-pre.target
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/dropbear -F -E -s -g -j -k -p 192.168.231.1:2222
+Restart=on-failure
+RestartSec=2s
+
+[Install]
+WantedBy=marble-base.target

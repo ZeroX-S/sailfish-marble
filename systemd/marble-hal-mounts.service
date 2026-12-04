@@ -1,0 +1,11 @@
+[Unit]
+Description=Mount verified slot-B Android HAL filesystems
+After=local-fs.target systemd-udevd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/libexec/marble-hal-mounts start
+ExecStop=/usr/local/libexec/marble-hal-mounts stop
+TimeoutStartSec=30s
+TimeoutStopSec=20s

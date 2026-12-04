@@ -1,0 +1,10 @@
+[Unit]
+Description=Marble native display and input setup
+After=systemd-udevd.service marble-hal-mounts.service
+Requires=marble-hal-mounts.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/marble-native-display-session
+RemainAfterExit=yes
+TimeoutStartSec=35s

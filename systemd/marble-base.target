@@ -1,0 +1,7 @@
+[Unit]
+Description=Marble base hardware and access services
+Wants=dbus.service systemd-logind.service systemd-udevd.service marble-ssh.service marble-wlan-prepare.service marble-battery.service marble-wlan.service marble-display.service marble-hal-mounts.service
+After=basic.target
+
+[Install]
+WantedBy=multi-user.target

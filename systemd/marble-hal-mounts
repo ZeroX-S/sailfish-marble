@@ -1,0 +1,90 @@
+#!/bin/sh
+set -eu
+
+root=/mnt/marble-hal
+super=/dev/sda32
+expected=41f338ba0dff9751d5df2e401f83f7828d1dd7c4a7f67750de3bf34eb2f55bb0
+state=/run/marble-hal-mounts.ready
+system_map=marble-persistent-system-b
+vendor_map=marble-persistent-vendor-b
+system_ext_map=marble-persistent-system-ext-b
+system_created=
+vendor_created=
+ext_created=
+system_mounted=
+vendor_mounted=
+ext_mounted=
+
+cleanup_partial()
+{
+    [ -z "$ext_mounted" ] || umount "$root/system_ext" || :
+    [ -z "$vendor_mounted" ] || umount "$root/vendor" || :
+    [ -z "$system_mounted" ] || umount "$root/system" || :
+    [ -z "$ext_created" ] || dmsetup remove --noudevsync "$system_ext_map" || :
+    [ -z "$vendor_created" ] || dmsetup remove --noudevsync "$vendor_map" || :
+    [ -z "$system_created" ] || dmsetup remove --noudevsync "$system_map" || :
+}
+
+stop()
+{
+    [ -e "$state" ] || return 0
+    for name in system_ext vendor system; do
+        if mountpoint -q "$root/$name"; then umount "$root/$name"; fi
+    done
+    dmsetup remove --noudevsync "$system_ext_map"
+    dmsetup remove --noudevsync "$vendor_map"
+    dmsetup remove --noudevsync "$system_map"
+    rm -f "$state"
+}
+
+start()
+{
+    if [ -e "$state" ]; then
+        mountpoint -q "$root/system"
+        mountpoint -q "$root/vendor"
+        mountpoint -q "$root/system_ext"
+        return 0
+    fi
+    for name in system vendor system_ext; do
+        ! mountpoint -q "$root/$name"
+    done
+    grep -Eq '^androidboot\.slot_suffix[[:space:]]*=[[:space:]]*"_b"[[:space:]]*$' /proc/bootconfig
+    grep -Fqx PARTNAME=super /sys/class/block/sda32/uevent
+    actual=$(dd if="$super" bs=1048576 count=2 2>/dev/null | sha256sum)
+    [ "${actual%% *}" = "$expected" ]
+    mkdir -p "$root/system" "$root/vendor" "$root/system_ext" /dev/mapper
+    if [ ! -c /dev/mapper/control ]; then
+        minor=$(awk '$2 == "device-mapper" {print $1}' /proc/misc)
+        [ -n "$minor" ]
+        mknod /dev/mapper/control c 10 "$minor"
+    fi
+    dmsetup create --noudevsync --readonly --table '0 2181928 linear /dev/sda32 3345408' "$system_map"
+    system_created=yes
+    dmsetup create --noudevsync --readonly --table '0 4018448 linear /dev/sda32 6593536' "$vendor_map"
+    vendor_created=yes
+    dmsetup create --noudevsync --readonly --table '0 1065040 linear /dev/sda32 5527552' "$system_ext_map"
+    ext_created=yes
+    mount -t ext4 -o ro,noload,nodev,nosuid "/dev/mapper/$system_map" "$root/system"
+    system_mounted=yes
+    mount -t ext4 -o ro,noload,nodev,nosuid "/dev/mapper/$vendor_map" "$root/vendor"
+    vendor_mounted=yes
+    mount -t ext4 -o ro,noload,nodev,nosuid "/dev/mapper/$system_ext_map" "$root/system_ext"
+    ext_mounted=yes
+    [ -s "$root/system/system/build.prop" ] || [ -s "$root/system/build.prop" ]
+    [ -d "$root/vendor/etc/vintf" ]
+    grep -Rq 'android.hardware.graphics.composer' "$root/vendor/etc/vintf"
+    [ -x "$root/system_ext/bin/hwservicemanager" ]
+    : > "$state"
+    trap - HUP INT TERM
+    printf '%s\n' 'marble_hal_mounts=ready|slot=b|read-only=yes'
+}
+
+case "${1:-}" in
+    start)
+        trap 'cleanup_partial; exit 1' HUP INT TERM EXIT
+        start
+        trap - HUP INT TERM EXIT
+        ;;
+    stop) stop ;;
+    *) echo "usage: $0 start|stop" >&2; exit 2 ;;
+esac
