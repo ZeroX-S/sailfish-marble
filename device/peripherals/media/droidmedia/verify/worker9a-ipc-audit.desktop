@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Marble IPC audit
+Exec=/usr/bin/worker9a-ipc-audit
+
+[X-Sailjail]
+OrganizationName=org.marble
+ApplicationName=worker9a-ipc-audit
+Permissions=Audio;Videos;

@@ -19,6 +19,11 @@ mount -t ext4 -o loop,ro,noload,nodev,nosuid,noexec "$image" "$source"
 mkdir "$seed"
 for path in rfs/msm/mpss rfs/shared hlos_rfs/shared; do
     mkdir -p "$seed/$path"
+    part=$path
+    while [ -n "$part" ]; do
+        [ ! -L "$source/$part" ] || exit 1
+        case "$part" in */*) part=${part%/*} ;; *) break ;; esac
+    done
     [ -d "$source/$path" ] || continue
     # Only regular data from the approved trees can enter the writable jail.
     unexpected=$(find "$source/$path" -xdev ! -type d ! -type f -print -quit)

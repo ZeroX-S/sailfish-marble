@@ -1,0 +1,56 @@
+/dts-v1/;
+/plugin/;
+
+&{/} {
+    #address-cells = <2>;
+    #size-cells = <2>;
+
+    bad_prepare: vpu20-fail-prepare {
+        compatible = "test,vpu20-failing-clock";
+        #clock-cells = <0>;
+        fail-prepare;
+    };
+
+    bad_enable: vpu20-fail-enable {
+        compatible = "test,vpu20-failing-clock";
+        #clock-cells = <0>;
+    };
+
+    fake_mm: vpu20-regulator-mm {
+        compatible = "regulator-fixed";
+        regulator-name = "vpu20-fixture-mm";
+        regulator-min-microvolt = <1000000>;
+        regulator-max-microvolt = <1000000>;
+    };
+
+    fake_mxc: vpu20-regulator-mxc {
+        compatible = "regulator-fixed";
+        regulator-name = "vpu20-fixture-mxc";
+        regulator-min-microvolt = <1000000>;
+        regulator-max-microvolt = <1000000>;
+    };
+
+    // Unimplemented virt ranges. The test must stop before accessing them.
+    clock-controller@aaf0000 {
+        compatible = "qcom,cape-videocc";
+        reg = <0 0x0aaf0000 0 0x10000>;
+        clock-names = "iface";
+        clocks = <&bad_prepare>;
+        vdd_mm-supply = <&fake_mm>;
+        vdd_mxc-supply = <&fake_mxc>;
+    };
+
+    clock-controller@abf0000 {
+        compatible = "qcom,cape-videocc";
+        reg = <0 0x0abf0000 0 0x10000>;
+        clock-names = "iface";
+        clocks = <&bad_enable>;
+        vdd_mm-supply = <&fake_mm>;
+        vdd_mxc-supply = <&fake_mxc>;
+    };
+
+    clock-controller@acf0000 {
+        compatible = "qcom,cape-videocc";
+        reg = <0 0x0acf0000 0 0x10000>;
+    };
+};

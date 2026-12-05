@@ -24,6 +24,7 @@ done
 install -D -m 0644 "$ini" "$output/firmware/qca6490/WCNSS_qcom_cfg.ini"
 install -D -m 0644 "$ini" \
     "$output/firmware/wlan/qca_cld/qca_cld3_qca6490/WCNSS_qcom_cfg.ini"
+"$platform/../peripherals/wlan/apply-qca6490-config.sh" "$output"
 (
     cd "$output"
     sha256sum kernel.release modules.load > SHA256SUMS

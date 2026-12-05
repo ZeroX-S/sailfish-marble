@@ -1,0 +1,34 @@
+[Unit]
+Description=Stage the approved Marble EFS shadow in volatile storage
+Requires=marble-hw-prep.service
+After=marble-hw-prep.service
+Before=marble-modem-prepare.service
+RequiresMountsFor=/var/lib/marble-efs-approved-backup
+AssertPathExists=/var/lib/marble-efs-approved-backup/COMPLETE
+AssertPathExists=/var/lib/marble-efs-approved-backup/SHA256SUMS
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run
+# The persist image is loop-mounted inside this private /dev. The hardware
+# kernel may lack the cgroup device controller, so use both boundaries.
+PrivateDevices=yes
+BindPaths=/dev/loop-control
+BindPaths=-/dev/loop0 -/dev/loop1 -/dev/loop2 -/dev/loop3
+BindPaths=-/dev/loop4 -/dev/loop5 -/dev/loop6 -/dev/loop7
+BindPaths=-/dev/loop8 -/dev/loop9 -/dev/loop10 -/dev/loop11
+BindPaths=-/dev/loop12 -/dev/loop13 -/dev/loop14 -/dev/loop15
+DevicePolicy=closed
+DeviceAllow=/dev/loop-control rw
+DeviceAllow=block-loop rw
+ExecStartPre=/usr/libexec/marble-modem/efs-shadow assert-offline /var/lib/marble-efs-approved-backup
+ExecStart=/usr/libexec/marble-modem/efs-shadow prepare /var/lib/marble-efs-approved-backup
+ExecStop=/usr/libexec/marble-modem/efs-shadow clear /var/lib/marble-efs-approved-backup
+TimeoutStartSec=60
+
+[Install]
+WantedBy=multi-user.target

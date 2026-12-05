@@ -1,5 +1,7 @@
 # Marble persistent-boot systemd integration
 
+For the persistent Sailfish OS 5.3.0.22 build, use the standard system and user tree in [marble-std-v1](marble-std-v1/) and its [adaptation source](../device/marble-std-v1/README.md). The units below document the earlier bring-up path.
+
 These units replace the Phase-2 session-wide launcher with normal systemd ownership. Install them into the persistent Sailfish root after the root image has been assembled. The runtime adaptation executables and bundles must also be installed at the paths referenced below.
 
 ## Ordering

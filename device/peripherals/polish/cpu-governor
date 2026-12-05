@@ -1,0 +1,88 @@
+#!/bin/sh
+# The optional sysfs root is for a disposable cpufreq fixture.
+set -eu
+[ "$#" -le 1 ] || exit 2
+sys=${1:-/sys}
+cpu=$sys/devices/system/cpu/cpufreq
+soc=$sys/devices/soc0
+profile=generic
+if [ -r "$soc/soc_id" ] && [ "$(cat "$soc/soc_id")" = 591 ]; then
+    family=$(cat "$soc/chip_family" 2>/dev/null || :)
+    case "$family" in
+        0x82) profile=cape ;;
+        0x74)
+            case "$(cat "$soc/revision" 2>/dev/null || :)" in
+                1.0) profile=taro-1 ;;
+                ?*) profile=taro-later ;;
+            esac
+            ;;
+    esac
+fi
+
+supports() {
+    # Governor names are whitespace-delimited tokens.
+    awk -v governor="$2" '{for (i=1; i<=NF; i++) if ($i==governor) found=1}
+        END {exit !found}' "$1/scaling_available_governors"
+}
+
+tune() {
+    if [ -e "$1" ]; then
+        printf '%s\n' "$2" > "$1"
+    else
+        printf 'marble_cpu_tunable_unavailable=%s\n' "$1" >&2
+    fi
+}
+
+found=no
+result=0
+for id in 0 4 7; do
+    policy=$cpu/policy$id
+    [ -r "$policy/scaling_available_governors" ] || continue
+    found=yes
+    if supports "$policy" walt && printf '%s\n' walt > "$policy/scaling_governor"; then
+        governor=walt
+    elif supports "$policy" schedutil && printf '%s\n' schedutil > "$policy/scaling_governor"; then
+        governor=schedutil
+    else
+        printf 'marble_cpu_policy%s=governor-unavailable\n' "$id" >&2
+        result=1
+        continue
+    fi
+    printf 'marble_cpu_policy%s=%s|stock_profile=%s\n' "$id" "$governor" "$profile"
+    [ "$governor" = walt ] || continue
+
+    # Qualcomm's OTA selects the profile using the chip family, then the Taro revision.
+    case $profile:$id in
+        cape:0) hispeed=1228800 ;;
+        cape:4) hispeed=1555200 ;;
+        cape:7) hispeed=1651200 ;;
+        taro-1:0) hispeed=1190400 ;;
+        taro-1:4) hispeed=1497600 ;;
+        taro-1:7) hispeed=1536000 ;;
+        taro-later:0) hispeed=1267200 ;;
+        taro-later:4) hispeed=1555200 ;;
+        taro-later:7) hispeed=1728000 ;;
+        *) continue ;;
+    esac
+    tune "$policy/walt/down_rate_limit_us" 0 || result=1
+    tune "$policy/walt/up_rate_limit_us" 0 || result=1
+    tune "$policy/walt/hispeed_freq" "$hispeed" || result=1
+    tune "$policy/walt/pl" 1 || result=1
+    if [ "$profile:$id" = cape:4 ]; then
+        tune "$policy/walt/rtg_boost_freq" 768000 || result=1
+    fi
+    if [ "$id" = 0 ] && [ -r "$policy/scaling_max_freq" ]; then
+        maximum=$(cat "$policy/scaling_max_freq")
+        minimum=614400
+        if [ "$profile" = cape ]; then minimum=556800; fi
+        if [ "$maximum" -ge "$minimum" ]; then
+            tune "$policy/scaling_min_freq" "$minimum" || result=1
+        fi
+        # Preserve a stricter platform/thermal cap.
+        if [ "$profile" = cape ] && [ "$maximum" -gt 1804800 ]; then
+            tune "$policy/scaling_max_freq" 1804800 || result=1
+        fi
+    fi
+done
+if [ "$found" = no ]; then printf 'marble_cpu_cpufreq=unavailable\n'; fi
+exit "$result"

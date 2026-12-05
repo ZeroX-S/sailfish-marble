@@ -1,0 +1,17 @@
+[Unit]
+Description=Marble droidmedia codec broker
+StartLimitIntervalSec=0
+
+[Socket]
+ListenSequentialPacket=/run/marble-droidmedia/codec
+Accept=yes
+DirectoryMode=0755
+SocketMode=0660
+SocketGroup=defaultuser
+RemoveOnStop=yes
+TriggerLimitIntervalSec=0
+MaxConnections=64
+Backlog=128
+
+[Install]
+WantedBy=sockets.target

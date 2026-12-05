@@ -11,6 +11,9 @@ if [ "${1:-}" = --vendor ] || [ "${1:-}" = --allocator ] || [ "${1:-}" = --captu
     [ -d "$system/lib64" ] || system=$hal/system
     mount --make-rprivate /
     mount --bind "$hal/vendor" "$android/vendor"
+    if [ -r "$hal/vendor/etc/camera/camxoverridesettings.txt" ]; then
+        mount --bind "$android/camxoverridesettings.txt" "$android/vendor/etc/camera/camxoverridesettings.txt"
+    fi
     mount --bind "$hal/system_ext" "$android/system_ext"
     mount --bind "$system" "$android/system"
     mount -t proc -o ro,nosuid,nodev,noexec proc "$android/proc"
@@ -29,11 +32,13 @@ if [ "${1:-}" = --vendor ] || [ "${1:-}" = --allocator ] || [ "${1:-}" = --captu
     if [ "$1" = --capture ]; then
         capture_id=$5
         capture_mode=$6
+        unset MARBLE_CAMERA_CONFIGURE_ONLY MARBLE_CAMERA_DAEMON
         set -- MARBLE_CAMERA_FRAME_ID="$capture_id" \
             LD_LIBRARY_PATH=/vendor/lib64:/vendor/lib64/hw:/system/lib64/bootstrap:/system/lib64:/system_ext/lib64 \
             chroot "$android" /system/bin/bootstrap/linker64 /camera-frame-probe
         if [ "$capture_mode" = configure ]; then set -- MARBLE_CAMERA_CONFIGURE_ONLY=1 "$@"; fi
-        exec env -u MARBLE_CAMERA_CONFIGURE_ONLY "$@"
+        if [ "$capture_mode" = daemon ]; then set -- MARBLE_CAMERA_DAEMON=1 "$@"; fi
+        exec env "$@"
     fi
     program=$camera
     if [ "$1" = --allocator ]; then program=$allocator; fi
@@ -43,16 +48,27 @@ if [ "${1:-}" = --vendor ] || [ "${1:-}" = --allocator ] || [ "${1:-}" = --captu
         /system/bin/bootstrap/linker64 "$program"
 fi
 
-[ "$#" -ge 1 ] && [ "$#" -le 3 ] || { printf 'usage: %s EXPECTED_BOOT_ID [configure|capture] [0|1]\n' "$0" >&2; exit 2; }
+[ "$#" -ge 1 ] && [ "$#" -le 3 ] || { printf 'usage: %s EXPECTED_BOOT_ID [configure|capture|daemon] [0|1]\n' "$0" >&2; exit 2; }
 mode=${2:-configure}
 camera_id=${3:-0}
-case "$mode:$camera_id" in configure:[01]|capture:[01]) ;; *) exit 2;; esac
+case "$mode:$camera_id" in configure:[01]|capture:[01]|daemon:0) ;; *) exit 2;; esac
 [ "$(id -u)" -eq 0 ]
 [ "$(cat /proc/sys/kernel/random/boot_id)" = "$1" ]
 grep -Fxq ID=sailfishos /etc/sailfish-release
 bundle=$(CDPATH='' cd "$(dirname "$0")" && pwd)
 (cd "$bundle" && sha256sum -c SHA256SUMS >/dev/null)
-. "$bundle/run-timeout.sh"
+runtime=$bundle
+if [ -d "$bundle/runtime" ]; then
+    runtime=$bundle/runtime
+elif [ -f "$bundle/viewfinder.release" ]; then
+    runtime=/usr/libexec/marble-camera-suspend-v1/camera
+fi
+(cd "$runtime" && sha256sum -c SHA256SUMS >/dev/null)
+. "$runtime/run-timeout.sh"
+if [ "$mode" != configure ] && [ -f "$bundle/viewfinder.release" ]; then
+    "$bundle/check-capture.sh" "$1"
+    if [ "$mode" = capture ]; then test -n "${MARBLE_CAMERA_TRACE_DIR:-}"; fi
+fi
 lock=/run/marble-camera-provider.lock
 test -x "$hal$camera"
 test -r /sys/class/video4linux/video0/name
@@ -74,7 +90,7 @@ stop_child() {
     own_pid=$1
     [ -n "$own_pid" ] || return 0
     kill "$own_pid" 2>/dev/null || :
-    sleep 0.3
+    sleep 1
     kill -KILL "$own_pid" 2>/dev/null || :
     wait "$own_pid" 2>/dev/null || :
 }
@@ -93,19 +109,17 @@ cleanup() {
             [ ! -r "$log" ] || tail -20 "$log"
         done
         if [ -r "$scope/logdw.log" ]; then
-            grep -aiE 'CAMX|CHIUSECASE|Gralloc|CamxHAL' "$scope/logdw.log" | \
-                grep -aivE 'serial|fuseid|module.*info|otp' | tail -220 || :
+            grep -iE 'CAMX|CHIUSECASE|Gralloc|CamxHAL' "$scope/logdw.log" | \
+                grep -ivE 'serial|fuseid|module.*info|otp' | tail -220 || :
         fi
-        if [ -d "$scope" ]; then
-            if [ -n "${MARBLE_CAMERA_TRACE_DIR:-}" ]; then
-                mkdir -p "$MARBLE_CAMERA_TRACE_DIR"
-                out="$MARBLE_CAMERA_TRACE_DIR/android-trace.$camera_id.tar.gz"
-                (cd "$scope" && umask 077 && /bin/busybox tar czf "$out" ./trace.*) 2>/dev/null || :
-            fi
+        if [ -n "${MARBLE_CAMERA_TRACE_DIR:-}" ]; then
+            for trace in "$scope"/trace.*; do
+                [ ! -f "$trace" ] || cp "$trace" "$MARBLE_CAMERA_TRACE_DIR/"
+            done
         fi
         if [ -n "$persist_mounted" ]; then umount "$scope/persist" || :; fi
         if [ -n "$mounted" ]; then umount "$fds" || :; fi
-        if [ -r "$firmware_added" ]; then
+        if [ -n "${firmware_added:-}" ] && [ -r "$firmware_added" ]; then
             while IFS= read -r name; do rm -f "/lib/firmware/$name"; done < "$firmware_added"
         fi
         if [ -z "$persist_mounted$mounted" ] ||
@@ -122,8 +136,9 @@ cleanup() {
     fi
     rmdir "$lock"
 }
-trap cleanup EXIT
-trap 'exit 1' INT TERM
+trap cleanup 0
+trap 'exit 1' HUP INT TERM
+if [ "$mode" = capture ]; then rm -f "/run/marble-camera-frame-$camera_id.ready"; fi
 scope=$(mktemp -d /run/camera-hal.XXXXXX)
 android=$scope/android
 fds=$scope/binderfs
@@ -132,37 +147,43 @@ firmware_added=$scope/firmware-added
 nodes=$(mktemp -d /dev/camera-hal.XXXXXX)
 mkdir -p "$fds" "$android/vendor" "$android/system" "$android/system_ext" "$android/proc" "$android/sys" \
     "$android/dev/dma_heap" "$android/dev/socket" "$android/data/vendor/camera" "$android/mnt/vendor/persist/camera"
+if [ -r "$hal/vendor/etc/camera/camxoverridesettings.txt" ]; then
+    cat "$hal/vendor/etc/camera/camxoverridesettings.txt" > "$android/camxoverridesettings.txt"
+    printf '\ndisableCVPDriver=1\n' >> "$android/camxoverridesettings.txt"
+fi
 for name in null random urandom hwbinder binder vndbinder; do : > "$android/dev/$name"; done
-"$bundle/bin/camera-property-service" --seed "$android/dev/__properties__"
-"$bundle/bin/camera-property-service" "$android/dev/__properties__" "$android/dev/socket/property_service" > "$scope/property.log" 2>&1 &
+"$runtime/bin/camera-property-service" --seed "$android/dev/__properties__"
+"$runtime/bin/camera-property-service" "$android/dev/__properties__" "$android/dev/socket/property_service" > "$scope/property.log" 2>&1 3<&- &
 property_service=$!
 for _ in 1 2 3 4 5; do
     [ ! -S "$android/dev/socket/property_service" ] || break
-    sleep 0.2
+    sleep 1
 done
 test -S "$android/dev/socket/property_service"
 kill -0 "$property_service"
-if [ -x "$bundle/receive-android-logdw" ]; then
+if [ -x "$runtime/receive-android-logdw" ]; then
     target=$scope/logdw.log
+    if [ "$mode" = daemon ]; then target=/dev/null; fi
     if [ "$mode" = capture ]; then
         target=$scope/logdw.fifo
         mkfifo -m 0600 "$target"
-        awk -v retained="$scope/logdw.log" '{
+        awk -v retained="${MARBLE_CAMERA_TRACE_DIR:-$scope}/vendor.log" '{
             low = tolower($0)
             if (low !~ /serial|fuseid|module.*info|otp|caldata|dump/) {
                 print > retained
+                close(retained)
                 if (low ~ /^(camx|chiusecase|gralloc)/ &&
                     low ~ /submitrequest|streamon|startpipeline|activatepipeline|processcapturerequest|cslhw|buffer.*request|signaling.*fence|\[error/) {
                     print "marble_camera_vendor_live=" $0
-                    fflush()
+
                 }
             }
-        }' < "$target" &
+        }' < "$target" 3<&- &
         log_filter=$!
     fi
-    "$bundle/receive-android-logdw" "$android/dev/socket/logdw" > "$target" 2>&1 &
+    "$runtime/receive-android-logdw" "$android/dev/socket/logdw" > "$target" 2>&1 3<&- &
     log_receiver=$!
-    for _ in 1 2 3; do [ ! -S "$android/dev/socket/logdw" ] || break; sleep 0.25; done
+    for _ in 1 2 3; do [ ! -S "$android/dev/socket/logdw" ] || break; sleep 1; done
     test -S "$android/dev/socket/logdw"
 fi
 for path in /sys/class/video4linux/* /sys/bus/media/devices/* /sys/class/kgsl/kgsl-3d0; do
@@ -174,10 +195,10 @@ for path in /sys/class/video4linux/* /sys/bus/media/devices/* /sys/class/kgsl/kg
 done
 mount -t binder binder "$fds"
 mounted=yes
-"$bundle/bin/create-hwbinder" "$fds/binder-control"
+"$runtime/bin/create-hwbinder" "$fds/binder-control"
 chmod 0600 "$fds/marble-hwbinder"
-loader=$bundle/lib/ld-linux-aarch64.so.1
-"$loader" --library-path "$bundle/lib" "$bundle/bin/probe-camera-hidl-services" "$fds/marble-hwbinder" > "$scope/registry.log" 2>&1 &
+loader=$runtime/lib/ld-linux-aarch64.so.1
+"$loader" --library-path "$runtime/lib" "$runtime/bin/probe-camera-hidl-services" "$fds/marble-hwbinder" > "$scope/registry.log" 2>&1 3<&- &
 manager=$!
 for _ in 1 2 3 4; do
     kill -0 "$manager"
@@ -189,9 +210,9 @@ for name in binder vndbinder; do
     test -c "$fds/$name"
     chmod 0600 "$fds/$name"
 done
-"$loader" --library-path "$bundle/lib" "$bundle/bin/marble-camera-aidl-registry" "$fds/vndbinder" > "$scope/vndmanager.log" 2>&1 &
+"$loader" --library-path "$runtime/lib" "$runtime/bin/marble-camera-aidl-registry" "$fds/vndbinder" > "$scope/vndmanager.log" 2>&1 3<&- &
 manager_vnd=$!
-"$loader" --library-path "$bundle/lib" "$bundle/bin/marble-camera-aidl-registry" "$fds/binder" > "$scope/systemmanager.log" 2>&1 &
+"$loader" --library-path "$runtime/lib" "$runtime/bin/marble-camera-aidl-registry" "$fds/binder" > "$scope/systemmanager.log" 2>&1 3<&- &
 manager_system=$!
 sleep 1
 kill -0 "$manager_vnd"
@@ -229,16 +250,43 @@ printf 'marble_camera_calibration_files=%s|source=persist-readonly\n' "$firmware
 umount "$scope/persist"
 persist_mounted=
 printf 'marble_camera_icp_firmware=staged|files=%s\n'  "$(wc -l < "$firmware_added" | tr -d '[:space:]')"
-unshare -m /bin/sh "$0" --allocator "$android" "$nodes" "$fds" > "$scope/allocator.log" 2>&1 &
+unshare -m /bin/sh "$0" --allocator "$android" "$nodes" "$fds" > "$scope/allocator.log" 2>&1 3<&- &
 allocator_pid=$!
+allocators_ready() {
+    for iface in 'android.hardware.graphics.allocator@4.0::IAllocator' 'vendor.qti.hardware.display.allocator@4.0::IQtiAllocator'; do
+        grep -Fxq "marble_camera_hidl_interface=$iface/default" "$scope/registry.log" || return 1
+    done
+}
 for _ in 1 2 3 4 5; do
     kill -0 "$allocator_pid"
-    if grep -q '^marble_hwbinder_allocator=registered' "$scope/registry.log"; then break; fi
+    if allocators_ready; then break; fi
     sleep 1
 done
-grep -q '^marble_hwbinder_allocator=registered' "$scope/registry.log"
+allocators_ready
 install -m 0500 "$bundle/camera-frame-probe" "$android/camera-frame-probe"
+if [ "$mode" = capture ] && [ -n "${MARBLE_CAMERA_TRACE_DIR:-}" ]; then
+    for log in registry allocator property systemmanager vndmanager; do
+        cp "$scope/$log.log" "$MARBLE_CAMERA_TRACE_DIR/$log.log"
+    done
+    sync
+fi
 rc=0
-run_timeout 28 unshare -m /bin/sh "$0" --capture "$android" "$nodes" "$fds" "$camera_id" "$mode" || rc=$?
+set -- unshare -m /bin/sh "$0" --capture "$android" "$nodes" "$fds" "$camera_id" "$mode"
+if [ "$mode" = daemon ]; then
+    "$@" || rc=$?
+else
+    run_timeout 45 "$@" || rc=$?
+fi
 printf 'marble_frame_test=%s|mode=%s|exit=%s\n' "$camera_id" "$mode" "$rc"
 test "$rc" -eq 0
+if [ "$mode" = capture ]; then
+    test "$(wc -c < "$android/frame.nv12")" -eq 460800
+    test "$(wc -c < "$android/frame.ppm")" -eq 921615
+    for ext in nv12 ppm; do
+        # Copy to a private temp on the destination filesystem before publishing.
+        file=$(mktemp "/tmp/.marble-cam$camera_id.XXXXXX")
+        cat "$android/frame.$ext" > "$file" || { rm -f "$file"; exit 1; }
+        mv -fT "$file" "/tmp/marble-cam$camera_id.$ext" || { rm -f "$file"; exit 1; }
+    done
+    cat /proc/sys/kernel/random/boot_id > "/run/marble-camera-frame-$camera_id.ready"
+fi

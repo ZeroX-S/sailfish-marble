@@ -178,19 +178,20 @@ dbus-send --system --print-reply --dest=com.nokia.mce /com/nokia/mce/request \
     com.nokia.mce.request.req_display_state_on >/dev/null
 
 export WAYLAND_DISPLAY=wayland-sailfish-lipstick QT_QPA_PLATFORM=wayland
+export QT_IM_MODULE=Maliit
 if [ "${GALLIUM_DRIVER:-}" = zink ]; then
     # Lipstick's Qt Wayland server accepts SHM from nested clients.
     # Keep Vulkan rendering and use the WSI readback path for those clients.
     MESA_VK_WSI_DEBUG=sw "$run_as" dbus-update-activation-environment WAYLAND_DISPLAY \
         LD_LIBRARY_PATH QT_QPA_PLATFORM QT_WAYLAND_DISABLE_WINDOWDECORATION QSG_INFO \
         LIBGL_DRIVERS_PATH GALLIUM_DRIVER MESA_LOADER_DRIVER_OVERRIDE VK_DRIVER_FILES VK_ICD_FILENAMES \
-        MESA_VK_WSI_DEBUG
+        MESA_VK_WSI_DEBUG QT_IM_MODULE
 else
-    QT_WAYLAND_CLIENT_BUFFER_INTEGRATION=shm QT_QUICK_BACKEND=software \
+    QT_WAYLAND_CLIENT_BUFFER_INTEGRATION=shm QT_QUICK_BACKEND=software MESA_VK_WSI_DEBUG=sw \
         "$run_as" dbus-update-activation-environment WAYLAND_DISPLAY \
         LD_LIBRARY_PATH QT_QPA_PLATFORM QT_WAYLAND_DISABLE_WINDOWDECORATION \
         QT_WAYLAND_CLIENT_BUFFER_INTEGRATION QT_QUICK_BACKEND LIBGL_ALWAYS_SOFTWARE \
-        LIBGL_DRIVERS_PATH GALLIUM_DRIVER __EGL_VENDOR_LIBRARY_FILENAMES
+        LIBGL_DRIVERS_PATH GALLIUM_DRIVER __EGL_VENDOR_LIBRARY_FILENAMES MESA_VK_WSI_DEBUG QT_IM_MODULE
 fi
 if [ "$direct_kms" = 1 ]; then
     if [ -f /marble-direct-qt/measure-refresh ]; then export MARBLE_QT_KMS_TIMING=1; fi

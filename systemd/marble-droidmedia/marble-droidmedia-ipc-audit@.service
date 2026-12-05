@@ -1,0 +1,15 @@
+[Unit]
+Description=Marble droidmedia IPC transport audit session
+
+[Service]
+ExecStart=/usr/libexec/marble-droidmedia/ipc-audit --server
+StandardInput=socket
+StandardOutput=journal
+DynamicUser=yes
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX
+RuntimeMaxSec=15

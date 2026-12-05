@@ -1,0 +1,321 @@
+--- a/videocc-waipio.c
++++ b/videocc-waipio.c
+@@ -7,10 +7,12 @@
+ #include <linux/clk-provider.h>
+ #include <linux/err.h>
+ #include <linux/kernel.h>
++#include <linux/interconnect.h>
+ #include <linux/module.h>
+ #include <linux/of_device.h>
+ #include <linux/of.h>
+ #include <linux/regmap.h>
++#include <linux/regulator/consumer.h>
+ #include <linux/pm_runtime.h>
+ 
+ #include <dt-bindings/clock/qcom,videocc-waipio.h>
+@@ -588,57 +590,256 @@
+ 	return 0;
+ }
+ 
++struct video_cc_pm {
++	struct clk *iface;
++	struct icc_path *path;
++	struct regulator *supplies[ARRAY_SIZE(video_cc_waipio_regulators)];
++	bool rails_on;
++	bool bw_on;
++	bool iface_on;
++	bool proxy_pending;
++};
++
++static struct clk_vdd_class_data video_cc_pm_vdd = {
++	.vdd_classes = video_cc_waipio_regulators,
++	.num_vdd_classes = ARRAY_SIZE(video_cc_waipio_regulators),
++};
++
++static void video_cc_drop_pm_votes(struct device *dev)
++{
++	struct video_cc_pm *pm = dev_get_drvdata(dev);
++	int ret;
++
++	if (pm->bw_on) {
++		ret = icc_set_bw(pm->path, 0, 0);
++		if (ret)
++			dev_warn(dev, "vpu20 videocc: dropping ICC vote failed: %d\n", ret);
++		else
++			pm->bw_on = false;
++	}
++
++	if (pm->rails_on) {
++		ret = clk_unvote_vdd_level(&video_cc_pm_vdd, VDD_MIN);
++		if (ret)
++			dev_warn(dev, "vpu20 videocc: dropping rail votes failed: %d\n", ret);
++		else
++			pm->rails_on = false;
++	}
++}
++
++static int video_cc_runtime_resume(struct device *dev)
++{
++	struct video_cc_pm *pm = dev_get_drvdata(dev);
++	int ret;
++
++	dev_info(dev, "vpu20 videocc: runtime resume rail votes begin\n");
++	if (!pm->rails_on) {
++		ret = clk_vote_vdd_level(&video_cc_pm_vdd, VDD_MIN);
++		if (ret)
++			return dev_err_probe(dev, ret, "vpu20 videocc: rail votes failed\n");
++		pm->rails_on = true;
++	}
++
++	dev_info(dev, "vpu20 videocc: ICC vote begin (path=%s)\n",
++		 pm->path ? "present" : "absent");
++	if (pm->path && !pm->bw_on) {
++		ret = icc_set_bw(pm->path, 0, 1);
++		if (ret) {
++			dev_err_probe(dev, ret, "vpu20 videocc: ICC vote failed\n");
++			goto drop_votes;
++		}
++		pm->bw_on = true;
++	}
++
++	/* The generic pm_clk helpers in this kernel swallow clock errors. */
++	dev_info(dev, "vpu20 videocc: iface prepare/enable begin\n");
++	ret = clk_prepare_enable(pm->iface);
++	if (ret) {
++		dev_err_probe(dev, ret, "vpu20 videocc: iface prepare/enable failed before VideoCC MMIO\n");
++		goto drop_votes;
++	}
++	pm->iface_on = true;
++	dev_info(dev, "vpu20 videocc: iface ready\n");
++	return 0;
++
++drop_votes:
++	video_cc_drop_pm_votes(dev);
++	return ret;
++}
++
++static int video_cc_runtime_suspend(struct device *dev)
++{
++	struct video_cc_pm *pm = dev_get_drvdata(dev);
++
++	if (pm->iface_on) {
++		clk_disable_unprepare(pm->iface);
++		pm->iface_on = false;
++	}
++	video_cc_drop_pm_votes(dev);
++	return 0;
++}
++
++static void video_cc_release_pm(void *data)
++{
++	struct device *dev = data;
++	struct video_cc_pm *pm = dev_get_drvdata(dev);
++	int i;
++
++	pm_runtime_disable(dev);
++	video_cc_runtime_suspend(dev);
++	pm_runtime_set_suspended(dev);
++	icc_put(pm->path);
++	for (i = 0; i < ARRAY_SIZE(pm->supplies); i++)
++		video_cc_waipio_regulators[i]->regulator[0] = NULL;
++}
++
++static int video_cc_init_pm(struct device *dev)
++{
++	struct video_cc_pm *pm;
++	struct clk_vdd_class *vdd;
++	int i;
++
++	pm = devm_kzalloc(dev, sizeof(*pm), GFP_KERNEL);
++	if (!pm)
++		return -ENOMEM;
++
++	pm->iface = devm_clk_get(dev, "iface");
++	if (IS_ERR(pm->iface))
++		return dev_err_probe(dev, PTR_ERR(pm->iface), "vpu20 videocc: getting iface failed\n");
++
++	for (i = 0; i < ARRAY_SIZE(pm->supplies); i++) {
++		vdd = video_cc_waipio_regulators[i];
++		pm->supplies[i] = devm_regulator_get_optional(dev, vdd->regulator_names[0]);
++		if (IS_ERR(pm->supplies[i]))
++			return dev_err_probe(dev, PTR_ERR(pm->supplies[i]),
++					     "vpu20 videocc: getting %s failed\n",
++					     vdd->regulator_names[0]);
++	}
++	pm->path = of_icc_get(dev, NULL);
++	if (IS_ERR(pm->path))
++		return dev_err_probe(dev, PTR_ERR(pm->path), "vpu20 videocc: getting ICC path failed\n");
++
++	for (i = 0; i < ARRAY_SIZE(pm->supplies); i++)
++		video_cc_waipio_regulators[i]->regulator[0] = pm->supplies[i];
++
++	dev_set_drvdata(dev, pm);
++	pm_runtime_enable(dev);
++	return devm_add_action_or_reset(dev, video_cc_release_pm, dev);
++}
++
++static void video_cc_release_proxy(void *data)
++{
++	struct device *dev = data;
++	struct video_cc_pm *pm = dev_get_drvdata(dev);
++	const struct clk_vdd_class_data *vdd;
++	struct clk_vdd_class_data single = { };
++	int i, ret;
++
++	if (!pm->proxy_pending)
++		return;
++
++	vdd = &video_cc_pm_vdd;
++	for (i = 0; i < vdd->num_vdd_classes; i++) {
++		single.vdd_class = vdd->vdd_classes[i];
++		ret = clk_unvote_vdd_level(&single, single.vdd_class->num_levels - 1);
++		if (ret)
++			dev_warn(dev, "vpu20 videocc: dropping proxy vote failed: %d\n", ret);
++	}
++	pm->proxy_pending = false;
++}
++
+ static int video_cc_waipio_probe(struct platform_device *pdev)
+ {
++	struct device *dev = &pdev->dev;
++	struct video_cc_pm *pm;
+ 	struct regmap *regmap;
+-	int ret;
+-
++	int i, ret;
++
++	dev_info(dev, "vpu20 videocc: map begin\n");
+ 	regmap = qcom_cc_map(pdev, &video_cc_waipio_desc);
+ 	if (IS_ERR(regmap))
+ 		return PTR_ERR(regmap);
+ 
+-	ret = qcom_cc_runtime_init(pdev, &video_cc_waipio_desc);
++	dev_info(dev, "vpu20 videocc: acquire PM suppliers begin\n");
++	ret = video_cc_init_pm(dev);
+ 	if (ret)
+ 		return ret;
+-
+-	ret = pm_runtime_get_sync(&pdev->dev);
++	pm = dev_get_drvdata(dev);
++
++	ret = pm_runtime_resume_and_get(dev);
+ 	if (ret)
+-		return ret;
++		return dev_err_probe(dev, ret, "vpu20 videocc: runtime resume failed before VideoCC MMIO\n");
++	if (!pm->iface_on) {
++		ret = dev_err_probe(dev, -EIO, "vpu20 videocc: PM active without iface before VideoCC MMIO\n");
++		goto put_pm;
++	}
+ 
+ 	ret = video_cc_waipio_fixup(pdev, regmap);
+ 	if (ret)
+-		return ret;
+-
+-	clk_lucid_evo_pll_configure(&video_cc_pll0, regmap, &video_cc_pll0_config);
+-	clk_lucid_evo_pll_configure(&video_cc_pll1, regmap, &video_cc_pll1_config);
+-
+-	/*
+-	 * Keep clocks always enabled:
+-	 *	video_cc_ahb_clk
+-	 *	video_cc_xo_clk
+-	 */
+-	regmap_update_bits(regmap, 0x80e4, BIT(0), BIT(0));
+-	regmap_update_bits(regmap, 0x8114, BIT(0), BIT(0));
+-
++		goto put_pm;
++
++	dev_info(dev, "vpu20 videocc: PLL0 configure begin\n");
++	ret = clk_lucid_evo_pll_configure(&video_cc_pll0, regmap, &video_cc_pll0_config);
++	if (ret < 0)
++		goto put_pm;
++	dev_info(dev, "vpu20 videocc: PLL1 configure begin\n");
++	ret = clk_lucid_evo_pll_configure(&video_cc_pll1, regmap, &video_cc_pll1_config);
++	if (ret < 0)
++		goto put_pm;
++
++	/* Keep the controller's AHB and XO gates enabled. */
++	dev_info(dev, "vpu20 videocc: AHB gate update begin\n");
++	ret = regmap_update_bits(regmap, 0x80e4, BIT(0), BIT(0));
++	if (ret)
++		goto put_pm;
++	dev_info(dev, "vpu20 videocc: XO gate update begin\n");
++	ret = regmap_update_bits(regmap, 0x8114, BIT(0), BIT(0));
++	if (ret)
++		goto put_pm;
++
++	dev_info(dev, "vpu20 videocc: clock/reset provider register begin\n");
+ 	ret = qcom_cc_really_probe(pdev, &video_cc_waipio_desc, regmap);
+ 	if (ret) {
+-		dev_err(&pdev->dev, "Failed to register VIDEO CC clocks\n");
+-		return ret;
+-	}
+-
+-	pm_runtime_put_sync(&pdev->dev);
+-	dev_info(&pdev->dev, "Registered VIDEO CC clocks\n");
+-
++		/* The shared helper clears the voltage classes on failure. */
++		for (i = 0; i < ARRAY_SIZE(pm->supplies); i++)
++			video_cc_waipio_regulators[i]->regulator[0] = pm->supplies[i];
++		dev_err_probe(dev, ret, "vpu20 videocc: clock/reset provider registration failed\n");
++		goto put_pm;
++	}
++	pm->proxy_pending = true;
++	ret = devm_add_action_or_reset(dev, video_cc_release_proxy, dev);
++
++put_pm:
++	pm_runtime_put_sync(dev);
++	if (!ret)
++		dev_info(dev, "vpu20 videocc: probe complete\n");
+ 	return ret;
+ }
+ 
+ static void video_cc_waipio_sync_state(struct device *dev)
+ {
+-	qcom_cc_sync_state(dev, &video_cc_waipio_desc);
++	struct video_cc_pm *pm = dev_get_drvdata(dev);
++	int ret;
++
++	if (!pm->proxy_pending)
++		return;
++
++	dev_info(dev, "vpu20 videocc: sync_state begin\n");
++	ret = pm_runtime_resume_and_get(dev);
++	if (ret) {
++		dev_err(dev, "vpu20 videocc: sync_state runtime resume failed: %d\n", ret);
++		return;
++	}
++	if (pm->iface_on) {
++		qcom_cc_sync_state(dev, &video_cc_waipio_desc);
++		pm->proxy_pending = false;
++		dev_info(dev, "vpu20 videocc: sync_state complete\n");
++	}
++	pm_runtime_put_sync(dev);
+ }
+ 
+ static const struct dev_pm_ops video_cc_waipio_pm_ops = {
+-	SET_RUNTIME_PM_OPS(qcom_cc_runtime_suspend, qcom_cc_runtime_resume, NULL)
++	SET_RUNTIME_PM_OPS(video_cc_runtime_suspend, video_cc_runtime_resume, NULL)
+ 	SET_SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend,
+ 				pm_runtime_force_resume)
+ };
+@@ -655,13 +856,19 @@
+ 
+ static int __init video_cc_waipio_init(void)
+ {
+-	return platform_driver_register(&video_cc_waipio_driver);
++	int ret;
++
++	pr_info("vpu20 videocc: platform driver register begin\n");
++	ret = platform_driver_register(&video_cc_waipio_driver);
++	pr_info("vpu20 videocc: platform driver register result=%d\n", ret);
++	return ret;
+ }
+ subsys_initcall(video_cc_waipio_init);
+ 
+ static void __exit video_cc_waipio_exit(void)
+ {
+ 	platform_driver_unregister(&video_cc_waipio_driver);
++	pr_info("vpu20 videocc: platform driver unregistered\n");
+ }
+ module_exit(video_cc_waipio_exit);
+ 

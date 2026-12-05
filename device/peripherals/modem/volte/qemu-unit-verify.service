@@ -1,0 +1,10 @@
+[Unit]
+Description=QEMU verification of the opt-in Marble IMS units
+After=basic.target
+
+[Service]
+Type=oneshot
+ExecStart=/volte-unit-verify.sh
+StandardOutput=tty
+TTYPath=/dev/console
+StandardError=inherit

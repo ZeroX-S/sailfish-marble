@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+run=/run/marble-fingerprint
+status=0
+# ExecStopPost runs after systemd terminates the HAL cgroup, including qseecomd.
+/usr/libexec/marble-fingerprint/ssd-view close || status=1
+if awk -v p="$run/binderfs" '$5 == p && / - binder / {seen=1} END {exit !seen}' /proc/self/mountinfo; then
+    umount "$run/binderfs" || status=1
+fi
+rm -f "$run/backend-goodix" "$run/gatekeeper-ready" "$run/listeners-ready"
+exit "$status"

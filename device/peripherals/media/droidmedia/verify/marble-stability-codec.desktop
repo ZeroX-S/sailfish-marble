@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Marble stability codec benchmark
+NoDisplay=true
+Exec=/usr/bin/gst-launch-1.0 -q videotestsrc num-buffers=60 ! video/x-raw,format=I420,width=176,height=144,framerate=15/1 ! droidvenc ! video/x-vp9 ! droidvdec ! identity name=benchframes silent=false ! fakesink sync=false
+
+[X-Sailjail]
+OrganizationName=org.marble
+ApplicationName=stability-codec
+Permissions=Audio

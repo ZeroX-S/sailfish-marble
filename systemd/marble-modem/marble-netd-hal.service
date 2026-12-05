@@ -1,0 +1,16 @@
+[Unit]
+Description=Marble minimal INetd@1.1 HIDL service for netmgrd and rmnet_ipa0 bring-up
+BindsTo=marble-radio-hal.service
+After=marble-radio-hal.service
+PartOf=marble-radio-hal.service
+
+[Service]
+Type=simple
+ExecStartPre=/usr/sbin/ip link set rmnet_ipa0 up
+ExecStart=/usr/libexec/marble-volte-v1/marble-netd-hal /run/marble-p3-hal/binderfs/hwbinder
+Restart=on-failure
+RestartSec=1
+TimeoutStopSec=5
+
+[Install]
+WantedBy=marble-radio-hal.service

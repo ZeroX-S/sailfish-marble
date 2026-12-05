@@ -1,0 +1,10 @@
+[Unit]
+Description=Select the Marble CPU frequency governor
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/marble-power/cpu-governor
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

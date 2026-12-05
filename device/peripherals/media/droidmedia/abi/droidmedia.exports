@@ -1,0 +1,4 @@
+{
+    global: droid_media_*; _droid_media_init;
+    local: *;
+};

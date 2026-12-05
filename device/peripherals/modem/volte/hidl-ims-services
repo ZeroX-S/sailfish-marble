@@ -1,0 +1,5 @@
+android.system.net.netd@1.1::INetd/default
+vendor.qti.ims.callinfo@1.0::IService/default
+vendor.qti.ims.factory@1.1::IImsFactory/default
+vendor.qti.ims.factory@2.2::IImsFactory/default
+vendor.qti.imsrtpservice@3.0::IRTPService/imsrtpservice

@@ -1,0 +1,226 @@
+#!/bin/sh
+set -eu
+p=/usr/libexec/marble-fingerprint
+r=/run/marble-fingerprint
+state=/var/lib/marble-fingerprint
+gf=$state/gf_data
+cache=$state/sailfish-fpd/password-handle-100000
+hal_journal() { journalctl -b -u marble-fp-hal -o cat --no-pager; }
+wait_for() {
+    for i in $(seq 1 20); do
+        if "$@"; then return 0; fi
+        sleep 1
+    done
+    return 1
+}
+finish() {
+    rc=$?
+    if [ "$rc" != 0 ]; then
+        echo "FAIL step=$step rc=$rc"
+        systemctl show -p ActiveState -p SubState -p Result -p MainPID -p ControlPID marble-fp-hal
+    fi
+    journalctl -b -o cat --no-pager >/run/fp-test-journal
+    if grep -aFiq -f /gkfix/log-canaries /run/fp-test-journal; then
+        echo "FAIL step=keymint_log_canaries rc=1"
+    else
+        echo KEYMINT_SECRET_LOG_AUDIT_OK
+    fi
+    hal_journal | grep -E '^(qti |gatekeeper gk_dac|gatekeeper op=|GK_ORACLE|registered android|fingerprint backend selection|Gatekeeper HIDL|fingerprint node |logdw |qsee |qseecomd |keymint |keymint-init |QTI Gatekeeper exited|waiting for QTI|SSD )' |
+        grep -aFiv -f /gkfix/log-canaries || :
+    journalctl -b -u sailfish-fpd -o cat --no-pager | grep -Eo "Main process exited[^;]*|Failed with result .[a-z-]+.|Scheduled restart job|FPSTATE_[A-Z_]+|gatekeeper transaction returned non-zero status|gatekeeper enroll failed|could not read gatekeeper response|calling [^ ]+ failed: returned status=-?[0-9]+|group not set - idle state denied|could not get (group|user) id|could not save password handle|gatekeeper verify failed" | tail -35 || :
+    systemctl --force --force poweroff
+}
+trap finish EXIT
+step=initialize
+mkdir -p /run/dbus /run/systemd/boot-status
+touch /run/systemd/boot-status/init-done /dev/binder /etc/gbinder.conf
+echo "release=$(sed -n 's/^VERSION_ID=//p' /etc/sailfish-release) kernel=$(uname -r) boot=$(cat /proc/sys/kernel/random/boot_id)"
+rpm -q sailfish-fpd sailfish-fpd-slave-binder
+sha256sum /usr/bin/sailfish-fpd /usr/libexec/sailfish-fpd/fpslave
+sh /v3pack/install-fingerprint-v3.sh
+case "$(cat /proc/cmdline)" in
+    *worker9b.case=positive*) sh /w9prior/install-fingerprint-v3-fix.sh ;;
+esac
+sh /w9pack/install-fingerprint-v3-fix2.sh --dry-run
+sh /w9pack/install-fingerprint-v3-fix2.sh
+step=fixture_setup
+mkdir -m 0700 -p "$gf"
+dd if=/dev/urandom of="$gf/qemu-only-key" bs=32 count=1 2>/dev/null
+chmod 0600 "$gf/qemu-only-key"
+chown -R 1000:1000 "$gf"
+sed -i 's@exec "$1/fp-runtime" enter "$2" qsee@exec /gkfix/qsee-oracle "$2" "$3"@' "$p/run-hal"
+failed_trial() { [ "$(systemctl show -p ActiveState --value marble-fp-hal)" = failed ]; }
+case "$(cat /proc/cmdline)" in
+    *worker9b.case=real*)
+        step=qti_control
+        # Supply listener readiness in the guest and exercise the stock KeyMint executable.
+        cp /gkfix/control.properties "$p/hal.properties"
+        cmp -s /w9pack/payload/OTA-SHA256SUMS "$p/OTA-SHA256SUMS"
+        systemctl start marble-fp-hal
+        wait_for failed_trial
+        hal_journal | grep -q '^keymint-init exit=[1-9]'
+        if hal_journal | grep -q 'vendor loader error\|registered android.hardware.gatekeeper'; then exit 1; fi
+        test ! -e "$r/gatekeeper-ready" && test ! -e "$r/backend-goodix"
+        echo ORIGINAL_QTI_NO_QTEE_FAIL_CLOSED
+        exit 0 ;;
+esac
+ssd_present() { grep -qx 'PARTNAME=ssd' /sys/class/block/*/uevent; }
+wait_for ssd_present
+mknod /dev/qseecom c 1 3
+cp /gkfix/fingerprint.so /mnt/marble-hal/vendor/lib64/hw/fingerprint.goodix.default.so
+# Retain the production runner and Binder manager. Substitute the guest HAL endpoints.
+sed -e 's@"$p/OTA-SHA256SUMS"@/v3lab/gkfix-list@g' \
+    -e '/^"\$p\/fp-runtime" enter "\$root" keymint /c\cp /gkfix/keymint-oracle "$root/keymint-oracle"\nchroot "$root" /keymint-oracle >"$streams/keymint" 2>\&1 \&' \
+    -e '/^    "\$p\/gatekeeper-status" /c\    cp /gkfix/gk-oracle "$root/gk-oracle"\n    chroot "$root" /gk-oracle serve /dev/hwbinder >"$streams/gatekeeper" 2>\&1 \&' \
+    "$p/run-hal" >/run/fixture-run
+cat /run/fixture-run > "$p/run-hal"
+case "$(cat /proc/cmdline)" in
+    *worker9b.case=keymint-error*)
+        step=keymint_error
+        printf 'f\n' >"$gf/keymint-fixture-mode"
+        systemctl start marble-fp-hal
+        wait_for failed_trial
+        hal_journal | grep -q '^keymint-init transaction=2 status=-42$'
+        if hal_journal | grep -q '^registered android.hardware.gatekeeper'; then exit 1; fi
+        test ! -e "$r/gatekeeper-ready" && test ! -e "$r/backend-goodix"
+        echo KEYMINT_COMPUTE_FAILURE_BLOCKED_HAL
+        exit 0 ;;
+esac
+step=start
+echo "step=$step"
+systemctl start --no-block marble-fp-hal
+for i in $(seq 1 90); do
+    if [ -f "$r/backend-goodix" ] && [ -f "$r/gatekeeper-ready" ]; then break; fi
+    sleep 1
+done
+test -f "$r/backend-goodix" && test -f "$r/gatekeeper-ready" || exit 1
+test -f "$gf/qemu-private-layout"
+test "$(cat "$gf/qemu-keymint-compute")" = full
+hal_journal | awk '
+    /^keymint-init transaction=2 status=0$/ { secret=NR }
+    /^registered android.hardware.gatekeeper.IGatekeeper\/default$/ { gate=NR }
+    END { exit !(secret && gate > secret) }
+'
+echo KEYMINT_AIDL_V1_ROUND_TRIP_OK
+echo PRIVATE_LISTENER_PATHS_AND_BIONIC_PROPERTIES_OK
+systemctl start --no-block sailfish-fpd
+for i in $(seq 1 30); do
+    if systemctl is-active --quiet sailfish-fpd; then break; fi
+    sleep 1
+done
+main=$(systemctl show -p MainPID --value sailfish-fpd)
+test "$(readlink "/proc/$main/exe")" = /usr/bin/sailfish-fpd
+
+call() {
+    busctl --system call org.sailfishos.fingerprint1 /org/sailfishos/fingerprint1 org.sailfishos.fingerprint1 "$@"
+}
+inactive() { call GetState | grep FPSTATE_INACTIVE; }
+wait_for inactive
+case "$(cat /proc/cmdline)" in
+    *worker9b.case=verify-error*)
+        step=verify_rejected
+        echo v > "$gf/gkfix-mode"
+        call SetUser u 100000
+        failed_verify() { hal_journal | grep -q 'op=VERIFY .*hidl_code=-1 .*result=hidl_rejected'; }
+        wait_for failed_verify
+        stock_failed() { journalctl -b -u sailfish-fpd -o cat | grep -q 'gatekeeper verify failed'; }
+        wait_for stock_failed
+        test -s "$cache" && test ! -e "$gf/gkfix-result" || exit 1
+        if journalctl -b -u sailfish-fpd -o cat | grep -q 'could not read gatekeeper response'; then exit 1; fi
+        echo STOCK_FPSLAVE_HANDLED_VERIFY_FAILURE
+        exit 0 ;;
+    *worker9b.case=error*)
+        step=enroll_rejected
+        echo f > "$gf/gkfix-mode"
+        call SetUser u 100000
+        rejected() { hal_journal | grep -q 'op=ENROLL .*hidl_code=-1 .*result=hidl_rejected'; }
+        wait_for rejected
+        stock_failed() { journalctl -b -u sailfish-fpd -o cat | grep -q 'gatekeeper enroll failed'; }
+        wait_for stock_failed
+        if journalctl -b -u sailfish-fpd -o cat | grep -q 'could not read gatekeeper response'; then exit 1; fi
+        test ! -e "$cache" && test ! -e "$gf/gkfix-result" || exit 1
+        echo STOCK_FPSLAVE_HANDLED_FAILURE
+        exit 0 ;;
+esac
+step=enroll
+echo l > "$gf/gkfix-mode"
+call SetUser u 100000
+for i in $(seq 1 10); do call GetState; [ -s "$cache" ] && break; sleep 1; done
+call GetState
+/gkfix/fpd-client
+wait_for test -e "$gf/gkfix-result"
+[ "$(cat "$gf/gkfix-result")" = 1 ]
+[ "$(stat -c %s "$cache")" = 58 ]
+test -e "$gf/qemu-pre"
+step=authenticate
+idle() { call GetState | grep FPSTATE_IDLE; }
+wait_for idle
+call GetAll
+wait_for test -e "$gf/qemu-auth"
+wait_for idle
+test -e "$gf/qemu-post"
+step=bad_mac
+echo m > "$gf/gkfix-mode"
+rm -f "$gf/gkfix-result"
+/gkfix/fpd-client bad-mac
+[ "$(cat "$gf/gkfix-result")" = 0 ]
+wait_for idle
+[ "$(call GetAll)" = 'as 1 "trial"' ]
+echo TAMPERED_MAC_REJECTED
+step=null_and_delete
+echo l > "$gf/gkfix-mode"
+/gkfix/wire-check "$r/binderfs/binder" "$gf/gkfix-mode"
+hal_journal >/run/worker9b-gk
+grep -E '^gatekeeper op=ENROLL .*req_lens=\[-1,-1,16\].*hidl_code=0 .*result=ok' /run/worker9b-gk
+grep -E '^gatekeeper op=DELETE_USER .*hidl_transport=0 hidl_code=0 .*result=ok' /run/worker9b-gk
+delete_rejection='^gatekeeper op=DELETE_USER .*hidl_transport=0 hidl_code=-1 hidl_len=0 .*result='
+test "$(grep -Ec "${delete_rejection}hidl_rejected$" /run/worker9b-gk)" = 2
+test "$(grep -Ec "${delete_rejection}hidl_reply_invalid$" /run/worker9b-gk)" = 1
+echo HIDL_EMPTY_DELETE_REJECTED_OK
+step=assert_wire
+grep -E '^gatekeeper op=ENROLL .*req_lens=\[0,0,16\].*hidl_code=0 hidl_len=58 .*result=ok' /run/worker9b-gk
+grep -E '^gatekeeper op=VERIFY .*hidl_code=0 hidl_len=69 hat_ver=0 result=ok' /run/worker9b-gk
+step=stop_restart
+name=marble-fingerprint-ssd
+test -e "$r/qemu-ssd-open"
+test "$(dmsetup info -c --noheadings -o open "$name" | tr -d ' ')" = 1
+systemctl stop sailfish-fpd marble-fp-hal
+test "$(systemctl show -p Result --value marble-fp-hal)" = success
+test ! -e "$r/gatekeeper-ready" && test ! -e "$r/backend-goodix" && test ! -e "$r/listeners-ready" || exit 1
+! mountpoint -q "$r/binderfs"
+if dmsetup info "$name" >/dev/null 2>&1; then exit 1; fi
+echo e >"$gf/keymint-fixture-mode"
+rm -f "$gf/qemu-keymint-compute"
+systemctl start marble-fp-hal
+ready() { test -f "$r/backend-goodix" && test -f "$r/gatekeeper-ready"; }
+wait_for ready
+test "$(cat "$gf/qemu-keymint-compute")" = empty
+echo KEYMINT_EMPTY_SEED_ROUND_TRIP_OK
+
+step=ssd_busy_stop
+numbers=$(cat "$r/ssd-device")
+# This opener is outside the HAL cgroup. It releases the mapping only after
+# systemd starts ExecStopPost, reproducing an outstanding listener descriptor.
+set -- $numbers
+mknod -m 0600 /dev/fingerprint-ssd-test b "$1" "$2"
+(
+    exec 8</dev/fingerprint-ssd-test
+    touch /run/fingerprint-ssd-held
+    stopping() { [ "$(systemctl show -p SubState --value marble-fp-hal)" = stop-post ]; }
+    wait_for stopping
+    sleep 2
+    exec 8<&-
+) &
+holder=$!
+wait_for test -e /run/fingerprint-ssd-held
+[ "$(dmsetup info -c --noheadings -o open "$name" | tr -d ' ')" = 2 ]
+systemctl stop marble-fp-hal
+wait "$holder"
+rm -f /dev/fingerprint-ssd-test
+test "$(systemctl show -p Result --value marble-fp-hal)" = success
+if dmsetup info "$name" >/dev/null 2>&1; then exit 1; fi
+test ! -e "$r/ssd-device"
+if hal_journal | grep -Ei 'EBUSY|device or resource busy'; then exit 1; fi
+echo PRIVATE_SSD_DEFERRED_REMOVAL_OK
+echo PRIVATE_HAL_STOP_RESTART_OK
+echo MARBLE_FINGERPRINT_GK_V2_QEMU_PASS

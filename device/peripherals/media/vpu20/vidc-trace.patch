@@ -1,0 +1,175 @@
+--- a/driver/vidc/src/msm_vidc_probe.c
++++ b/driver/vidc/src/msm_vidc_probe.c
+@@ -38,7 +38,7 @@
+ 		__func__, &dt->register_base, dt->register_size);
+ 
+ 	if (dt->irq)
+-		free_irq(dt->irq, core);
++		devm_free_irq(&core->pdev->dev, dt->irq, core);
+ 	dt->irq = 0;
+ 
+ 	if (core->register_base_addr)
+@@ -63,26 +63,26 @@
+ 	if (!core->register_base_addr) {
+ 		d_vpr_e("could not map reg addr %pa of size %d\n",
+ 			&dt->register_base, dt->register_size);
+-		rc = -EINVAL;
+-		goto exit;
+-	}
+-
++		return -EINVAL;
++	}
++
++	dev_info(&core->pdev->dev, "vpu20 vidc: VIDC MMIO mapped, requesting IRQ %d masked\n",
++		 dt->irq);
+ 	rc = devm_request_threaded_irq(&core->pdev->dev, dt->irq, venus_hfi_isr,
+-			venus_hfi_isr_handler, IRQF_TRIGGER_HIGH, "msm-vidc", core);
++			venus_hfi_isr_handler, IRQF_TRIGGER_HIGH | IRQF_NO_AUTOEN,
++			"msm-vidc", core);
+ 	if (rc) {
+ 		d_vpr_e("%s: Failed to allocate venus IRQ\n", __func__);
+-		goto exit;
+-	}
+-	disable_irq_nosync(dt->irq);
++		devm_iounmap(&core->pdev->dev, core->register_base_addr);
++		core->register_base_addr = NULL;
++		return rc;
++	}
++	dev_info(&core->pdev->dev, "vpu20 vidc: IRQ registered and masked\n");
+ 
+ 	d_vpr_h("%s: reg_base = %pa, reg_size = %d\n",
+ 		__func__, &dt->register_base, dt->register_size);
+ 
+ 	return 0;
+-
+-exit:
+-	msm_vidc_deinit_irq(core);
+-	return rc;
+ }
+ 
+ static ssize_t sku_version_show(struct device *dev,
+@@ -373,6 +373,7 @@
+ 
+ 	d_vpr_h("%s()\n", __func__);
+ 
++	dev_info(&pdev->dev, "vpu20 vidc: parent probe begin\n");
+ 	rc = msm_vidc_vmem_alloc(sizeof(*core), (void **)&core, __func__);
+ 	if (rc)
+ 		return rc;
+@@ -385,12 +386,14 @@
+ 	core->pdev = pdev;
+ 	dev_set_drvdata(&pdev->dev, core);
+ 
++	dev_info(&pdev->dev, "vpu20 vidc: core allocations begin\n");
+ 	rc = msm_vidc_initialize_core(core);
+ 	if (rc) {
+ 		d_vpr_e("%s: init core failed with %d\n", __func__, rc);
+ 		goto init_core_failed;
+ 	}
+ 
++	dev_info(&pdev->dev, "vpu20 vidc: parse DT begin\n");
+ 	rc = msm_vidc_init_dt(pdev);
+ 	if (rc) {
+ 		d_vpr_e("%s: init dt failed with %d\n", __func__, rc);
+@@ -398,6 +401,7 @@
+ 		goto init_dt_failed;
+ 	}
+ 
++	dev_info(&pdev->dev, "vpu20 vidc: platform selection and SKU begin\n");
+ 	rc = msm_vidc_init_platform(pdev);
+ 	if (rc) {
+ 		d_vpr_e("%s: init platform failed with %d\n", __func__, rc);
+@@ -405,12 +409,14 @@
+ 		goto init_plat_failed;
+ 	}
+ 
++	dev_info(&pdev->dev, "vpu20 vidc: register window and IRQ setup begin\n");
+ 	rc = msm_vidc_init_irq(core);
+ 	if (rc) {
+ 		d_vpr_e("%s: init irq failed with %d\n", __func__, rc);
+ 		goto init_irq_failed;
+ 	}
+ 
++	dev_info(&pdev->dev, "vpu20 vidc: capability setup begin\n");
+ 	rc = msm_vidc_init_core_caps(core);
+ 	if (rc) {
+ 		d_vpr_e("%s: init core caps failed with %d\n", __func__, rc);
+@@ -429,6 +435,7 @@
+ 		goto init_group_failed;
+ 	}
+ 
++	dev_info(&pdev->dev, "vpu20 vidc: V4L2 register and publish begin\n");
+ 	rc = v4l2_device_register(&pdev->dev, &core->v4l2_dev);
+ 	if (rc) {
+ 		d_vpr_e("Failed to register v4l2 device\n");
+@@ -449,6 +456,7 @@
+ 		goto enc_reg_failed;
+ 	}
+ 
++	dev_info(&pdev->dev, "vpu20 vidc: MMRM capability query begin\n");
+ 	rc = msm_vidc_check_mmrm_support(core);
+ 	if (rc) {
+ 		d_vpr_e("Failed to check MMRM scaling support\n");
+@@ -466,6 +474,7 @@
+ 	 * context-bank details and store it in core->resources.context_banks
+ 	 * list.
+ 	 */
++	dev_info(&pdev->dev, "vpu20 vidc: populate context banks begin\n");
+ 	rc = of_platform_populate(pdev->dev.of_node, msm_vidc_dt_match, NULL,
+ 			&pdev->dev);
+ 	if (rc) {
+@@ -473,6 +482,7 @@
+ 		goto sub_dev_failed;
+ 	}
+ 
++	dev_info(&pdev->dev, "vpu20 vidc: parent probe complete\n");
+ 	return rc;
+ 
+ sub_dev_failed:
+@@ -506,9 +516,12 @@
+ 
+ static int msm_vidc_probe_context_bank(struct platform_device *pdev)
+ {
+-	d_vpr_h("%s()\n", __func__);
+-
+-	return msm_vidc_read_context_bank_resources_from_dt(pdev);
++	int rc;
++
++	dev_info(&pdev->dev, "vpu20 vidc: context bank resources begin\n");
++	rc = msm_vidc_read_context_bank_resources_from_dt(pdev);
++	dev_info(&pdev->dev, "vpu20 vidc: context bank resources result=%d\n", rc);
++	return rc;
+ }
+ 
+ static int msm_vidc_probe(struct platform_device *pdev)
+@@ -663,7 +676,9 @@
+ 
+ 	d_vpr_h("%s()\n", __func__);
+ 
++	pr_info("vpu20 vidc: platform driver register begin\n");
+ 	rc = platform_driver_register(&msm_vidc_driver);
++	pr_info("vpu20 vidc: platform driver register result=%d\n", rc);
+ 	if (rc) {
+ 		d_vpr_e("Failed to register platform driver\n");
+ 		return rc;
+@@ -677,6 +692,7 @@
+ 	d_vpr_h("%s()\n", __func__);
+ 
+ 	platform_driver_unregister(&msm_vidc_driver);
++	pr_info("vpu20 vidc: platform driver unregistered\n");
+ }
+ 
+ module_init(msm_vidc_init);
+--- a/driver/platform/common/src/msm_vidc_platform.c
++++ b/driver/platform/common/src/msm_vidc_platform.c
+@@ -574,7 +574,10 @@
+ 					efuse_data[i].size);
+ 				return -EINVAL;
+ 			}
++			dev_info(&core->pdev->dev, "vpu20 vidc: SKU fuse read begin at %#x\n",
++				 efuse_data[i].start_address);
+ 			efuse = readl_relaxed(base);
++			dev_info(&core->pdev->dev, "vpu20 vidc: SKU fuse read complete\n");
+ 			platform_data->sku_version =
+ 					(efuse & efuse_data[i].mask) >>
+ 					efuse_data[i].shift;

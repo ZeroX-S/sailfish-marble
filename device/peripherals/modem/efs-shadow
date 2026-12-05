@@ -1,78 +1,132 @@
 #!/bin/sh
-# Explicit operator steps. Raw devices only ever occur as read operands.
 set -eu
 umask 077
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
 fail() { echo "EFS gate: $*" >&2; exit 1; }
-[ "$#" -eq 2 ] || fail "usage: efs-shadow capture|prepare|verify /absolute/private/backup"
+[ "$#" -eq 2 ] ||
+    fail "usage: efs-shadow capture|verify|prepare|assert-offline|clear /absolute/private/backup"
 mode=$1
 backup=$2
+approved=/var/lib/marble-efs-approved-backup
+run=/run/marble-p3-efs
 case "$backup" in /*) ;; *) fail "absolute path required";; esac
 [ "$(id -u)" = 0 ] || fail "root required"
-grep -Fxq ID=sailfishos /etc/sailfish-release
-[ "$(uname -r)" = 5.10.245-gki-g992742f9cdcc ]
-tr '\000' '\n' < /sys/firmware/devicetree/base/compatible | grep -Fxq qcom,ukee-mtp
-[ "$(cat /sys/class/remoteproc/remoteproc2/name)" = 4080000.remoteproc-mss ]
-[ "$(cat /sys/class/remoteproc/remoteproc2/state)" = offline ]
-for p in rmtfs rmt_storage qcrilNrd; do
-    if pgrep -x "$p" >/dev/null; then fail "$p active"; fi
-done
-run=/run/marble-p3-efs
-case "$mode" in
-    capture) mkdir -m 0700 "$backup"; stage=$backup ;;
-    prepare|verify)
-        [ -d "$backup" ]
-        [ ! -L "$backup" ]
-        [ "$(stat -c '%u:%a' "$backup")" = 0:700 ]
-        [ -f "$backup/COMPLETE" ]
-        [ ! -L "$backup/COMPLETE" ]
-        if [ "$mode" = prepare ]; then
-            [ "$(findmnt -n -o FSTYPE -T /run)" = tmpfs ]
-            mkdir -m 0700 "$run"
-            stage=$run
-            # A failed prepare must leave neither a stale ready stamp nor a partial seed.
-            trap 'rm -rf "$stage"' 0
-            trap 'exit 1' HUP INT TERM
+
+assert_offline() {
+    grep -Eq '^ID="?sailfishos"?$' /etc/sailfish-release &&
+        [ "$(uname -r)" = 5.10.245-gki-g992742f9cdcc ] &&
+        tr '\000' '\n' < /sys/firmware/devicetree/base/compatible | grep -Fxq qcom,ukee-mtp ||
+        fail "expected the matched Marble kernel and device tree"
+    [ "$(cat /sys/class/remoteproc/remoteproc2/name)" = 4080000.remoteproc-mss ] &&
+        [ "$(cat /sys/class/remoteproc/remoteproc2/state)" = offline ] ||
+        fail "MSS must be offline"
+    for daemon in rmtfs rmt_storage tftp_server qcrilNrd; do
+        if pgrep -x "$daemon" >/dev/null; then fail "$daemon active"; fi
+    done
+}
+
+verify_backup() {
+    [ -d "$backup" ] && [ ! -L "$backup" ] &&
+        [ "$(stat -c '%u:%a' "$backup")" = 0:700 ] ||
+        fail "expected a root-owned mode 0700 backup directory"
+    for name in COMPLETE SHA256SUMS modemst1 modemst2 fsg fsc persist; do
+        path=$backup/$name
+        [ -f "$path" ] && [ ! -L "$path" ] &&
+            [ "$(stat -c '%u:%h' "$path")" = 0:1 ] ||
+            fail "$name must be a root-owned private regular file"
+        case "$name" in
+            COMPLETE|SHA256SUMS) ;;
+            *) [ -s "$path" ] && [ "$(stat -c '%a' "$path")" = 400 ] ||
+                fail "$name must be a nonempty mode 0400 image" ;;
+        esac
+    done
+    # sha256sum must only see the five approved names, once each.
+    (
+        cd "$backup"
+        LC_ALL=C awk '
+            length($0) != 66 + length($2) || length($1) != 64 ||
+            $1 ~ /[^0-9a-f]/ || substr($0,65,2) != "  " ||
+            $2 !~ /^(modemst1|modemst2|fsg|fsc|persist)$/ || seen[$2]++ {exit 1}
+            END {if (NR != 5) exit 1}
+        ' SHA256SUMS &&
+            sha256sum -c SHA256SUMS >/dev/null
+    ) || fail "invalid manifest or image checksum"
+}
+
+# Explicit enrollment checks that the backup belongs to this handset. Block devices
+# are exclusively opened for reading here. The boot unit does not call this function.
+compare_with_device() {
+    for entry in 'sdf3 modemst1' 'sdf4 modemst2' 'sdf5 fsg' 'sdf6 fsc' 'sdf7 persist'; do
+        set -- $entry
+        node=/dev/$1
+        sys=/sys/class/block/$1
+        image=$backup/$2
+        [ -b "$node" ]
+        grep -Fxq "PARTNAME=$2" "$sys/uevent"
+        IFS=: read -r major minor < "$sys/dev"
+        [ "$(stat -Lc '%t:%T' "$node")" = "$(printf '%x:%x' "$major" "$minor")" ]
+        size=$(blockdev --getsize64 "$node")
+        [ "$size" -gt 0 ]
+        if [ "$mode" = capture ]; then
+            cat "$node" > "$image"
+            chmod 0400 "$image"
         fi
+        [ "$(stat -c '%u:%a:%s' "$image")" = "0:400:$size" ]
+        cmp -s "$node" "$image" || fail "$2 differs from current handset"
+    done
+}
+
+prepare_shadow() {
+    [ "$(findmnt -n -o FSTYPE -T /run)" = tmpfs ] || fail "/run must be tmpfs"
+    mkdir -m 0700 "$run" || fail "existing EFS runtime directory"
+    trap 'rm -rf -- "$run"' 0
+    trap 'exit 1' HUP INT TERM
+    for entry in 'modemst1 modem_fs1' 'modemst2 modem_fs2' 'fsg modem_fsg' 'fsc modem_fsc'; do
+        set -- $entry
+        install -m 0400 "$backup/$1" "$run/$2"
+        cmp -s "$backup/$1" "$run/$2" || fail "$1 shadow copy differs"
+    done
+    # Recheck the approved image set after copying; the stamp is the commit record.
+    unshare --mount /usr/libexec/marble-modem/seed-modem-rfs "$backup/persist" "$run/rfs"
+    verify_backup
+    cat /proc/sys/kernel/random/boot_id > "$run/.boot-id"
+    mv "$run/.boot-id" "$run/boot-id"
+    trap - 0 HUP INT TERM
+    echo 'marble_efs_shadow=ready'
+}
+
+case "$mode" in
+    assert-offline)
+        [ "$backup" = "$approved" ]
+        assert_offline
         ;;
-    *) fail "unknown mode";;
+    capture)
+        assert_offline
+        mkdir -m 0700 "$backup"
+        compare_with_device
+        (cd "$backup" && sha256sum modemst1 modemst2 fsg fsc persist > SHA256SUMS)
+        sync
+        : > "$backup/COMPLETE"
+        ;;
+    verify)
+        assert_offline
+        verify_backup
+        compare_with_device
+        ;;
+    prepare)
+        verify_backup
+        if [ "$backup" != "$approved" ]; then
+            assert_offline
+            compare_with_device
+        fi
+        prepare_shadow
+        ;;
+    clear)
+        [ "$backup" = "$approved" ]
+        [ "$(findmnt -n -o FSTYPE -T /run)" = tmpfs ]
+        [ ! -L "$run" ]
+        rm -rf -- "$run"
+        ;;
+    *) fail "unknown mode" ;;
 esac
-# A failure leaves an incomplete directory for inspection, never a ready stamp.
-for entry in 'sdf3 modemst1 modem_fs1' 'sdf4 modemst2 modem_fs2' 'sdf5 fsg modem_fsg' 'sdf6 fsc modem_fsc' 'sdf7 persist unused'; do
-    set -- $entry
-    node=/dev/$1
-    name=$2
-    image=$backup/$name
-    sys=/sys/class/block/$1
-    [ -b "$node" ]
-    grep -Fxq "PARTNAME=$name" "$sys/uevent"
-    IFS=: read -r major minor < "$sys/dev"
-    [ "$(stat -Lc '%t:%T' "$node")" = "$(printf '%x:%x' "$major" "$minor")" ]
-    size=$(blockdev --getsize64 "$node")
-    [ "$size" -gt 0 ]
-    if [ "$mode" = capture ]; then
-        cat "$node" > "$image"
-        chmod 0400 "$image"
-    fi
-    [ -f "$image" ]
-    [ ! -L "$image" ]
-    [ "$(stat -c '%u:%a:%s' "$image")" = "0:400:$size" ]
-    cmp -s "$node" "$image" || fail "$name differs from current handset"
-    if [ "$mode" = prepare ] && [ "$name" != persist ]; then
-        cat "$image" > "$stage/$3"
-        chmod 0400 "$stage/$3"
-        cmp -s "$image" "$stage/$3" || fail "shadow copy differs"
-    fi
-done
-if [ "$mode" = capture ]; then
-    (cd "$backup" && sha256sum modemst1 modemst2 fsg fsc persist > SHA256SUMS)
-    sync
-    : > "$backup/COMPLETE"
-else
-    (cd "$backup" && sha256sum -c SHA256SUMS >/dev/null)
-    if [ "$mode" = prepare ]; then
-        unshare --mount /usr/libexec/marble-modem/seed-modem-rfs "$backup/persist" "$run/rfs"
-        cat /proc/sys/kernel/random/boot_id > "$run/boot-id"
-        trap - 0 HUP INT TERM
-    fi
-fi
-echo "$mode completed"

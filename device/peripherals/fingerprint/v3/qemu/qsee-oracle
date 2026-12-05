@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+run=/run/marble-fingerprint
+if [ "$2" = yes ]; then
+    # This process and its child hold the real COW mapping open in the nested namespace.
+    exec 8<"$1/dev/block/platform/msm_sdcc.1/by-name/ssd"
+fi
+sleep 300 &
+child=$!
+trap 'kill "$child" 2>/dev/null || :; wait "$child" || :; exit 0' TERM INT
+echo "qseecom listener services process entry"
+[ "$2" != yes ] || touch "$run/qemu-ssd-open"
+touch "$run/listeners-ready"
+wait "$child"

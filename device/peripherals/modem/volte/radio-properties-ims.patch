@@ -1,0 +1,12 @@
+--- radio-property-service.c
++++ radio-property-service.c
+@@ -140,6 +140,8 @@
+         return !strcmp(name, "hwservicemanager.ready") || !strcmp(name, "servicemanager.ready") ||
+                !strcmp(name, "hwservicemanager.disabled");
+     if (uid == 1001)
+-        return !strncmp(name, "vendor.radio.", sizeof("vendor.radio.") - 1) ||
++        return !strncmp(name, "vendor.ims.", sizeof("vendor.ims.") - 1) ||
++               !strncmp(name, "persist.vendor.net.", sizeof("persist.vendor.net.") - 1) ||
++               !strncmp(name, "vendor.radio.", sizeof("vendor.radio.") - 1) ||
+                !strncmp(name, "persist.radio.", sizeof("persist.radio.") - 1) ||
+                !strncmp(name, "persist.vendor.radio.", sizeof("persist.vendor.radio.") - 1) ||

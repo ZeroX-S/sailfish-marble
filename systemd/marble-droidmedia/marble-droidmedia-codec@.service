@@ -1,0 +1,24 @@
+[Unit]
+Description=Marble droidmedia codec session
+After=marble-droidmedia-codec.socket
+
+[Service]
+ExecStart=/usr/libexec/marble-droidmedia/codec-broker
+Environment=MARBLE_DROIDMEDIA_SOFTWARE_ONLY=1
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+DevicePolicy=closed
+LimitNOFILE=768
+TasksMax=16
+MemoryMax=768M

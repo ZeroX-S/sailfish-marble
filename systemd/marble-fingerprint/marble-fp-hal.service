@@ -14,7 +14,9 @@ UMask=0022
 ExecStartPre=/sbin/modprobe goodix_tee
 LimitCORE=0
 ExecStart=/usr/libexec/marble-fingerprint/start-trial
+# Drain the entire service cgroup before stop-trial closes the SSD snapshot.
 ExecStopPost=/usr/libexec/marble-fingerprint/stop-trial
 KillMode=control-group
+TimeoutStopSec=30s
 Restart=no
 

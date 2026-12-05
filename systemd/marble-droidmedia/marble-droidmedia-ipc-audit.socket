@@ -1,0 +1,11 @@
+[Unit]
+Description=Marble droidmedia IPC transport audit socket
+
+[Socket]
+ListenSequentialPacket=/run/marble-droidmedia-ipc-audit/codec
+Accept=yes
+DirectoryMode=0755
+SocketMode=0660
+SocketGroup=defaultuser
+RemoveOnStop=yes
+MaxConnections=4

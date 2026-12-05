@@ -41,13 +41,18 @@ def build(props):
     struct.pack_into('<4I',data,0,used,1,0x504f5250,0xfc6ed0ab)
     return data
 
-properties = dict(line.split('=',1) for line in Path(sys.argv[1]).read_text().splitlines()
+def load_properties(vendor_build_prop):
+    properties = dict(line.split('=',1) for line in vendor_build_prop.read_text().splitlines()
                   if line.startswith(('persist.vendor.fingerprint.', 'vendor.gatekeeper.disable_spu=')))
-assert properties['vendor.gatekeeper.disable_spu'] == 'true'
-assert properties['persist.vendor.fingerprint.type'] == 'side'
-properties.update({'servicemanager.ready':'true','hwservicemanager.ready':'true','ro.treble.enabled':'true',
+    assert properties['vendor.gatekeeper.disable_spu'] == 'true'
+    assert properties['persist.vendor.fingerprint.type'] == 'side'
+    properties.update({'servicemanager.ready':'true','hwservicemanager.ready':'true','ro.treble.enabled':'true',
                    'ro.hardware':'qcom','ro.board.platform':'taro','ro.debuggable':'0','ro.build.version.sdk':'35',
                    'ro.vendor.build.version.sdk':'35','ro.property_service.version':'2',
                    'sys.boot_completed':'1','persist.vendor.sys.fp.vendor':'none'})
-Path(sys.argv[2]).write_bytes(build(properties.items()))
+    return properties
+
+
+if __name__ == '__main__':
+    Path(sys.argv[2]).write_bytes(build(load_properties(Path(sys.argv[1])).items()))
 

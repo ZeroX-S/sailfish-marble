@@ -1,0 +1,195 @@
+#!/bin/sh
+# Entry inside fresh mount and PID namespaces. systemd owns the service cgroup.
+set -eu
+p=/usr/libexec/marble-fingerprint
+run=/run/marble-fingerprint
+root=$run/root
+views=/mnt/marble-hal
+state=/var/lib/marble-fingerprint
+children=
+cleanup() {
+    trap '' TERM INT
+    if [ -n "$children" ]; then
+        kill $children 2>/dev/null || :
+        # A listener or a FIFO reader may never handle TERM. Bound the grace
+        # period so a failed startup can still reach systemd's ExecStopPost.
+        for attempt in 1 2 3 4 5; do
+            pending=
+            for pid in $children; do
+                if kill -0 "$pid" 2>/dev/null; then pending="$pending $pid"; fi
+            done
+            [ -n "$pending" ] || break
+            sleep 1
+        done
+        if [ -n "$pending" ]; then kill -KILL $pending 2>/dev/null || :; fi
+        for pid in $children; do wait "$pid" 2>/dev/null || :; done
+    fi
+}
+trap 'exit 0' TERM INT
+trap cleanup 0
+mount --make-rprivate /
+for part in system vendor system_ext firmware_mnt; do
+    awk -v path="$views/$part" '$5 == path && $6 ~ /(^|,)ro(,|$)/ { ok = 1 } END { exit !ok }' /proc/self/mountinfo
+done
+mkdir -p "$root"
+mount -t tmpfs -o mode=0755,nosuid tmpfs "$root"
+mkdir -p "$root/dev/socket" "$root/proc" "$root/vendor/firmware_mnt" "$root/mnt/vendor/persist" "$root/data" "$run/binderfs"
+test -c "$run/binderfs/binder"
+node=$run/binderfs/binder
+chown 1000:1000 "$node"
+chmod 0600 "$node"
+for name in binder vndbinder; do
+    touch "$root/dev/$name"
+    mount --bind "$node" "$root/dev/$name"
+done
+hw=$run/binderfs/hwbinder
+test -c "$hw"
+chown 1000:1000 "$hw"
+chmod 0600 "$hw"
+touch "$root/dev/hwbinder"
+mount --bind "$hw" "$root/dev/hwbinder"
+for name in null zero random urandom goodix_fp uinput qseecom smcinvoke ion; do
+    if [ -c "/dev/$name" ]; then "$p/fp-runtime" device "/dev/$name" "$root/dev/$name"; fi
+done
+mkdir "$root/dev/dma_heap"
+for path in /dev/dma_heap/qcom,qseecom* /dev/dma_heap/system; do
+    if [ -c "$path" ]; then "$p/fp-runtime" device "$path" "$root/dev/dma_heap/${path##*/}"; fi
+done
+# Copy only the pinned loader closure. Android will discover only the Goodix legacy HAL.
+(cd "$views" && sha256sum -c "$p/OTA-SHA256SUMS" >/dev/null)
+while read -r digest source; do
+    case $source in system/system/*) target=${source#system/} ;; *) target=$source ;; esac
+    mkdir -p "$root/${target%/*}"
+    cp "$views/$source" "$root/$target"
+done < "$p/OTA-SHA256SUMS"
+chmod 0755 "$root/system/bin/bootstrap/linker64"
+mkdir -p "$root/linkerconfig"
+cp "$p/ld.config.txt" "$root/linkerconfig/ld.config.txt"
+(cd "$views/firmware_mnt" && sha256sum -c "$p/FW-SHA256SUMS" >/dev/null)
+mount --bind "$views/firmware_mnt" "$root/vendor/firmware_mnt"
+mount -o remount,bind,ro,nosuid,nodev,noexec "$root/vendor/firmware_mnt"
+ln -s /vendor/firmware_mnt "$root/firmware"
+# Only root owns the parents of these stable mounts.
+for sub in gf_data goodix fpdata persist tzstorage qsee time sailfish-fpd; do
+    [ ! -L "$state/$sub" ]
+    if [ ! -d "$state/$sub" ]; then mkdir -m 0700 "$state/$sub"; chown 1000:1000 "$state/$sub"; fi
+done
+for dir in "$state/persist/data" "$state/sailfish-fpd/templates"; do
+    [ ! -L "$dir" ]
+    if [ ! -d "$dir" ]; then mkdir -m 0700 "$dir"; chown 1000:1000 "$dir"; fi
+done
+for dir in "$state/persist/data/sfs" "$state/persist/data/tz" "$state/persist/time" "$state/qtee"; do
+    [ ! -L "$dir" ]
+    install -d -m 0700 -o 1000 -g 1000 "$dir"
+done
+mkdir -p "$root/data/vendor/goodix" "$root/data/vendor/gf_data" "$root/data/vendor_de/0/fpdata"
+mkdir -p "$root/data/misc/qsee" "$root/data/vendor/tzstorage" "$root/data/vendor/time" "$root/data/vendor/qtee"
+# libdrmfs probes /data/misc/qsee and /persist/data before parsing its OEM XML.
+mount --bind "$state/qsee" "$root/data/misc/qsee"
+mount --bind "$state/tzstorage" "$root/data/vendor/tzstorage"
+mount --bind "$state/time" "$root/data/vendor/time"
+mount --bind "$state/qtee" "$root/data/vendor/qtee"
+mount --bind "$state/goodix" "$root/data/vendor/goodix"
+mount --bind "$state/gf_data" "$root/data/vendor/gf_data"
+mount --bind "$state/fpdata" "$root/data/vendor_de/0/fpdata"
+mount --bind "$state/persist" "$root/mnt/vendor/persist"
+ln -s /mnt/vendor/persist "$root/persist"
+sysfp=/sys/bus/platform/devices/soc:xiaomi_fingerprint
+if [ -d "$sysfp" ]; then
+    mkdir -p "$root$sysfp"
+    mount --bind "$sysfp" "$root$sysfp"
+    mount -o remount,bind,ro,nosuid,nodev,noexec "$root$sysfp"
+fi
+mount -t proc -o ro,nosuid,nodev,noexec proc "$root/proc"
+cp "$p/hal.properties" "$root/dev/__properties__"
+chmod 0444 "$root/dev/__properties__"
+install -m 0755 "$p/keymint-init" "$root/keymint-init"
+"$p/property-service" "$root/dev/__properties__" "$root/dev/socket/property_service" &
+props=$!
+children="$props"
+"$p/servicemanager" "$node" &
+manager=$!
+children="$children $manager"
+"$p/hwmanager" "$hw" &
+hwmanager=$!
+children="$children $hwmanager"
+"$p/startup-log" "$root/dev/socket/logdw" &
+logger=$!
+children="$children $logger"
+i=0
+while [ ! -S "$root/dev/socket/property_service" ] || [ ! -S "$root/dev/socket/logdw" ]; do
+    kill -0 "$props" "$manager" "$hwmanager" "$logger"
+    [ "$i" -lt 10 ] || exit 1
+    sleep 1
+    i=$((i+1))
+done
+for name in goodix_fp uinput qseecom smcinvoke ion dma_heap/qcom,qseecom dma_heap/qcom,qseecom-ta dma_heap/system; do
+    if [ -c "$root/dev/$name" ]; then stat -c "fingerprint node $name uid=%u gid=%g mode=%a dev=%t:%T" "$root/dev/$name"; else echo "fingerprint node $name absent"; fi
+done
+# Only qseecomd can see the SSD listener's copy-on-write device.
+streams=$(mktemp -d "$run/streams.XXXXXX")
+for service in qsee keymint gatekeeper fingerprint; do
+    mkfifo -m 0600 "$streams/$service"
+    "$p/startup-log" --stream "$service" <"$streams/$service" &
+    children="$children $!"
+done
+mkdir -p "$root/dev/block"
+ssd=no
+if [ -c "$root/dev/qseecom" ] && "$p/ssd-view" open; then ssd=yes; fi
+# Give the root-stage listener only its own PID namespace's /proc.
+unshare -m -p -f --kill-child sh -ec '
+    mount --make-rprivate /
+    mount -t proc -o ro,nosuid,nodev,noexec proc "$2/proc"
+    if [ "$3" = yes ]; then
+        mount -t tmpfs -o mode=0755,nosuid,noexec tmpfs "$2/dev/block"
+        path="$2/dev/block/platform/msm_sdcc.1/by-name"
+        mkdir -p "$path"
+        read -r maj min </run/marble-fingerprint/ssd-device
+        mknod "$path/ssd" b "$maj" "$min"
+        chmod 0600 "$path/ssd"
+    fi
+    exec "$1/fp-runtime" enter "$2" qsee
+' sh "$p" "$root" "$ssd" >"$streams/qsee" 2>&1 &
+qsee=$!
+children="$children $qsee"
+i=0
+while [ ! -e "$run/listeners-ready" ] && kill -0 "$qsee" 2>/dev/null && [ "$i" -lt 60 ]; do
+    sleep 1
+    i=$((i+1))
+done
+if [ ! -e "$run/listeners-ready" ] || ! kill -0 "$qsee" 2>/dev/null; then
+    echo "qseecomd listeners unavailable"
+    exit 1
+fi
+"$p/fp-runtime" enter "$root" keymint >"$streams/keymint" 2>&1 &
+keymint=$!
+children="$children $keymint"
+status=0
+"$p/fp-runtime" enter "$root" keymint-init || status=$?
+echo "keymint-init exit=$status"
+[ "$status" = 0 ]
+kill -0 "$keymint" "$qsee"
+# Sample only signed integer returns in these exact slot-B DSOs. Alternate
+# builds keep working with HIDL and redacted vendor diagnostics alone.
+if (cd "$root/vendor/lib64" && sha256sum -cs "$p/GK-PROBE-SHA256SUMS"); then
+    "$p/gatekeeper-status" >"$streams/gatekeeper" &
+else
+    echo "Gatekeeper return probes unavailable for this library build"
+    "$p/fp-runtime" enter "$root" gatekeeper >"$streams/gatekeeper" 2>&1 &
+fi
+gk=$!
+children="$children $gk"
+"$p/gatekeeper" "$hw" "$node" &
+bridge=$!
+children="$children $bridge"
+"$p/fp-runtime" enter "$root" fingerprint >"$streams/fingerprint" 2>&1 &
+hal=$!
+children="$children $hal"
+# Keep diagnostics available if Gatekeeper fails after a successful KeyMint startup.
+while kill -0 "$hal" "$keymint" "$qsee" "$manager" "$hwmanager" "$props" "$logger"; do
+    if [ "${gk_done:-no}" = no ] && ! kill -0 "$gk" 2>/dev/null; then
+        rc=0; wait "$gk" || rc=$?; echo "QTI Gatekeeper exited rc=$rc"; gk_done=yes
+    fi
+    sleep 1
+done
+exit 1

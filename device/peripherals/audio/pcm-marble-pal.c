@@ -52,12 +52,39 @@ struct endpoint {
     pthread_mutex_t lock;
     pthread_cond_t changed;
     uint8_t *ring;
+    uint8_t *bounce;
     size_t queued, hw, app;
-    snd_pcm_uframes_t position, boundary;
-    int wake, running, error;
+    snd_pcm_uframes_t position, boundary, avail_min;
+    int wake, signaled, running, error;
 };
 
 static size_t minimum(size_t a, size_t b) { return a < b ? a : b; }
+
+static int is_ready_locked(struct endpoint *ep)
+{
+    if (ep->error || !ep->running) return 1;
+    snd_pcm_ioplug_t *io = &ep->io;
+    size_t min_frames = ep->avail_min ? ep->avail_min : io->period_size;
+    if (min_frames > io->buffer_size) min_frames = io->buffer_size;
+    if (!min_frames) min_frames = 1;
+    if (io->stream == SND_PCM_STREAM_PLAYBACK)
+        return (io->buffer_size - ep->queued) >= min_frames;
+    return ep->queued >= min_frames;
+}
+
+static void update_wake_locked(struct endpoint *ep)
+{
+    int want = is_ready_locked(ep);
+    if (want && !ep->signaled) {
+        uint64_t one = 1;
+        if (write(ep->wake, &one, sizeof(one)) == (ssize_t)sizeof(one) || errno == EAGAIN)
+            ep->signaled = 1;
+    } else if (!want && ep->signaled) {
+        uint64_t dummy;
+        while (read(ep->wake, &dummy, sizeof(dummy)) == (ssize_t)sizeof(dummy)) {}
+        ep->signaled = 0;
+    }
+}
 
 static void *pump(void *arg)
 {
@@ -69,11 +96,18 @@ static void *pump(void *arg)
     while (ep->running) {
         size_t available = output ? ep->queued : io->buffer_size - ep->queued;
         if (!available) {
+            update_wake_locked(ep);
             pthread_cond_wait(&ep->changed, &ep->lock);
             continue;
         }
-        size_t frames = minimum(minimum(available, io->period_size), io->buffer_size - ep->hw);
-        struct pal_buffer buf = { .buffer = ep->ring + ep->hw * stride, .size = frames * stride };
+        size_t frames = minimum(available, io->period_size);
+        if (output) {
+            size_t first = minimum(frames, io->buffer_size - ep->hw);
+            memcpy(ep->bounce, ep->ring + ep->hw * stride, first * stride);
+            if (frames > first)
+                memcpy(ep->bounce + first * stride, ep->ring, (frames - first) * stride);
+        }
+        struct pal_buffer buf = { .buffer = ep->bounce, .size = frames * stride };
         pthread_mutex_unlock(&ep->lock);
         ssize_t bytes = output ? pal_stream_write(ep->stream, &buf) : pal_stream_read(ep->stream, &buf);
         pthread_mutex_lock(&ep->lock);
@@ -82,15 +116,22 @@ static void *pump(void *arg)
             ep->error = bytes < 0 ? (int)bytes : -EIO;
         } else {
             frames = bytes / stride;
+            if (!output) {
+                size_t first = minimum(frames, io->buffer_size - ep->hw);
+                memcpy(ep->ring + ep->hw * stride, ep->bounce, first * stride);
+                if (frames > first)
+                    memcpy(ep->ring, ep->bounce + first * stride, (frames - first) * stride);
+            }
             ep->hw = (ep->hw + frames) % io->buffer_size;
             ep->position = (ep->position + frames) % ep->boundary;
             if (output) ep->queued -= frames;
             else ep->queued += frames;
         }
-        eventfd_write(ep->wake, 1);
+        update_wake_locked(ep);
         pthread_cond_broadcast(&ep->changed);
         if (ep->error) break;
     }
+    update_wake_locked(ep);
     pthread_mutex_unlock(&ep->lock);
     return NULL;
 }
@@ -103,10 +144,16 @@ static int start(snd_pcm_ioplug_t *io)
     if (!ep->running) {
         rc = ep->stream ? pal_stream_start(ep->stream) : -EBADFD;
         if (!rc) {
+            pthread_mutex_lock(&ep->lock);
             ep->running = 1;
+            update_wake_locked(ep);
+            pthread_mutex_unlock(&ep->lock);
             rc = pthread_create(&ep->thread, NULL, pump, ep);
             if (rc) {
+                pthread_mutex_lock(&ep->lock);
                 ep->running = 0;
+                update_wake_locked(ep);
+                pthread_mutex_unlock(&ep->lock);
                 pal_stream_stop(ep->stream);
             }
         }
@@ -121,6 +168,7 @@ static int stop_locked(struct endpoint *ep)
     if (!ep->running) return 0;
     pthread_mutex_lock(&ep->lock);
     ep->running = 0;
+    update_wake_locked(ep);
     pthread_cond_signal(&ep->changed);
     pthread_mutex_unlock(&ep->lock);
     int rc = pal_stream_stop(ep->stream);
@@ -146,6 +194,8 @@ static int release_locked(struct endpoint *ep)
     }
     free(ep->ring);
     ep->ring = NULL;
+    free(ep->bounce);
+    ep->bounce = NULL;
     return rc;
 }
 
@@ -164,10 +214,13 @@ static int prepare_locked(snd_pcm_ioplug_t *io)
     if (rc) return rc;
     pthread_once(&pal_once, initialize_pal);
     if (init_status) return init_status;
+    pthread_mutex_lock(&ep->lock);
     ep->hw = ep->app = ep->queued = ep->position = 0;
+    if (!ep->avail_min || ep->avail_min > io->buffer_size)
+        ep->avail_min = io->period_size;
     ep->error = 0;
-    eventfd_t pending;
-    eventfd_read(ep->wake, &pending);
+    update_wake_locked(ep);
+    pthread_mutex_unlock(&ep->lock);
     const int output = io->stream == SND_PCM_STREAM_PLAYBACK;
     struct pal_device device = { .id = output ? PAL_DEVICE_OUT_SPEAKER : PAL_DEVICE_IN_HANDSET_MIC };
     device.config.sample_rate = io->rate;
@@ -188,9 +241,14 @@ static int prepare_locked(snd_pcm_ioplug_t *io)
     rc = pal_stream_set_buffer_size(stream, output ? NULL : &buffer, output ? &buffer : NULL);
     if (!rc) {
         ep->ring = calloc(io->buffer_size, io->channels * sizeof(int16_t));
-        if (!ep->ring) rc = -ENOMEM;
+        ep->bounce = calloc(io->period_size, io->channels * sizeof(int16_t));
+        if (!ep->ring || !ep->bounce) rc = -ENOMEM;
     }
     if (rc) {
+        free(ep->ring);
+        ep->ring = NULL;
+        free(ep->bounce);
+        ep->bounce = NULL;
         pal_stream_close(stream);
         return rc;
     }
@@ -215,6 +273,15 @@ static snd_pcm_sframes_t pointer(snd_pcm_ioplug_t *io)
     return pos;
 }
 
+static int delay(snd_pcm_ioplug_t *io, snd_pcm_sframes_t *delayp)
+{
+    struct endpoint *ep = io->private_data;
+    pthread_mutex_lock(&ep->lock);
+    *delayp = (snd_pcm_sframes_t)ep->queued;
+    pthread_mutex_unlock(&ep->lock);
+    return 0;
+}
+
 static snd_pcm_sframes_t transfer(snd_pcm_ioplug_t *io, const snd_pcm_channel_area_t *areas,
                                   snd_pcm_uframes_t offset, snd_pcm_uframes_t frames)
 {
@@ -235,6 +302,7 @@ static snd_pcm_sframes_t transfer(snd_pcm_ioplug_t *io, const snd_pcm_channel_ar
         ep->queued -= frames;
     }
     ep->app = (ep->app + frames) % io->buffer_size;
+    update_wake_locked(ep);
     pthread_cond_signal(&ep->changed);
     int error = ep->error;
     pthread_mutex_unlock(&ep->lock);
@@ -246,6 +314,12 @@ static int sw_params(snd_pcm_ioplug_t *io, snd_pcm_sw_params_t *params)
     struct endpoint *ep = io->private_data;
     pthread_mutex_lock(&ep->lock);
     int rc = snd_pcm_sw_params_get_boundary(params, &ep->boundary);
+    if (!rc) {
+        snd_pcm_uframes_t avail_min = 0;
+        if (snd_pcm_sw_params_get_avail_min(params, &avail_min) == 0 && avail_min > 0)
+            ep->avail_min = avail_min;
+    }
+    update_wake_locked(ep);
     pthread_mutex_unlock(&ep->lock);
     return rc;
 }
@@ -255,11 +329,15 @@ static int revents(snd_pcm_ioplug_t *io, struct pollfd *pfd, unsigned int n, uns
     struct endpoint *ep = io->private_data;
     if (n != 1) return -EINVAL;
     *out = pfd->revents & (POLLERR | POLLHUP | POLLNVAL);
-    if (pfd->revents & POLLIN) {
-        eventfd_t events;
-        eventfd_read(ep->wake, &events);
+    pthread_mutex_lock(&ep->lock);
+    update_wake_locked(ep);
+    int err = ep->error;
+    int ready = is_ready_locked(ep);
+    pthread_mutex_unlock(&ep->lock);
+    if (err)
+        *out |= POLLERR;
+    else if (ready)
         *out |= io->stream == SND_PCM_STREAM_PLAYBACK ? POLLOUT : POLLIN;
-    }
     return 0;
 }
 
@@ -276,7 +354,8 @@ static int close_endpoint(snd_pcm_ioplug_t *io)
 
 static const snd_pcm_ioplug_callback_t callbacks = {
     .start = start, .stop = stop, .prepare = prepare, .hw_free = release,
-    .sw_params = sw_params, .pointer = pointer, .transfer = transfer, .poll_revents = revents, .close = close_endpoint
+    .sw_params = sw_params, .pointer = pointer, .delay = delay,
+    .transfer = transfer, .poll_revents = revents, .close = close_endpoint
 };
 
 SND_PCM_PLUGIN_DEFINE_FUNC(marble_pal)
@@ -299,11 +378,13 @@ SND_PCM_PLUGIN_DEFINE_FUNC(marble_pal)
     int rc = snd_pcm_ioplug_create(&ep->io, name, stream, mode);
     if (rc < 0) { close_endpoint(&ep->io); return rc; }
     const unsigned int access = SND_PCM_ACCESS_RW_INTERLEAVED, format = SND_PCM_FORMAT_S16_LE;
+    const unsigned int period_bytes[] = { 960, 1920, 3840, 4800, 7680, 9600, 19200 };
     if ((rc = snd_pcm_ioplug_set_param_list(&ep->io, SND_PCM_IOPLUG_HW_ACCESS, 1, &access)) < 0 ||
         (rc = snd_pcm_ioplug_set_param_list(&ep->io, SND_PCM_IOPLUG_HW_FORMAT, 1, &format)) < 0 ||
         (rc = snd_pcm_ioplug_set_param_minmax(&ep->io, SND_PCM_IOPLUG_HW_CHANNELS, 2, 2)) < 0 ||
         (rc = snd_pcm_ioplug_set_param_minmax(&ep->io, SND_PCM_IOPLUG_HW_RATE, 48000, 48000)) < 0 ||
-        (rc = snd_pcm_ioplug_set_param_minmax(&ep->io, SND_PCM_IOPLUG_HW_PERIOD_BYTES, 256, 32768)) < 0 ||
+        (rc = snd_pcm_ioplug_set_param_list(&ep->io, SND_PCM_IOPLUG_HW_PERIOD_BYTES,
+            sizeof(period_bytes) / sizeof(period_bytes[0]), period_bytes)) < 0 ||
         (rc = snd_pcm_ioplug_set_param_minmax(&ep->io, SND_PCM_IOPLUG_HW_PERIODS, 2, 8)) < 0) {
         snd_pcm_ioplug_delete(&ep->io);
         return rc;

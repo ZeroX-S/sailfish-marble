@@ -1,0 +1,2 @@
+# Limit the SPI transmitter to privileged, host-side clients.
+SUBSYSTEM=="lirc", KERNEL=="lirc[0-9]*", DRIVERS=="ir-spi", OWNER="root", GROUP="root", MODE="0600"

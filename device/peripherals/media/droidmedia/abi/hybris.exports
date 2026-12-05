@@ -1,0 +1,4 @@
+{
+    global: android_dlopen; android_dlsym; android_dlclose;
+    local: *;
+};

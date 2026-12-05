@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+setting=$(systemctl show -p MainPID marble-radio-hal.service)
+case "$setting" in MainPID=*) ;; *) exit 1 ;; esac
+exec /usr/libexec/marble-volte-v1/run-ims-trial "${setting#MainPID=}"

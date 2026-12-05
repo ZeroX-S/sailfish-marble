@@ -14,7 +14,18 @@ close)
     if dmsetup info "$name" >/dev/null 2>&1; then
         id=$(dmsetup info -c --noheadings -o uuid "$name" | tr -d ' ')
         [ "$id" = "$uuid" ] || exit 1
-        dmsetup --noudevsync remove "$name"
+        # An exiting listener can still hold an open file description.
+        # Ask the kernel to remove this mapping when its final opener closes.
+        dmsetup --noudevsync remove --deferred "$name"
+        rm -f /run/marble-fingerprint/ssd-device
+        for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            if ! dmsetup info "$name" >/dev/null 2>&1; then exit 0; fi
+            sleep 1
+        done
+        if dmsetup info "$name" >/dev/null 2>&1; then
+            echo 'SSD view still open; kernel removal is pending until final close' >&2
+            exit 1
+        fi
     fi
     rm -f /run/marble-fingerprint/ssd-device
     exit 0 ;;

@@ -27,7 +27,7 @@ bundle=$(CDPATH='' cd "$(dirname "$0")" && pwd)
 pack=$(dirname "$bundle")
 (cd "$pack" && sha256sum -c SHA256SUMS >/dev/null)
 
-hal=$MARBLE_HAL_ROOT
+hal=${MARBLE_HAL_ROOT:-}
 if [ -z "$hal" ]; then hal=/mnt/marble-hal; fi
 test -d "$hal/vendor" -a -d "$hal/system_ext"
 if [ -d "$hal/system/system/lib64" ]; then system_root=$hal/system/system; else system_root=$hal/system; fi
@@ -70,7 +70,8 @@ for path in /sys/bus/rpmsg/devices/*IPCRTR*; do
     break
 done
 [ -n "$ipcrtr" ]
-systemctl is-active --quiet marble-native-sensors.service
+systemctl is-active --quiet marble-sscrpcd.service
+systemctl is-active --quiet sensorfwd.service
 
 printf 'marble_camera_preflight=ready|hal_mounts=read-only|slpi=running|ipcrtr=present|sensor_service=active\n'
 printf 'marble_camera_coexistence=observed|lipstick_pid=%s|pulse_pid=%s\n' \
@@ -78,8 +79,10 @@ printf 'marble_camera_coexistence=observed|lipstick_pid=%s|pulse_pid=%s\n' \
     "$(pidof pulseaudio 2>/dev/null || printf none)"
 
 export MARBLE_HAL_ROOT=$hal
-"$bundle/probe-native-camera-kernel.sh" "$expected_boot"
-"$bundle/probe-native-camera-provider.sh" "$expected_boot"
+runtime=$bundle
+if [ -f "$bundle/viewfinder.release" ]; then runtime=/usr/libexec/marble-camera-suspend-v1/camera; fi
+"$runtime/probe-native-camera-kernel.sh" "$expected_boot"
+"$runtime/probe-native-camera-provider.sh" "$expected_boot"
 "$bundle/probe-camera-frames.sh" "$expected_boot" configure 0
 "$bundle/probe-camera-frames.sh" "$expected_boot" configure 1
 printf 'marble_camera_stage=ready|stages=kernel,provider,configure-close|ids=0-6|configured=0,1\n'

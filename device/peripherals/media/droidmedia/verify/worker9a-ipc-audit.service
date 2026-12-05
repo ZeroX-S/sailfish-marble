@@ -1,0 +1,12 @@
+[Unit]
+DefaultDependencies=no
+After=systemd-journald.service dbus.service
+Requires=dbus.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/marble-droidmedia/guest-audit
+TimeoutStartSec=105
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/ttyAMA0

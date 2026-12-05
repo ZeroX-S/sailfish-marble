@@ -4,9 +4,9 @@ set -eu
 source_root=/tmp/marble-camera-provider-build/sources
 context_patch=/tmp/marble-camera-provider-build/platform/bluetooth/libgbinder-hidl-context.c.inc
 create_hwbinder=/var/lib/marble-hadk/build-peripherals-p1p2/sources/device/peripherals/bluetooth/create-hwbinder.c
-camera_source=/var/lib/marble-hadk/build-camera-suspend/camera-source
-work=/var/lib/marble-hadk/build-camera-suspend/provider-work
-output=/var/lib/marble-hadk/build-camera-suspend/camera
+camera_source=${MARBLE_CAMERA_BUILD_SOURCE:-/var/lib/marble-hadk/build-camera-suspend/camera-source}
+work=${MARBLE_CAMERA_BUILD_WORK:-/var/lib/marble-hadk/build-camera-suspend/provider-work}
+output=${MARBLE_CAMERA_BUILD_OUTPUT:-/var/lib/marble-hadk/build-camera-suspend/camera}
 toolroot=/var/lib/marble-hadk/build-camera-suspend/toolroot
 android_source=/var/lib/marble-hadk/android-source
 bionic=$android_source/prebuilts/runtime/mainline/runtime/sdk/android/arm64/lib
@@ -82,8 +82,13 @@ for name in probe-native-camera-kernel.sh probe-native-camera-provider.sh probe-
     chmod 0755 "$output/$name"
 done
 install -m 0644 "$camera_source/run-timeout.sh" "$output/"
-cp -p "$camera_source/receive-android-logdw" "$output/receive-android-logdw"
-chmod 0755 "$output/receive-android-logdw"
+if [ -r "$camera_source/receive-android-logdw.c" ]; then
+    cc -O2 -Wall -Wextra -Werror -static "$camera_source/receive-android-logdw.c" \
+        -o "$output/receive-android-logdw"
+else
+    cp -p "$camera_source/receive-android-logdw" "$output/receive-android-logdw"
+    chmod 0755 "$output/receive-android-logdw"
+fi
 
 readelf -Ws "$output/camera-frame-probe" | grep ' UND ' > "$work/frame-undefined.txt"
 cp -p "$work/frame-undefined.txt" "$output/evidence-frame-undefined.txt"

@@ -16,13 +16,32 @@
 int marble_claim_hidl_context(GBinderLocalObject *);
 
 #define GATE "android.hardware.gatekeeper.IGatekeeper"
-static const char *const names[] = { INSTANCE, GATE "/default" };
-static GBinderRemoteObject *services[2];
+static const char *const interfaces[] = {
+    FINGER, GATE,
+#ifdef MARBLE_KEYMINT
+    "android.hardware.security.keymint.IKeyMintDevice",
+    "android.hardware.security.secureclock.ISecureClock",
+    "android.hardware.security.sharedsecret.ISharedSecret",
+#endif
+};
+static GBinderRemoteObject *services[G_N_ELEMENTS(interfaces)];
+enum { GATEKEEPER = 1 };
+
+static int lookup(const char *name, gboolean instance)
+{
+    if (name) for (unsigned i = 0; i < G_N_ELEMENTS(interfaces); i++) {
+        const size_t length = strlen(interfaces[i]);
+        if (g_str_has_prefix(name, interfaces[i]) &&
+            !strcmp(name + length, instance ? "/default" : "")) return i;
+    }
+    return -1;
+}
+
 static void lost(GBinderRemoteObject *object, void *unused)
 {
     (void)unused;
-    for (unsigned i = 0; i < 2; i++) if (object == services[i]) {
-        if (i == 1) unlink(READY);
+    for (unsigned i = 0; i < G_N_ELEMENTS(services); i++) if (object == services[i]) {
+        if (i == GATEKEEPER) unlink(READY);
         services[i] = NULL;
         gbinder_remote_object_unref(object);
         puts("fingerprint service disconnected");
@@ -44,11 +63,10 @@ static GBinderLocalReply *dispatch(GBinderLocalObject *self, GBinderRemoteReques
     gbinder_local_reply_init_writer(reply, &w);
     gbinder_writer_append_int32(&w, 0); /* binder::Status::EX_NONE */
     char *name = code == 5 ? NULL : gbinder_reader_read_string16(&in);
-    int index = !g_strcmp0(name, INSTANCE) ? 0 : !g_strcmp0(name, names[1]) ? 1 : -1;
+    int index = lookup(name, TRUE);
     gboolean match = index >= 0;
     GBinderRemoteObject *found = match ? services[index] : NULL;
-    if (code >= 1 && code <= 3 && name &&
-        (match || !strcmp(name, "android.hardware.gatekeeper.IGatekeeper/default")))
+    if (code >= 1 && code <= 3 && match)
         printf("lookup %s code=%u uid=%u present=%d\n", name, code, (unsigned)uid, found != NULL);
     *status = 0;
     switch (code) {
@@ -69,14 +87,14 @@ static GBinderLocalReply *dispatch(GBinderLocalObject *self, GBinderRemoteReques
     case 4: { /* addService */
         GBinderRemoteObject *obj = gbinder_reader_read_object(&in);
         gint32 isolated, priority;
-        if (!match || uid != (index ? 0u : 1000u) || !obj || services[index] ||
+        if (!match || uid != (index == GATEKEEPER ? 0u : 1000u) || !obj || services[index] ||
             !gbinder_reader_read_int32(&in, &isolated) || !gbinder_reader_read_int32(&in, &priority) ||
             !gbinder_reader_at_end(&in)) {
             gbinder_remote_object_unref(obj);
             *status = -EPERM;
             break;
         }
-        if (index == 1) {
+        if (index == GATEKEEPER) {
             int fd = open(READY, O_CREAT | O_EXCL | O_NOFOLLOW | O_WRONLY, 0400);
             if (fd < 0) { gbinder_remote_object_unref(obj); *status = -errno; break; }
             close(fd);
@@ -86,13 +104,20 @@ static GBinderLocalReply *dispatch(GBinderLocalObject *self, GBinderRemoteReques
         printf("registered %s\n", name);
         break;
     }
-    case 5:
-        gbinder_writer_append_int32(&w, !!services[0] + !!services[1]);
-        for (unsigned i = 0; i < 2; i++) if (services[i]) gbinder_writer_append_string16(&w, names[i]);
+    case 5: {
+        guint count = 0;
+        for (unsigned i = 0; i < G_N_ELEMENTS(services); i++) count += !!services[i];
+        gbinder_writer_append_int32(&w, count);
+        for (unsigned i = 0; i < G_N_ELEMENTS(services); i++) if (services[i]) {
+            char *instance = g_strconcat(interfaces[i], "/default", NULL);
+            gbinder_writer_append_string16(&w, instance);
+            g_free(instance);
+        }
         break;
+    }
     case 8: gbinder_writer_append_bool(&w, match); break;
     case 9:
-        match = !g_strcmp0(name, FINGER) || !g_strcmp0(name, GATE);
+        match = lookup(name, FALSE) >= 0;
         gbinder_writer_append_int32(&w, match ? 1 : 0);
         if (match) gbinder_writer_append_string16(&w, "default");
         break;

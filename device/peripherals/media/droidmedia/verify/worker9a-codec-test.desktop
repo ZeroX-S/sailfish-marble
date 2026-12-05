@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Marble codec verification
+Exec=/usr/bin/worker9a-codec-test
+
+[X-Sailjail]
+OrganizationName=org.marble
+ApplicationName=worker9a-codec-test
+Permissions=Audio;Videos;

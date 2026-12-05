@@ -1,0 +1,20 @@
+[Unit]
+Description=Marble Camera3 viewfinder for Jolla Camera
+Wants=ohmd.service
+After=ohmd.service
+ConditionPathExists=/usr/share/applications/jolla-camera.desktop
+ConditionPathIsDirectory=/usr/share/jolla-camera
+StartLimitIntervalSec=0
+
+[Socket]
+ListenStream=/usr/share/jolla-camera/marble.sock
+SocketMode=0660
+SocketUser=root
+SocketGroup=video
+Accept=no
+Backlog=8
+TriggerLimitIntervalSec=0
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

@@ -1,0 +1,16 @@
+[Unit]
+Description=Marble Qualcomm VoLTE IMS daemon service
+BindsTo=marble-radio-hal.service marble-netd-hal.service
+After=marble-radio-hal.service marble-netd-hal.service
+PartOf=marble-radio-hal.service
+Wants=marble-netd-hal.service
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/marble-volte-v1/start-trial
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=10
+
+[Install]
+WantedBy=marble-radio-hal.service

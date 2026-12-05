@@ -1,0 +1,11 @@
+[Unit]
+Description=Load the Marble Qualcomm codec modules for an authorized diagnostic
+ConditionPathExists=/run/marble-droidmedia/allow-vpu-probe
+RequiresMountsFor=/mnt/marble-hal/vendor/firmware
+ConditionPathExists=/lib/firmware/vpu20_4v.mbn
+
+[Service]
+Type=oneshot
+ExecStart=/sbin/modprobe videocc_waipio
+ExecStart=/sbin/modprobe msm_video
+RemainAfterExit=yes
