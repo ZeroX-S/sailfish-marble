@@ -1,0 +1,447 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Embedded in the static META-INF executable. Arguments are private to bootstrap.
+set -eu
+set -o pipefail
+umask 077
+work=$1
+outfd=$2
+zip=$3
+sysroot=$work/sysroot
+efs_stage=$work/efs-stage
+efs_mount=no
+mounted=no
+IFS=' 	
+'
+export LC_ALL=C
+ui() {
+    printf '%s\n' "marble-installer: $*" >&2
+    printf 'ui_print %s\nui_print\n' "$*" >&"$outfd"
+}
+progress() { printf 'set_progress %s\n' "$1" >&"$outfd"; }
+die() { ui "Error: $*"; exit 1; }
+cleanup() {
+    status=$?
+    trap - EXIT HUP INT TERM
+    if [ "$mounted" = yes ]; then
+        "$work/busybox" umount "$sysroot" || exit 1
+    fi
+    if [ "$efs_mount" = yes ]; then
+        "$work/busybox" umount "$efs_stage" || exit 1
+    fi
+    "$work/busybox" rm -rf -- "$work"
+    exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+# This denylist is compiled into the recovery executable. Check both manifest
+# names (before allowlisting) and final GPT labels (at resolution and write).
+forbidden() {
+    case "$1" in
+        xbl*|abl*|tz*|keymaster*|hyp*|aop*|recovery*|\
+        modemst1|modemst1_*|modemst2|modemst2_*|fsg|fsg_*|fsc|fsc_*|\
+        persist|persist_*|rpmb|rpmb_*|ssd|ssd_*|super|super_*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+allow_target() {
+    ! forbidden "$1" || die "forbidden partition $1"
+    case "$1" in
+        boot|vendor_boot|dtbo|vbmeta|modem|bluetooth|dsp) ;;
+        *) die "partition outside flash allowlist" ;;
+    esac
+}
+
+bb=$work/busybox
+export PATH="$work:/sbin:/system/bin:/bin"
+for name in awk blockdev cat chmod cmp cp dd grep ln mkdir mktemp mount mv readlink rm sha256sum sort stat sync tr umount; do
+    "$bb" ln -s busybox "$work/$name"
+done
+for name in mountpoint flock pgrep; do ln -s zipread "$work/$name"; done
+exec 9< /tmp
+flock -x -n 9 || die 'another Marble installer is running'
+ui 'Checking Recovery package'
+progress 0.02
+zip=$(readlink -f -- "$zip") || die 'cannot resolve package path'
+[ -f "$zip" ] || die 'Recovery package must be a regular file'
+zipread list "$zip" > "$work/zip-list" || die 'invalid ZIP inventory'
+awk '
+    NF != 2 || $2 !~ /^[0-9]+$/ || $2 == 0 || seen[$1]++ {exit 1}
+    {print $1}
+' "$work/zip-list" > "$work/zip-names" || die 'malformed or duplicate ZIP entry'
+awk '
+    length($1) != 64 || $1 ~ /[^a-f0-9]/ || NF != 2 ||
+    $0 != $1 "  " $2 || $2 !~ /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/ ||
+    seen[$2]++ {exit 1}
+    {print $2}
+' "$work/SHA256SUMS" > "$work/hash-names" || die 'invalid SHA256SUMS'
+hash() {
+    awk -v member="$1" '$2 == member {print $1; n++} END {exit n != 1}' "$work/SHA256SUMS"
+}
+bytes() {
+    awk -v member="$1" '$1 == member {print $2; n++} END {exit n != 1}' "$work/zip-list"
+}
+check_file() (
+    expected=$(hash "$1") || exit 1
+    result=$(sha256sum < "$2") || exit 1
+    [ "${result%% *}" = "$expected" ] && [ "$(stat -c %s "$2")" = "$(bytes "$1")" ]
+)
+for name in busybox tar mke2fs e2fsck efs-shadow install.manifest; do
+    check_file "$name" "$work/$name" || die "invalid bootstrap digest for $name"
+done
+
+# Validate the manifest before using any of its values to construct paths.
+{
+    IFS= read -r line && [ "$line" = FORMAT_VERSION=1 ] || die 'unsupported install manifest format'
+    IFS= read -r line && [ "$line" = DEVICE=marble ] || die 'wrong install manifest device'
+    IFS= read -r line || die 'missing release version'
+    case "$line" in
+        VERSION=*) printf '%s\n' "${line#VERSION=}" | grep -Eq '^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$' || die 'invalid version' ;;
+        *) die 'invalid version field' ;;
+    esac
+    IFS= read -r line || die 'missing package deployment scope'
+    case "$line" in
+        SCOPE=marble) scope=marble ;;
+        SCOPE=hvf-fixture) scope=hvf-fixture ;;
+        *) die 'invalid package deployment scope' ;;
+    esac
+    targets=
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in FLASH=*) name=${line#FLASH=} ;; *) die 'unexpected manifest field' ;; esac
+        allow_target "$name"
+        case " $targets " in *" $name "*) die 'duplicate flash target' ;; esac
+        targets="${targets:+$targets }$name"
+    done
+    [ "${targets##* }" = boot ] || die 'manifest must flash boot last'
+} < "$work/install.manifest"
+
+base='busybox tar mke2fs e2fsck efs-shadow install.manifest rootfs.tar.zst marble-hal.erofs marble-hal.verity marble-hal.manifest'
+for name in $targets; do base="$base $name.img"; done
+printf '%s\n' $base | sort > "$work/required-hashes"
+sort "$work/hash-names" > "$work/actual-hashes"
+cmp -s "$work/required-hashes" "$work/actual-hashes" || die 'SHA256SUMS does not cover the declared package'
+printf '%s\n' $base SHA256SUMS META-INF/com/google/android/update-binary \
+    META-INF/com/google/android/updater-script | sort > "$work/required-zip"
+sort "$work/zip-names" > "$work/actual-zip"
+cmp -s "$work/required-zip" "$work/actual-zip" || die 'unexpected or missing ZIP members'
+
+# Positive DT identity takes precedence. A present DT with other identities
+# cannot be overridden by Android properties. EFS also checks the Marble model.
+hardware() {
+    for dt in /sys/firmware/devicetree/base /proc/device-tree; do
+        [ -r "$dt/compatible" ] || continue
+        tr '\000' '\n' < "$dt/compatible" | grep -Ex 'xiaomi,marble|marble|qcom,ukee-mtp' > /dev/null
+        return
+    done
+    for prop in /system/bin/getprop /sbin/getprop /bin/getprop; do
+        [ -x "$prop" ] || continue
+        for key in ro.product.device ro.product.vendor.device ro.build.product; do
+            [ "$("$prop" "$key")" = marble ] && return 0
+        done
+    done
+    return 1
+}
+hardware || die 'unsupported hardware identity'
+if [ "$scope" = hvf-fixture ]; then
+    tr '\000' '\n' < /sys/firmware/devicetree/base/compatible |
+        grep -Fx 'openai,marble-hvf-fixture' > /dev/null || die 'QEMU fixture package requires its synthetic DT'
+fi
+slot=$(
+    {
+        if [ -r /proc/bootconfig ]; then cat /proc/bootconfig; fi
+        tr ' ' '\n' < /proc/cmdline
+    } | awk '
+        /^[[:space:]]*androidboot\.slot_suffix([[:space:]]|=|$)/ {
+            if ($0 !~ /^[[:space:]]*androidboot\.slot_suffix[[:space:]]*=/) {bad = 1; next}
+            sub(/^[^=]*=[[:space:]]*/, ""); sub(/[[:space:]]*$/, "")
+            if ($0 == "\"_a\"" || $0 == "\"_b\"") $0 = substr($0, 2, 2)
+            if (($0 != "_a" && $0 != "_b") || (seen && slot != $0)) bad = 1
+            slot = $0; seen = 1
+        }
+        END {if (!seen || bad) exit 1; print slot}
+    '
+) || die 'missing, invalid or conflicting slot suffix'
+ui "Hardware verified. Active slot $slot"
+
+discover() (
+    label=$1
+    ! forbidden "$label" || exit 1
+    found=$(awk -F= -v wanted="$label" '
+        function emit() {if (label == wanted) print file}
+        FNR == 1 {emit(); file = FILENAME; label = ""}
+        $1 == "PARTNAME" {label = substr($0, 10)}
+        END {emit()}
+    ' /sys/class/block/*/uevent) || exit 1
+    case "$found" in ''|*'
+'*) exit 1 ;; esac
+    sys=${found%/uevent}
+    real=$(readlink -f "$sys") || exit 1
+    case "$real" in /sys/devices/virtual/*) exit 1 ;; /sys/devices/*) ;; *) exit 1 ;; esac
+    [ -r "$sys/partition" ] && [ -L "${real%/*}/device" ] || exit 1
+    name=$(awk -F= '$1 == "DEVNAME" {print $2}' "$found")
+    [ "$name" = "${sys##*/}" ] || exit 1
+    dev=$(cat "$sys/dev") || exit 1
+    hex=$(printf '%x:%x' "${dev%:*}" "${dev#*:}") || exit 1
+    node=
+    for path in "/dev/$name" "/dev/block/$name"; do
+        [ -e "$path" ] || [ -L "$path" ] || continue
+        [ -b "$path" ] && [ "$(stat -Lc '%t:%T' "$path")" = "$hex" ] || exit 1
+        node=$path
+    done
+    [ -n "$node" ] || exit 1
+    for path in "/dev/block/by-name/$label" "/dev/disk/by-partlabel/$label"; do
+        [ -e "$path" ] || [ -L "$path" ] || continue
+        [ -b "$path" ] && [ "$(stat -Lc '%t:%T' "$path")" = "$hex" ] || exit 1
+    done
+    [ "$(cat "$sys/ro")" = 0 ] || exit 1
+    size=$(blockdev --getsize64 "$node") || exit 1
+    printf '%s %s %s\n' "$node" "$dev" "$size"
+)
+
+userdata_info=$(discover userdata) || die 'userdata GPT identity is missing, ambiguous or read-only'
+read -r userdata userdata_dev userdata_bytes <<DATA
+$userdata_info
+DATA
+[ "$userdata_bytes" -ge 34359738368 ] && [ "$userdata_bytes" -le 2199023255552 ] ||
+    die 'userdata capacity outside 32 GiB through 2 TiB'
+[ "$(blockdev --getss "$userdata")" -le 4096 ] || die 'unsupported userdata sector size'
+
+# Recursively follow dm-crypt and other holders, including their mount IDs.
+devices_with_holders() (
+    name=$1
+    [ -r "/sys/class/block/$name/dev" ] || exit 1
+    cat "/sys/class/block/$name/dev"
+    for holder in /sys/class/block/"$name"/holders/*; do
+        [ -e "$holder" ] || continue
+        devices_with_holders "${holder##*/}" || exit 1
+    done
+)
+userdata_devs=$(devices_with_holders "${userdata##*/}") || die 'cannot inspect userdata block dependencies'
+zip_size=$(stat -c %s "$zip") || die 'cannot determine ZIP size'
+[ "$zip_size" -gt 0 ] && [ "$zip_size" -le 2199023255552 ] || die 'ZIP size outside supported bounds'
+zip_device=$(stat -c %d "$zip")
+on_userdata=no
+for dev in $userdata_devs; do
+    major=${dev%:*} minor=${dev#*:}
+    number=$(( (minor & 255) | ((major & 4095) << 8) | ((minor & ~255) << 12) | ((major & ~4095) << 32) ))
+    if [ "$zip_device" = "$number" ]; then on_userdata=yes; fi
+done
+case "$zip" in
+    /data|/data/*|/sdcard|/sdcard/*|/storage/emulated/*|/mnt/runtime/*|/mnt/user/*|/mnt/pass_through/*)
+        on_userdata=yes ;;
+esac
+if [ "$on_userdata" = yes ]; then
+    mem=$(awk '$1 == "MemAvailable:" && $3 == "kB" {print $2; n++} END {exit n != 1}' /proc/meminfo) ||
+        die 'cannot establish safe staging memory. Use adb sideload or USB-OTG'
+    required=$(( (zip_size * 2 + 1023) / 1024 + 1048576 ))
+    [ "$mem" -ge "$required" ] ||
+        die 'insufficient RAM for /data ZIP. Use adb sideload or USB-OTG'
+    ui 'Staging userdata-hosted ZIP in RAM'
+    cp -- "$zip" "$work/package.zip" || die 'RAM staging failed. Use adb sideload or USB-OTG'
+    original=$(sha256sum < "$zip") || die 'could not hash original ZIP'
+    staged=$(sha256sum < "$work/package.zip") || die 'could not hash staged ZIP'
+    [ "$original" = "$staged" ] && [ "$(stat -c %s "$work/package.zip")" = "$zip_size" ] ||
+        die 'staged ZIP differs from source'
+    zip=$work/package.zip
+    zipread list "$zip" | cmp -s "$work/zip-list" - || die 'ZIP changed during staging'
+fi
+
+for name in $base; do
+    expected=$(hash "$name") || die 'missing digest'
+    zipread verify "$zip" "$name" "$expected" || die "payload verification failed for $name"
+done
+zipread get "$zip" rootfs.tar.zst | zipread tarcheck || die 'invalid rootfs tar or unsupported metadata'
+ui 'Package digests and rootfs archive verified'
+progress 0.28
+
+# Validate all destinations and cache every flash image in RAM before formatting.
+# Each final write re-resolves the GPT label and compares the complete identity.
+flash_ready() (
+    target=$1
+    allow_target "$target"
+    info=$(discover "$target$slot") || exit 1
+    read -r node dev size <<DATA
+$info
+DATA
+    [ "$size" -ge "$(bytes "$target.img")" ] || exit 1
+    [ "$(devices_with_holders "${node##*/}")" = "$dev" ] || exit 1
+    awk -v dev="$dev" '$3 == dev {exit 1}' /proc/self/mountinfo || exit 1
+    printf '%s\n' "$info"
+)
+total=0
+for name in $targets; do
+    flash_ready "$name" > "$work/$name.target" || die "invalid or busy GPT target $name$slot"
+    size=$(bytes "$name.img")
+    [ "$size" -le 536870912 ] || die 'flash image exceeds supported size'
+    total=$((total + size))
+done
+mem=$(awk '$1 == "MemAvailable:" && $3 == "kB" {print $2; n++} END {exit n != 1}' /proc/meminfo) ||
+    die 'cannot establish safe staging memory'
+[ "$mem" -ge $(( (total + 1023) / 1024 + 262144 )) ] || die 'insufficient RAM for verified flash images and EFS'
+for name in $targets; do
+    zipread get "$zip" "$name.img" > "$work/$name.img" &&
+        check_file "$name.img" "$work/$name.img" || die "could not stage verified $name.img"
+done
+
+mkdir -m 0700 "$efs_stage"
+mount -t tmpfs -o mode=0700,size=160m,nosuid,nodev,noexec tmpfs "$efs_stage" ||
+    die 'could not create RAM-backed EFS staging mount'
+efs_mount=yes
+mkdir -m 0755 "$efs_stage/etc" "$efs_stage/var" "$efs_stage/var/lib"
+printf '%s\n' ID=sailfishos > "$efs_stage/etc/sailfish-release"
+"$bb" sh "$work/efs-shadow" recovery-enroll "$efs_stage" || die 'read-only EFS enrollment failed'
+efs_archive=$efs_stage/var/lib/marble-efs-approved-backup
+[ -f "$efs_archive/COMPLETE" ] || die 'EFS stage has no completion record'
+ui 'EFS enrolled from five partitions with MSS offline'
+progress 0.42
+
+# Unmount the affected mount trees leaf-first. Refuse if an affected device
+# remains mounted, is swap, or has holders after clean unmount.
+mount_plan() {
+    awk -v devices="$userdata_devs" '
+        BEGIN {n = split(devices, d); for (i=1; i<=n; i++) device[d[i]]=1}
+        {
+            id[NR]=$1; parent[$1]=$2; path[$1]=$5
+            if ($3 in device || $5 == "/data" || $5 == "/sdcard" ||
+                $5 ~ /^\/(data|sdcard|storage\/emulated|mnt\/(runtime|user|pass_through))(\/|$)/)
+                affected[$1]=1
+        }
+        END {
+            for (i = NR; i >= 1; i--) {
+                m=id[i]; depth=0; hit=0
+                for (p=m; p in parent && depth<=NR; p=parent[p]) {
+                    depth++; if (p in affected) hit=1
+                }
+                if (hit) {
+                    if (path[m] == "/" || path[m] ~ /^\/(tmp|proc|sys|dev)(\/|$)/) exit 1
+                    print depth, m, path[m]
+                }
+            }
+        }
+    ' /proc/self/mountinfo | sort -k1,1nr -k2,2nr
+}
+mount_plan > "$work/mount-plan" || die 'cannot plan clean userdata unmount'
+while read -r depth id path; do
+    mountpoint_path=$(printf '%b' "$path")
+    umount "$mountpoint_path" || die 'userdata mount is busy. Exit recovery file sharing and retry'
+done < "$work/mount-plan"
+mount_plan > "$work/mount-plan" && [ ! -s "$work/mount-plan" ] ||
+    die 'userdata still has dependent mounts'
+[ "$(devices_with_holders "${userdata##*/}")" = "$userdata_dev" ] ||
+    die 'userdata still has device-mapper holders. Close decrypted mappings in Recovery'
+awk 'END {exit NR != 1}' /proc/swaps || die 'disable swap in Recovery first'
+[ "$(discover userdata)" = "$userdata_info" ] || die 'userdata identity changed'
+ui 'Formatting userdata as sailfish-root'
+progress 0.47
+export MKE2FS_CONFIG="$work/mke2fs.conf" E2FSCK_CONFIG="$work/e2fsck.conf"
+printf '%s\n' '[fs_types]' 'ext4 = {' 'inode_size = 256' '}' > "$MKE2FS_CONFIG"
+: > "$E2FSCK_CONFIG"
+features='none,has_journal,ext_attr,resize_inode,dir_index,filetype,extent,64bit,flex_bg,sparse_super,large_file,huge_file,dir_nlink,extra_isize,metadata_csum,^metadata_csum_seed'
+"$work/mke2fs" -q -t ext4 -F -b 4096 -I 256 -i 16384 -m 0 -L sailfish-root -O "$features" \
+    -E nodiscard,lazy_itable_init=1,lazy_journal_init=0 "$userdata" || die 'userdata format failed'
+mkdir -m 0700 "$sysroot"
+mount -t ext4 -o noatime,nosuid,nodev "$userdata" "$sysroot" || die 'cannot mount new ext4'
+mounted=yes
+: > "$sysroot/.marble-userdata-incomplete"
+sync "$sysroot/.marble-userdata-incomplete" "$sysroot" || die 'cannot persist incomplete marker'
+extract_rootfs() {
+    rc=0
+    "$work/tar" -xpf - -C "$sysroot" --numeric-owner --acls --xattrs --safe-writes || rc=$?
+    cat >/dev/null
+    return "$rc"
+}
+zipread send "$zip" rootfs.tar.zst "$(hash rootfs.tar.zst)" |
+    extract_rootfs || die 'rootfs extraction or streaming integrity check failed'
+ui 'Rootfs and filesystem metadata extracted'
+progress 0.68
+
+ensure_directory() {
+    for part in "$@"; do
+        [ ! -L "$sysroot/$part" ] || die "unsafe rootfs directory $part"
+        if [ ! -d "$sysroot/$part" ]; then mkdir -m 0755 "$sysroot/$part" || die "cannot create $part"; fi
+    done
+}
+ensure_directory etc usr usr/share usr/share/marble-hal var var/lib
+[ -f "$sysroot/etc/sailfish-release" ] && [ ! -L "$sysroot/etc/sailfish-release" ] &&
+    grep -qx ID=sailfishos "$sysroot/etc/sailfish-release" || die 'invalid Sailfish identity after extraction'
+hal="$sysroot/usr/share/marble-hal"
+for name in marble-hal.erofs marble-hal.verity marble-hal.manifest; do
+    new=$(mktemp "$hal/.install.XXXXXX") || die 'cannot stage HAL file'
+    zipread get "$zip" "$name" > "$new" && check_file "$name" "$new" ||
+        die "HAL read-back verification failed for $name"
+    chmod 0644 "$new"
+    mv -fT -- "$new" "$hal/$name" || die "cannot publish $name"
+done
+efs_dst="$sysroot/var/lib/marble-efs-approved-backup"
+[ ! -e "$efs_dst" ] && [ ! -L "$efs_dst" ] || die 'rootfs unexpectedly contains an EFS backup'
+new=$(mktemp -d "$sysroot/var/lib/.marble-efs-enroll.XXXXXX") || die 'cannot stage EFS installation'
+for name in modemst1 modemst2 fsg fsc persist SHA256SUMS COMPLETE; do
+    cp -- "$efs_archive/$name" "$new/$name" &&
+        chmod 0400 "$new/$name" || die 'cannot copy EFS enrollment'
+done
+(cd "$new" && sha256sum -c SHA256SUMS >/dev/null && cmp -s COMPLETE "$efs_archive/COMPLETE") ||
+    die 'EFS disk verification failed'
+sync -f "$new" || die 'EFS sync failed'
+mv -nT -- "$new" "$efs_dst" && [ ! -e "$new" ] || die 'cannot atomically publish EFS enrollment'
+new=$(mktemp "$sysroot/etc/.userdata.XXXXXX")
+printf '%s\n' marble-userdata-v5 > "$new"
+chmod 0644 "$new"
+marker=$sysroot/etc/marble-userdata-root
+# The production RPM already owns the v5 marker. Keep its archived mtime.
+if [ ! -L "$marker" ] && [ -f "$marker" ] &&
+    [ "$(stat -c '%u:%g:%a' "$marker")" = 0:0:644 ] && cmp -s "$new" "$marker"; then
+    rm -f -- "$new"
+else
+    mv -fT -- "$new" "$marker" || die 'cannot write userdata identity'
+fi
+[ -f "$sysroot/.marble-userdata-incomplete" ] && [ ! -L "$sysroot/.marble-userdata-incomplete" ] ||
+    die 'incomplete marker missing'
+sync -f "$sysroot" || die 'userdata sync failed'
+umount "$sysroot" || die 'cannot unmount populated userdata'
+mounted=no
+rc=0
+"$work/e2fsck" -fy "$userdata" || rc=$?
+[ "$rc" -lt 4 ] || die "userdata fsck failed (status $rc)"
+mount -t ext4 -o noatime,nosuid,nodev "$userdata" "$sysroot" || die 'cannot remount checked userdata'
+mounted=yes
+rm -- "$sysroot/.marble-userdata-incomplete" || die 'cannot clear incomplete marker'
+sync -f "$sysroot" || die 'could not persist completion'
+umount "$sysroot" || die 'cannot unmount checked userdata'
+mounted=no
+"$work/e2fsck" -fn "$userdata" || die 'final userdata check failed'
+ui 'Userdata complete and filesystem check passed'
+progress 0.83
+
+written=
+skipped=
+for name in $targets; do
+    allow_target "$name"
+    label=$name$slot
+    ! forbidden "$label" || die "forbidden partition $label"
+    now=$(flash_ready "$name") && [ "$now" = "$(cat "$work/$name.target")" ] ||
+        die "GPT identity changed for $label"
+    node=${now%% *}
+    expected=$(hash "$name.img")
+    size=$(bytes "$name.img")
+    current=$(dd if="$node" bs=1M count="$size" iflag=count_bytes,fullblock status=none | sha256sum) ||
+        die "cannot hash current prefix of $label"
+    if [ "${current%% *}" = "$expected" ]; then
+        ui "$label skip-already-matched"
+        skipped="${skipped:+$skipped,}$label"
+        continue
+    fi
+    check_file "$name.img" "$work/$name.img" || die "staged $name.img changed"
+    dd if="$work/$name.img" of="$node" bs=1M conv=notrunc,fsync status=none ||
+        die "write failed for $label"
+    blockdev --flushbufs "$node" || die "cannot flush device cache for $label"
+    current=$(dd if="$node" bs=1M count="$size" iflag=count_bytes,fullblock status=none | sha256sum) ||
+        die "cannot read back $label"
+    [ "${current%% *}" = "$expected" ] || die "read-back SHA-256 mismatch for $label"
+    ui "$label written read-back-sha256-ok"
+    written="${written:+$written,}$label"
+done
+umount "$efs_stage" || die 'cannot release private EFS staging'
+efs_mount=no
+progress 1.00
+ui "Install complete. Slot $slot. EFS enrolled. Written: ${written:-none}. Skipped: ${skipped:-none}."

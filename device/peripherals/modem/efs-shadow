@@ -1,42 +1,67 @@
 #!/bin/sh
 set -eu
 umask 077
-export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin:/system/bin:/system/xbin
 
 fail() { echo "EFS gate: $*" >&2; exit 1; }
-[ "$#" -eq 2 ] ||
-    fail "usage: efs-shadow capture|verify|prepare|assert-offline|clear /absolute/private/backup"
+usage() {
+    fail "usage: efs-shadow capture|verify|prepare|assert-offline|clear /absolute/private/backup OR recovery-enroll <target-root> [--force]"
+}
+[ "$#" -ge 2 ] || usage
 mode=$1
 backup=$2
+force=no
+if [ "$mode" = recovery-enroll ] && [ "$#" -eq 3 ] && [ "$3" = --force ]; then
+    force=yes
+else
+    [ "$#" -eq 2 ] || usage
+fi
 approved=/var/lib/marble-efs-approved-backup
 run=/run/marble-p3-efs
+images='modemst1 modemst2 fsg fsc persist'
 case "$backup" in /*) ;; *) fail "absolute path required";; esac
 [ "$(id -u)" = 0 ] || fail "root required"
 
+assert_board() {
+    dt=/sys/firmware/devicetree/base
+    [ "$(tr -d '\000' < "$dt/model")" = 'Marble based on Qualcomm Technologies, Inc SM7475' ] &&
+        tr '\000' '\n' < "$dt/compatible" | grep -Fxq qcom,ukee-mtp ||
+        fail "expected the Marble SM7475 device tree"
+}
+
 assert_offline() {
-    grep -Eq '^ID="?sailfishos"?$' /etc/sailfish-release &&
-        [ "$(uname -r)" = 5.10.245-gki-g992742f9cdcc ] &&
-        tr '\000' '\n' < /sys/firmware/devicetree/base/compatible | grep -Fxq qcom,ukee-mtp ||
-        fail "expected the matched Marble kernel and device tree"
-    [ "$(cat /sys/class/remoteproc/remoteproc2/name)" = 4080000.remoteproc-mss ] &&
-        [ "$(cat /sys/class/remoteproc/remoteproc2/state)" = offline ] ||
-        fail "MSS must be offline"
-    for daemon in rmtfs rmt_storage tftp_server qcrilNrd; do
-        if pgrep -x "$daemon" >/dev/null; then fail "$daemon active"; fi
+    assert_board
+    if [ "$mode" != recovery-enroll ]; then
+        grep -Eq '^ID="?sailfishos"?$' /etc/sailfish-release &&
+            [ "$(uname -r)" = 5.10.245-gki-g992742f9cdcc ] ||
+            fail "expected Sailfish and the matched Marble kernel"
+    fi
+    mss=
+    for entry in /sys/class/remoteproc/remoteproc*/name; do
+        [ -r "$entry" ] && [ "$(cat "$entry")" = 4080000.remoteproc-mss ] || continue
+        [ -z "$mss" ] || fail "ambiguous MSS remoteproc"
+        mss=${entry%/name}
     done
+    [ -n "$mss" ] && [ "$(cat "$mss/state")" = offline ] || fail "MSS must be offline"
+    if pgrep -x 'rmtfs.*|rmt_storage.*|tftp.*|qcril.*' >/dev/null; then
+        fail "competing rmtfs, tftp or qcril process active"
+    else
+        [ "$?" -eq 1 ] || fail "could not check for competing processes"
+    fi
 }
 
 verify_backup() {
     [ -d "$backup" ] && [ ! -L "$backup" ] &&
         [ "$(stat -c '%u:%a' "$backup")" = 0:700 ] ||
         fail "expected a root-owned mode 0700 backup directory"
-    for name in COMPLETE SHA256SUMS modemst1 modemst2 fsg fsc persist; do
+    for name in COMPLETE SHA256SUMS $images; do
         path=$backup/$name
         [ -f "$path" ] && [ ! -L "$path" ] &&
             [ "$(stat -c '%u:%h' "$path")" = 0:1 ] ||
             fail "$name must be a root-owned private regular file"
         case "$name" in
-            COMPLETE|SHA256SUMS) ;;
+            COMPLETE|SHA256SUMS)
+                case "$(stat -c '%a' "$path")" in 400|600) ;; *) fail "$name is not private" ;; esac ;;
             *) [ -s "$path" ] && [ "$(stat -c '%a' "$path")" = 400 ] ||
                 fail "$name must be a nonempty mode 0400 image" ;;
         esac
@@ -54,27 +79,133 @@ verify_backup() {
     ) || fail "invalid manifest or image checksum"
 }
 
-# Explicit enrollment checks that the backup belongs to this handset. Block devices
-# are exclusively opened for reading here. The boot unit does not call this function.
-compare_with_device() {
-    for entry in 'sdf3 modemst1' 'sdf4 modemst2' 'sdf5 fsg' 'sdf6 fsc' 'sdf7 persist'; do
-        set -- $entry
-        node=/dev/$1
-        sys=/sys/class/block/$1
-        image=$backup/$2
-        [ -b "$node" ]
-        grep -Fxq "PARTNAME=$2" "$sys/uevent"
-        IFS=: read -r major minor < "$sys/dev"
-        [ "$(stat -Lc '%t:%T' "$node")" = "$(printf '%x:%x' "$major" "$minor")" ]
-        size=$(blockdev --getsize64 "$node")
-        [ "$size" -gt 0 ]
-        if [ "$mode" = capture ]; then
-            cat "$node" > "$image"
+matches_devnum() {
+    [ -b "$1" ] && [ "$(stat -Lc '%t:%T' "$1")" = "$2" ]
+}
+
+discover()
+(
+    name=$1
+    found=$(awk -F= -v wanted="$name" '
+        function emit() { if (label == wanted) print file }
+        FNR == 1 { emit(); file = FILENAME; label = "" }
+        $1 == "PARTNAME" { label = substr($0, 10) }
+        END { emit() }
+    ' /sys/class/block/*/uevent) || fail "cannot scan GPT labels"
+    case "$found" in ''|*'
+'*) fail "expected exactly one GPT partition named $name" ;; esac
+    sys=${found%/uevent}
+    real=$(readlink -f "$sys") || fail "cannot resolve $name sysfs path"
+    case "$real" in
+        /sys/devices/virtual/*) fail "$name has a virtual block parent" ;;
+        /sys/devices/*) ;;
+        *) fail "unexpected $name sysfs path" ;;
+    esac
+    [ -r "$sys/partition" ] && [ -L "${real%/*}/device" ] ||
+        fail "$name must be a partition of a physical disk"
+    devname=$(awk -F= '$1 == "DEVNAME" {print $2}' "$found")
+    [ "$devname" = "${sys##*/}" ] || fail "$name DEVNAME mismatch"
+    IFS=: read -r major minor < "$sys/dev" || fail "$name missing major:minor"
+    expected=$(printf '%x:%x' "$major" "$minor")
+    node=
+    for path in "/dev/$devname" "/dev/block/$devname"; do
+        [ -e "$path" ] || [ -L "$path" ] || continue
+        matches_devnum "$path" "$expected" || fail "$name device identity mismatch at $path"
+        node=$path
+    done
+    [ -n "$node" ] || fail "$name has no DEVNAME block node"
+    for link in "/dev/disk/by-partlabel/$name" "/dev/block/by-name/$name"; do
+        [ -e "$link" ] || [ -L "$link" ] || continue
+        matches_devnum "$link" "$expected" || fail "$name alias identity mismatch at $link"
+    done
+    printf '%s\n' "$node"
+)
+
+read_or_compare_images() {
+    for label in $images; do
+        node=$(discover "$label") || exit 1
+        size=$(blockdev --getsize64 "$node") || fail "$label size unavailable"
+        case "$label" in
+            modemst1|modemst2|fsg) min=4194304 max=16777216 ;;
+            fsc) min=524288 max=4194304 ;;
+            persist) min=16777216 max=67108864 ;;
+        esac
+        [ "$size" -ge "$min" ] && [ "$size" -le "$max" ] || fail "$label size outside bounds: $size"
+        image=$backup/$label
+        if [ "$1" = read ]; then
+            cat < "$node" > "$image" || fail "$label read failed"
             chmod 0400 "$image"
         fi
-        [ "$(stat -c '%u:%a:%s' "$image")" = "0:400:$size" ]
-        cmp -s "$node" "$image" || fail "$2 differs from current handset"
+        [ "$(stat -c '%u:%a:%s' "$image")" = "0:400:$size" ] || fail "$label image size or mode mismatch"
+        if [ "$1" = compare ]; then
+            cmp -s "$image" - < "$node" || fail "$label differs from current handset"
+        fi
     done
+}
+
+capture_images() {
+    read_or_compare_images read
+    (cd "$backup" && sha256sum $images > SHA256SUMS)
+    assert_offline
+    read_or_compare_images compare
+    assert_offline
+    magic=$(od -An -j 1080 -N 2 -tx1 "$backup/persist" | tr -d ' \n')
+    [ "$magic" = 53ef ] || fail "persist has invalid ext4 magic"
+    : > "$backup/COMPLETE"
+    chmod 0400 "$backup/COMPLETE" "$backup/SHA256SUMS"
+    verify_backup
+    (cd "$backup" && sync $images SHA256SUMS COMPLETE .)
+}
+
+cleanup_stage() {
+    [ -n "$stage" ] && [ -d "$stage" ] && [ ! -L "$stage" ] || return 0
+    (cd "$stage" && rm -f -- $images SHA256SUMS COMPLETE) && rmdir -- "$stage"
+}
+
+recovery_enroll() {
+    target=$(readlink -f "$backup") || fail "invalid target root"
+    mountpoint -q "$target" || fail "target root must be mounted"
+    [ ! -L "$target/etc" ] && grep -Eq '^ID="?sailfishos"?$' "$target/etc/sailfish-release" ||
+        fail "expected a mounted Sailfish target root"
+    parent=${target%/}/var/lib
+    [ ! -L "${parent%/lib}" ] && [ ! -L "$parent" ] || fail "symlink in target var/lib"
+    [ -d "$parent" ] || fail "expected target var/lib directory"
+    parent_mode=$(stat -c '%u:%a' "$parent") || fail "cannot inspect target var/lib"
+    case "$parent_mode" in
+        0:*[0145][0145]) ;;
+        *) fail "target var/lib must be root-owned and writable only by root" ;;
+    esac
+    exec 9< "$parent"
+    flock -x -n 9 || fail "another EFS enrollment is running"
+    destination=$parent/${approved##*/}
+    replace=no
+    if [ -e "$destination" ] || [ -L "$destination" ]; then
+        [ "$force" = yes ] || fail "backup already exists (use --force to replace it)"
+        backup=$destination
+        verify_backup
+        [ "$(find "$destination" -mindepth 1 -maxdepth 1 | wc -l)" -eq 7 ] ||
+            fail "unexpected entries in existing backup"
+        replace=yes
+    fi
+    assert_offline
+    stage=$parent/.marble-efs-enroll.$$
+    mkdir -m 0700 -- "$stage" || fail "could not create a private enrollment directory"
+    trap 'cleanup_stage' 0
+    trap 'exit 1' HUP INT TERM
+    backup=$stage
+    capture_images
+    if [ "$replace" = yes ]; then
+        # Recovery supplies this sibling for atomic replacement of a nonempty directory.
+        script=$(readlink -f "$0")
+        "${script%/*}/marble-efs-exchange" "$stage" "$destination"
+        cleanup_stage
+    else
+        mv -nT -- "$stage" "$destination"
+        [ ! -e "$stage" ] || fail "backup appeared during enrollment"
+    fi
+    stage=
+    sync "$parent"
+    echo 'marble_efs_enroll=ready|partitions=5'
 }
 
 prepare_shadow() {
@@ -104,24 +235,29 @@ case "$mode" in
     capture)
         assert_offline
         mkdir -m 0700 "$backup"
-        compare_with_device
-        (cd "$backup" && sha256sum modemst1 modemst2 fsg fsc persist > SHA256SUMS)
-        sync
-        : > "$backup/COMPLETE"
+        stage=$backup
+        trap 'cleanup_stage' 0
+        trap 'exit 1' HUP INT TERM
+        capture_images
+        sync "${backup%/*}/"
+        trap - 0 HUP INT TERM
         ;;
     verify)
         assert_offline
         verify_backup
-        compare_with_device
+        read_or_compare_images compare
+        assert_offline
         ;;
     prepare)
         verify_backup
         if [ "$backup" != "$approved" ]; then
             assert_offline
-            compare_with_device
+            read_or_compare_images compare
+            assert_offline
         fi
         prepare_shadow
         ;;
+    recovery-enroll) recovery_enroll ;;
     clear)
         [ "$backup" = "$approved" ]
         [ "$(findmnt -n -o FSTYPE -T /run)" = tmpfs ]

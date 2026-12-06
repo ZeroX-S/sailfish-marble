@@ -1,0 +1,26 @@
+enable marble-hw-prep.service
+enable marble-usb-ecm.service
+enable marble-dt2w.service
+enable marble-boot-successful.service
+enable marble-hal-mounts.service
+enable marble-hal-bt-sensors.target
+enable marble-efs-shadow.service
+enable marble-radio-hal.service
+enable marble-netd-hal.service
+enable marble-ims.service
+enable marble-geoclue@.service 100000
+enable marble-camera-hal.socket
+disable marble-camera-hal.service
+enable marble-fingerprint-ready.path
+enable marble-droidmedia-codec.socket
+disable marble-droidmedia-ipc-audit.socket
+enable marble-cpu-governor.service
+enable connman.service
+enable dbus.service
+enable dsme.service
+enable mce.service
+enable sailjaild.service
+enable systemd-logind.service
+enable systemd-resolved.service
+enable systemd-user-sessions.service
+enable wpa_supplicant.service

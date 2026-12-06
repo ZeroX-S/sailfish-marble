@@ -1,11 +1,13 @@
 #!/bin/sh
 set -eu
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
-export PATH
+LC_ALL=C
+export PATH LC_ALL
 
 root=/mnt/marble-hal
 state=/run/marble-hal-mounts
 libexec=/usr/libexec/marble-hal
+config=/etc/default/marble-hal-mounts
 # The complete archived B metadata and both geometries are inside this prefix.
 prefix_sha=41f338ba0dff9751d5df2e401f83f7828d1dd7c4a7f67750de3bf34eb2f55bb0
 # Salt and roots from the SHA-256-pinned signed LineageOS 22.2 OTA AVB descriptors.
@@ -14,6 +16,77 @@ logical='system vendor system_ext'
 firmware='firmware_mnt bt_firmware dsp'
 
 fail() { printf 'marble-hal-mounts: %s\n' "$*" >&2; exit 1; }
+
+safe_permissions()
+{
+    mode_owner=$(stat -c '%u:%a' "$1") || return 1
+    case "$mode_owner" in 0:[0-7][0145][0145]) return 0 ;; *) return 1 ;; esac
+}
+
+safe_file() { [ -f "$1" ] && [ ! -L "$1" ] && safe_permissions "$1"; }
+
+read_config()
+{
+    hal_source=auto hal_dir=/usr/share/marble-hal firmware_slot=auto
+    if [ -e "$config" ] || [ -L "$config" ]; then
+        safe_file "$config" || fail 'unsafe config file'
+        settings=$(awk -F= '
+            /^[[:space:]]*($|#)/ {next}
+            NF != 2 || seen[$1]++ {exit 1}
+            $1 == "MARBLE_HAL_SOURCE" && $2 ~ /^(auto|standalone|super-slot-b)$/ {print; next}
+            $1 == "MARBLE_HAL_DIR" && $2 ~ /^\/[a-zA-Z0-9_.\/-]+$/ {print; next}
+            $1 == "MARBLE_FIRMWARE_SLOT" && $2 ~ /^(auto|a|b)$/ {print; next}
+            {exit 1}
+        ' "$config") || fail 'invalid config file'
+        for setting in $settings; do
+            case "$setting" in
+                MARBLE_HAL_SOURCE=*) hal_source=${setting#*=} ;;
+                MARBLE_HAL_DIR=*) hal_dir=${setting#*=} ;;
+                MARBLE_FIRMWARE_SLOT=*) firmware_slot=${setting#*=} ;;
+            esac
+        done
+    fi
+    case "$hal_dir/" in *//*|*/./*|*/../*) fail 'invalid HAL directory' ;; esac
+    manifest=$hal_dir/marble-hal.manifest
+    if [ "$hal_source" = auto ]; then
+        if [ -f "$manifest" ] && [ ! -L "$manifest" ]; then
+            hal_source=standalone
+        else
+            hal_source='super-slot-b'
+        fi
+    fi
+}
+
+active_slot()
+{
+    if [ "$firmware_slot" != auto ]; then
+        printf '%s\n' "$firmware_slot"
+    elif [ "$hal_source" = super-slot-b ]; then
+        printf '%s\n' b
+    else
+        if [ -e /run/marble-slot-suffix ] || [ -L /run/marble-slot-suffix ]; then
+            safe_file /run/marble-slot-suffix || return 1
+            suffix=$(awk 'NR == 1 && /^_[ab]$/ {print; next} {exit 1} END {if (NR != 1) exit 1}' \
+                /run/marble-slot-suffix) || return 1
+        else
+            suffix=$(
+                {
+                    if [ -r /proc/bootconfig ]; then cat /proc/bootconfig; fi
+                    tr ' ' '\n' < /proc/cmdline
+                } | awk '
+                    /^[[:space:]]*androidboot\.slot_suffix[[:space:]]*=/ {
+                        sub(/^[^=]*=[[:space:]]*/, ""); sub(/[[:space:]]*$/, "")
+                        if ($0 == "\"_a\"" || $0 == "\"_b\"") $0 = substr($0,2,2)
+                        if ($0 !~ /^_[ab]$/ || (seen && $0 != slot)) bad = 1
+                        slot = $0; seen = 1
+                    }
+                    END {if (!seen || bad) exit 1; print slot}
+                '
+            ) || return 1
+        fi
+        printf '%s\n' "${suffix#_}"
+    fi
+}
 
 block_id()
 {
@@ -24,63 +97,140 @@ block_id()
 }
 
 partition()
-{
+(
     label=$1
-    device=$(readlink -f "/dev/disk/by-partlabel/$label") || return 1
-    [ -b "$device" ] || return 1
-    sys=/sys/class/block/${device##*/}
-    grep -Fxq "PARTNAME=$label" "$sys/uevent" &&
-        [ "$(cat "$sys/dev")" = "$(block_id "$device")" ] || return 1
+    match=$(awk -F= -v wanted="$label" '
+        function emit() { if (label == wanted) print file }
+        FNR == 1 { emit(); file = FILENAME; label = "" }
+        $1 == "PARTNAME" { label = substr($0, 10) }
+        END { emit() }
+    ' /sys/class/block/*/uevent) || exit 1
+    case "$match" in ''|*'
+'*) exit 1 ;; esac
+    sys=${match%/uevent}
+    [ -r "$sys/partition" ] && grep -Fxq "DEVNAME=${sys##*/}" "$match" || exit 1
+    device=/dev/${sys##*/}
+    [ -b "$device" ] && [ "$(cat "$sys/dev")" = "$(block_id "$device")" ] || exit 1
+    for alias in "/dev/disk/by-partlabel/$label" "/dev/block/by-name/$label"; do
+        [ -e "$alias" ] || [ -L "$alias" ] || continue
+        [ -b "$alias" ] && [ "$(block_id "$device")" = "$(block_id "$alias")" ] || exit 1
+    done
     printf '%s\n' "$device"
-}
+)
 
-mount_id() { findmnt -nr -M "$root/$1" -o MAJ:MIN; }
+# A block major:minor alone cannot identify an owned mount (especially binds).
+mount_token() { awk -v target="$1" '$5 == target {print $1, $3, $4}' /proc/self/mountinfo; }
+
+mount_flags_ok()
+{
+    awk -v target="$1" '$5 == target {n++; opts="," $6 ","}
+        END {exit !(n == 1 && opts ~ /,ro,/ && opts ~ /,nodev,/ && opts ~ /,nosuid,/)}' \
+        /proc/self/mountinfo
+}
 
 mount_owned()
-{
-    item=$1 source=$2 type=$3 options=$4
-    id=$(block_id "$source") || return 1
-    printf '%s\n' "$id" > "$state/$item" || return 1
-    mount -t "$type" -o "$options" "$source" "$root/$item" || return 1
-    [ "$(mount_id "$item")" = "$(cat "$state/$item")" ] || return 1
-    flags=$(findmnt -nr -M "$root/$item" -o VFS-OPTIONS) || return 1
-    case ",$flags," in *,ro,*) ;; *) return 1 ;; esac
-}
+(
+    item=$1 target=$2 source=$3 type=$4 options=$5 expected_id=$6 expected_root=$7
+    [ -z "$(mount_token "$target")" ] || exit 1
+    if [ "$type" = bind ]; then
+        mount --bind "$source" "$target" || exit 1
+    else
+        mount -t "$type" -o "$options" "$source" "$target" || exit 1
+    fi
+    token=$(awk -v target="$target" -v dev="$expected_id" -v fsroot="$expected_root" '
+        $5 == target && $3 == dev && $4 == fsroot {print $1, $3, $4}
+    ' /proc/self/mountinfo)
+    set -- $token
+    [ "$#" -eq 3 ] || exit 1
+    if ! printf '%s\n' "$token" > "$state/mount-$item"; then
+        if [ "$(mount_token "$target")" = "$token" ]; then umount "$target"; fi
+        exit 1
+    fi
+    [ "$(mount_token "$target")" = "$token" ] || exit 1
+    if [ "$type" = bind ]; then
+        mount -o remount,ro,bind,nodev,nosuid "$target" || exit 1
+    fi
+    mount_flags_ok "$target"
+)
 
 unmount_owned()
-{
-    item=$1
-    [ -f "$state/$item" ] || return 0
-    current=$(mount_id "$item" || :)
+(
+    item=$1 target=$2
+    receipt=$state/mount-$item
+    [ -f "$receipt" ] || exit 0
+    current=$(mount_token "$target")
     if [ -n "$current" ]; then
-        [ "$current" = "$(cat "$state/$item")" ] || return 1
-        umount "$root/$item" || return 1
+        [ "$current" = "$(cat "$receipt")" ] || exit 1
+        umount "$target" || exit 1
     fi
-    rm -f "$state/$item"
+    rm -f "$receipt"
+)
+
+map_name()
+{
+    case "$1" in
+        standalone-verified) printf '%s\n' marble-hal-standalone-verified ;;
+        *) printf 'marble-hal-%s-b\n' "$(printf '%s' "$1" | tr _ -)" ;;
+    esac
 }
 
-map_name() { printf 'marble-hal-%s-b\n' "$(printf '%s' "$1" | tr _ -)"; }
+map_uuid()
+{
+    case "$1" in
+        standalone-verified) printf '%s\n' MARBLE_HAL_V2_standalone-verified ;;
+        *) printf 'MARBLE_HAL_V1_%s\n' "$1" ;;
+    esac
+}
+
+loop_token() { losetup --list --noheadings --output REF,BACK-INO,BACK-MAJ:MIN,MAJ:MIN,OFFSET,SIZELIMIT,RO "$1"; }
+
+detach_owned_loop()
+(
+    part=$1
+    [ -f "$state/loop-$part" ] || exit 0
+    loop=$(cat "$state/loop-$part") || exit 1
+    printf '%s\n' "$loop" | grep -Eq '^/dev/loop[0-9]+$' || exit 1
+    sys=/sys/class/block/${loop##*/}
+    if [ -d "$sys/loop" ]; then
+        [ -s "$state/loop-token-$part" ] && [ -b "$loop" ] &&
+            [ "$(block_id "$loop")" = "$(cat "$sys/dev")" ] &&
+            [ "$(loop_token "$loop")" = "$(cat "$state/loop-token-$part")" ] || exit 1
+        for holder in "$sys/holders/"*; do
+            [ ! -e "$holder" ] && [ ! -L "$holder" ] || exit 1
+        done
+        losetup -d "$loop" || exit 1
+        [ ! -d "$sys/loop" ] || exit 1
+    fi
+    rm -f "$state/loop-$part" "$state/loop-token-$part"
+)
 
 stop()
 {
     result=0
     for part in dsp bt_firmware firmware_mnt system_ext vendor system; do
-        unmount_owned "$part" || result=1
+        unmount_owned "$part" "$root/$part" || result=1
     done
-    for part in system_ext-verified system_ext vendor-verified vendor system-verified system; do
+    unmount_owned erofs-root "$state/erofs-root" || result=1
+    for part in standalone-verified system_ext-verified system_ext vendor-verified vendor system-verified system; do
         name=$(map_name "$part")
-        # Use the UUID recorded at creation. A same-name foreign map is untouched.
         [ -f "$state/dm-$part" ] || continue
         uuid=$(dmsetup info -c --noheadings -o uuid "$name" 2>/dev/null) || uuid=
-        if [ "$uuid" = "MARBLE_HAL_V1_$part" ]; then
-            dmsetup remove --noudevsync "$name" || { result=1; continue; }
-        elif [ -n "$uuid" ] || [ -b "/dev/mapper/$name" ]; then
-            result=1
-            continue
+        if [ "$uuid" = "$(map_uuid "$part")" ]; then
+            dmsetup remove --noudevsync --uuid "$uuid" || { result=1; continue; }
+        else
+            # A stale /dev/mapper node can outlive a map. Consult the kernel's
+            # inventory before discarding a receipt, and leave foreign maps alone.
+            maps=$(dmsetup info -c --noheadings -o name) || { result=1; continue; }
+            if printf '%s\n' "$maps" | grep -Fxq "$name"; then
+                result=1
+                continue
+            fi
         fi
-        rm -f "$state/dm-$part"
+        rm -f "$state/dm-$part" || result=1
     done
-    rm -f "$state/ready" "$state/seed-ready" "$state/super-prefix"
+    detach_owned_loop verity || result=1
+    detach_owned_loop erofs || result=1
+    rm -f "$state/ready" "$state/seed-ready" "$state/super-prefix" || result=1
     return "$result"
 }
 
@@ -89,8 +239,8 @@ create_dm()
     tag=$1 count=$2 table=$3
     name=$(map_name "$tag")
     ! dmsetup info "$name" >/dev/null 2>&1 || fail "map $name already exists"
+    dmsetup create --noudevsync --readonly --uuid "$(map_uuid "$tag")" --table "$table" "$name" || return 1
     : > "$state/dm-$tag"
-    dmsetup create --noudevsync --readonly --uuid "MARBLE_HAL_V1_$tag" --table "$table" "$name"
     dmsetup mknodes "$name"
     node=/dev/mapper/$name
     [ -b "$node" ]
@@ -109,37 +259,119 @@ create_map()
     verified=$((blocks * 8))
     create_dm "$part-verified" "$verified" \
         "0 $verified verity 1 $linear $linear 4096 4096 $blocks $blocks sha256 $digest $verity_salt"
-    mount_owned "$part" "/dev/mapper/$(map_name "$part-verified")" ext4 ro,noload,nodev,nosuid
+    device=/dev/mapper/$(map_name "$part-verified")
+    mount_owned "$part" "$root/$part" "$device" ext4 ro,noload,nodev,nosuid "$(block_id "$device")" /
 )
 
 mount_firmware()
 {
     item=$1 label=$2 type=$3 options=$4
-    if source=$(partition "$label") && mount_owned "$item" "$source" "$type" "$options"; then
+    if source=$(partition "$label") &&
+        mount_owned "$item" "$root/$item" "$source" "$type" "$options" "$(block_id "$source")" /; then
         return 0
     fi
-    unmount_owned "$item" || return 1
+    unmount_owned "$item" "$root/$item" || return 1
     printf 'marble_hal_firmware=unavailable|partition=%s\n' "$label" >&2
+    [ "$hal_source" = super-slot-b ]
 }
 
-start()
+ensure_mapper_control()
 {
-    [ ! -e /run/marble-hal-mounts.ready ] || fail 'previous HAL service is still active'
-    if [ -e "$state/ready" ]; then
-        for part in $logical; do
-            [ "$(mount_id "$part")" = "$(cat "$state/$part")" ] || fail "lost $part mount"
-        done
-        return 0
+    if [ ! -c /dev/mapper/control ]; then
+        mkdir -p /dev/mapper
+        IFS=: read -r major minor < /sys/class/misc/device-mapper/dev
+        mknod -m 0600 /dev/mapper/control c "$major" "$minor"
     fi
-    if ! stop; then fail 'could not clear all previous mounts'; fi
-    for part in $logical $firmware; do
-        [ ! -L "$root/$part" ] || fail "symlink mountpoint $root/$part"
-        if mount_id "$part" >/dev/null; then fail "foreign mount at $root/$part"; fi
-        mkdir -p "$root/$part"
+}
+
+read_manifest()
+{
+    # Containing directories are part of the trust boundary for the root hash.
+    parent=$hal_dir
+    while [ -n "$parent" ]; do
+        [ -d "$parent" ] && [ ! -L "$parent" ] && safe_permissions "$parent" ||
+            fail "unsafe HAL directory: $parent"
+        parent=${parent%/*}
     done
+    erofs=$hal_dir/marble-hal.erofs
+    verity=$hal_dir/marble-hal.verity
+    for file in "$manifest" "$erofs" "$verity"; do
+        safe_file "$file" || fail "unsafe HAL file: $file"
+    done
+    [ "$(stat -c '%u:%g:%a' "$manifest")" = 0:0:644 ] || fail 'manifest must be root:root mode 0644'
+    [ "$(stat -c %s "$manifest")" -le 4096 ] || fail 'manifest too large'
+    # Bound numeric conversion below the exact integer range of POSIX awk.
+    # The digest fields identify the shipped artifacts. dm-verity verifies reads
+    # using ROOT_HASH, including reads after the verified filesystem is mounted.
+    values=$(awk -F= '
+        function integer(v) {return length(v) <= 12 && v ~ /^[1-9][0-9]*$/}
+        function hex(v) {return length(v) == 64 && v !~ /[^0-9a-f]/}
+        NF != 2 || seen[$1]++ {bad=1; exit 1}
+        $1 == "FORMAT_VERSION" && $2 == "1" {next}
+        $1 == "FSTYPE" && $2 == "erofs" {next}
+        $1 == "DATA_BLOCK_SIZE" && $2 == "4096" {next}
+        $1 == "HASH_BLOCK_SIZE" && $2 == "4096" {next}
+        $1 == "DATA_BLOCKS" && integer($2) {blocks=$2; next}
+        $1 == "DATA_SECTORS" && integer($2) {sectors=$2; next}
+        $1 == "HASH_ALG" && $2 == "sha256" {next}
+        $1 == "ROOT_HASH" && hex($2) {hash=$2; next}
+        $1 == "SALT" && hex($2) {salt=$2; next}
+        $1 == "EROFS_SHA256" && hex($2) {next}
+        $1 == "VERITY_SHA256" && hex($2) {next}
+        $1 == "SOURCE_PROFILE" && $2 == "lineage-22.2-20251007-marble" {next}
+        {bad=1; exit 1}
+        END {
+            if (bad || NR != 12 || sectors != blocks * 8) exit 1
+            print blocks, sectors, hash, salt
+        }
+    ' "$manifest") || fail 'invalid HAL manifest'
+    set -- $values
+    data_blocks=$1 data_sectors=$2 root_hash=$3 salt=$4
+    [ "$(stat -c %s "$erofs")" -eq "$((data_blocks * 4096))" ] || fail 'EROFS size differs from manifest'
+    [ -s "$verity" ] || fail 'empty verity tree'
+}
 
-    udevadm settle --timeout=4 || :
+attach_loop()
+(
+    part=$1 image=$2
+    reference="MARBLE_HAL_V2_${part}_$(cat /proc/sys/kernel/random/uuid)"
+    loop=$(losetup --read-only --find --show --loop-ref "$reference" "$image") || exit 1
+    if ! token=$(loop_token "$loop") || [ -z "$token" ]; then
+        losetup -d "$loop"
+        exit 1
+    fi
+    if ! { printf '%s\n' "$token" > "$state/loop-token-$part" && printf '%s\n' "$loop" > "$state/loop-$part"; }; then
+        losetup -d "$loop"
+        exit 1
+    fi
+    [ "$(losetup --list --noheadings --output REF "$loop")" = "$reference" ] || exit 1
+    [ -b "$loop" ] && [ "$(blockdev --getro "$loop")" = 1 ]
+)
 
+start_standalone()
+{
+    read_manifest
+    attach_loop erofs "$erofs"
+    attach_loop verity "$verity"
+    data_id=$(block_id "$(cat "$state/loop-erofs")")
+    hash_id=$(block_id "$(cat "$state/loop-verity")")
+    ensure_mapper_control
+    create_dm standalone-verified "$data_sectors" \
+        "0 $data_sectors verity 1 $data_id $hash_id 4096 4096 $data_blocks 0 sha256 $root_hash $salt"
+    device=/dev/mapper/marble-hal-standalone-verified
+    verified_id=$(block_id "$device")
+    mount_owned erofs-root "$state/erofs-root" "$device" erofs ro,nodev,nosuid "$verified_id" /
+    for part in $logical; do
+        [ -d "$state/erofs-root/$part" ] && [ ! -L "$state/erofs-root/$part" ] ||
+            fail "missing or unsafe standalone $part directory"
+    done
+    for part in $logical; do
+        mount_owned "$part" "$root/$part" "$state/erofs-root/$part" bind '' "$verified_id" "/$part"
+    done
+}
+
+start_super()
+{
     # LP slot 1 is always selected, including when Sailfish boots from boot_a.
     super=$(partition super) || fail 'super PARTNAME/block identity check failed'
     super_id=$(block_id "$super")
@@ -152,11 +384,7 @@ start()
     rm -f "$state/super-prefix"
     [ "${actual%% *}" = "$prefix_sha" ] || fail 'unexpected super LP metadata'
 
-    if [ ! -c /dev/mapper/control ]; then
-        mkdir -p /dev/mapper
-        IFS=: read -r major minor < /sys/class/misc/device-mapper/dev
-        mknod -m 0600 /dev/mapper/control c "$major" "$minor"
-    fi
+    ensure_mapper_control
     create_map system 2181928 3345408 268416 2115 \
         30e09c2dda3cc800d925c6fb3f8f4e8895acd21efbb7ba26a1a6ffe6c92b5a19
     create_map vendor 4018448 6593536 494359 3895 \
@@ -166,32 +394,73 @@ start()
     [ -s "$root/system/system/build.prop" ] || [ -s "$root/system/build.prop" ]
     [ -d "$root/vendor/etc/vintf" ]
     [ -x "$root/system_ext/bin/hwservicemanager" ]
+}
 
-    mount_firmware firmware_mnt modem_b vfat ro,nodev,nosuid,noexec,fmask=0133,dmask=0022
-    mount_firmware bt_firmware bluetooth_b vfat ro,nodev,nosuid,noexec,fmask=0133,dmask=0022
-    mount_firmware dsp dsp_b ext4 ro,noload,nodev,nosuid,noexec
+check_mountpoint()
+{
+    [ ! -L "$1" ] || fail "symlink mountpoint $1"
+    [ -z "$(mount_token "$1")" ] || fail "foreign mount at $1"
+    mkdir -p "$1"
+}
+
+rollback() { stop || :; exit "$1"; }
+
+start()
+{
+    [ ! -e /run/marble-hal-mounts.ready ] || fail 'previous HAL service is still active'
+    if [ -s "$state/ready" ]; then
+        for part in $logical $firmware erofs-root; do
+            receipt=$state/mount-$part
+            [ -f "$receipt" ] || continue
+            case "$part" in erofs-root) target=$state/$part ;; *) target=$root/$part ;; esac
+            [ "$(mount_token "$target")" = "$(cat "$receipt")" ] && mount_flags_ok "$target" ||
+                fail "lost $part mount"
+        done
+        cat "$state/ready"
+        return 0
+    fi
+    stop || fail 'could not clear all previous mounts'
+    read_config
+    slot=$(active_slot) || fail 'missing, invalid or conflicting active slot'
+    for part in $logical $firmware; do check_mountpoint "$root/$part"; done
+    check_mountpoint "$state/erofs-root"
+
+    if command -v udevadm >/dev/null; then udevadm settle --timeout=4 || :; fi
+    trap 'exit 1' HUP INT TERM
+    trap 'rollback "$?"' 0
+    case "$hal_source" in
+        standalone)
+            start_standalone
+            status="marble_hal_mounts=ready|mode=standalone|fstype=erofs|avb=verity|fw-slot=$slot"
+            ;;
+        super-slot-b)
+            start_super
+            status='marble_hal_mounts=ready|lp-slot=1|mode=read-only|avb=verity'
+            ;;
+    esac
+    mount_firmware firmware_mnt "modem_$slot" vfat ro,nodev,nosuid,noexec,fmask=0133,dmask=0022
+    mount_firmware bt_firmware "bluetooth_$slot" vfat ro,nodev,nosuid,noexec,fmask=0133,dmask=0022
+    mount_firmware dsp "dsp_$slot" ext4 ro,noload,nodev,nosuid,noexec
     if unshare --mount "$libexec/seed-sensors"; then
         : > "$state/seed-ready"
     else
         printf '%s\n' 'marble_hal_calibration=unavailable' >&2
     fi
-    : > "$state/ready"
-    printf '%s\n' 'marble_hal_mounts=ready|lp-slot=1|mode=read-only|avb=verity'
+    printf '%s\n' "$status" > "$state/ready"
+    printf '%s\n' "$status"
+    trap - 0 HUP INT TERM
 }
 
 [ "$#" -eq 1 ] || exit 2
 [ ! -L "$root" ] && [ ! -L "$state" ] || fail 'unexpected mount or state symlink'
 umask 077
 mkdir -p "$state"
+safe_permissions "$state" || fail 'unsafe state directory'
+[ ! -L "$state/lock" ] || fail 'unexpected state lock symlink'
 exec 9>"$state/lock"
 flock -x -w 10 9
 case "$1" in
-    start)
-        trap 'exit 1' HUP INT TERM
-        trap 'rc=$?; stop || :; exit "$rc"' 0
-        start
-        trap - 0 HUP INT TERM
-        ;;
+    start) start ;;
     stop) stop ;;
     *) exit 2 ;;
 esac

@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=1796342400
+umask 022
+
+scripts=$(cd -- "$(dirname -- "$0")" && pwd)
+if [[ ${1:-} != --lima ]]; then
+    project=$(cd "$scripts/../.." && pwd)
+    output=${MARBLE_RPM_OUTPUT:-$project/work/builds/marble-rpms-v1}
+    mkdir -p "$output"
+    stage=$(mktemp -d "$output/.build.XXXXXX")
+    trap 'rm -rf -- "$stage"' EXIT
+    python3 "$scripts/stage-payloads.py" "$stage"
+    cmp "$scripts/marble-sources.tsv" "$stage/source-lock.tsv"
+    cp -R "$scripts/specs" "$scripts/run-as-sailfish.c" "$scripts/build-rpms.sh" "$stage"
+    vm=/var/lib/marble-hadk/build-p8-packaging
+    limactl shell marble-hadk -- sudo install -d -o 501 -g 1000 "$vm"
+    job=$(limactl shell marble-hadk -- mktemp -d "$vm/rpm.XXXXXX")
+    trap 'limactl shell marble-hadk -- rm -rf -- "$job"; rm -rf -- "$stage"' EXIT
+    COPYFILE_DISABLE=1 tar --no-xattrs --no-acls -C "$stage" -cf - . |
+        limactl shell marble-hadk -- tar -xf - -C "$job"
+    limactl shell marble-hadk -- bash "$job/build-rpms.sh" --lima
+    limactl shell marble-hadk -- tar -C "$job" -cf - repo receipts |
+        tar -xf - -C "$stage"
+    if [[ -d "$output/repo" ]]; then mv "$output/repo" "$stage/previous-repo"; fi
+    mv "$stage/repo" "$output/repo"
+    cp "$stage"/receipts/* "$stage/inventory.tsv" "$output/"
+    exit
+fi
+
+[[ $(uname -m) == aarch64 ]]
+cd "$scripts"
+mkdir -p files rpmbuild repo receipts
+gcc -static -O2 -Wall -Wextra -Werror -s run-as-sailfish.c     -o payload/droid-config-marble/usr/local/libexec/run-as-sailfish
+printf '%s\n' 'droid-config-marble owns /usr/local/libexec/run-as-sailfish, compiled from run-as-sailfish.c'     >> receipts/build-provenance.txt
+
+for package in payload/*; do
+    name=${package##*/}
+    (
+        cd "$package"
+        find . -mindepth 1 ! -type d -printf '%P\n' | sort |
+            while IFS= read -r file; do
+                case "$file" in
+                    etc/*) printf '%%config(noreplace) /%s\n' "$file" ;;
+                    *) printf '/%s\n' "$file" ;;
+                esac
+            done
+        find . -mindepth 1 -type d -empty -printf '%%dir /%P\n'
+    ) > "files/$name"
+    find "$package" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
+done
+for spec in specs/*.spec; do
+    printf 'Building %s\n' "${spec##*/}"
+    rpmbuild -bb --target aarch64 \
+        --define "_topdir $PWD/rpmbuild" \
+        --define "marble_stage $PWD" \
+        --define '_binary_payload w2.xzdio' \
+        --define '_binary_filedigest_algorithm 8' \
+        --define '_buildhost marble-lima' \
+        --define 'use_source_date_epoch_as_buildtime 1' \
+        --define 'clamp_mtime_to_source_date_epoch 1' \
+        --define '__os_install_post %{nil}' \
+        --define '_build_id_links none' --define 'debug_package %{nil}' "$spec" >> receipts/rpmbuild.log 2>&1 ||
+        { tail -80 receipts/rpmbuild.log >&2; exit 1; }
+done
+cp rpmbuild/RPMS/*/*.rpm external/*.rpm repo/
+touch -d "@$SOURCE_DATE_EPOCH" repo/*.rpm
+for rpm in repo/*.rpm; do
+    rpm -K --nosignature "$rpm"
+    rpm -qp --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\t%{PAYLOADCOMPRESSOR}\t%{FILEDIGESTALGO}\n' "$rpm" >> receipts/marble-nevra.tsv
+    printf '[%s]\n' "${rpm##*/}" >> receipts/conflicts.txt
+    rpm -qp --conflicts "$rpm" >> receipts/conflicts.txt
+    rpm -qp --qf '[%{FILEMODES:perms}\t%{FILENAMES}\t%{FILELINKTOS}\t%{FILEDIGESTS}\n]' "$rpm" |
+        awk -v name="${rpm##*/}" '{ print $0 "\t" name }' >> receipts/rpm-files.tsv
+done
+sort -t $'\t' -k2,2 -o receipts/rpm-files.tsv receipts/rpm-files.tsv
+awk -F '\t' '
+    $2 == "" {next}
+    $2 == previous {print "Overlapping RPM file: " $0 > "/dev/stderr"; invalid=1}
+    {previous=$2}
+    $2 ~ /^\/usr\/lib64\/lib(EGL|GLESv2)/ ||
+    $2 ~ /silisili|marble-camera-viewfinder-v1|marble-camera-hal@\.service|ssh_host_|^\/var\/lib\/marble-efs-approved-backup|\.erofs$/ {
+        print "Forbidden RPM path: " $0 > "/dev/stderr"; invalid=1
+    }
+    END {exit invalid}
+' receipts/rpm-files.tsv
+createrepo_c --workers 1 --revision "$SOURCE_DATE_EPOCH" --set-timestamp-to-revision --compatibility repo
+(
+    cd repo
+    find . -type f ! -name 'SHA256SUMS*' -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.new
+    mv SHA256SUMS.new SHA256SUMS
+)

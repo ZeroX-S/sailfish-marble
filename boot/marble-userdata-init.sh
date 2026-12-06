@@ -27,32 +27,47 @@ slot=$(
 ) || rescue missing-invalid-or-conflicting-slot
 trace "marble_slot=accepted|suffix=$slot"
 
-# The hardware and the GPT test fixture use the identical device and size
-# checks. Linux exposes size in units of 512 bytes even on a 4 KiB device.
-device=/dev/sda33
+# SCSI disk names depend on UFS LUN enumeration and the GPT entry index.
+# Match the partition label across all disks, regardless of that numbering.
+find_userdata() {
+    bb awk -F= '
+        function emit() { if (label == "userdata") print name }
+        FNR == 1 { emit(); label = name = "" }
+        $1 == "DEVNAME" { name = $2 }
+        $1 == "PARTNAME" { label = substr($0, 10) }
+        END { emit() }
+    ' /sys/class/block/sd*/uevent 2>/dev/null
+}
+
 trace 'marble_userdata=search|partname=userdata'
 attempt=0
 while [ "$attempt" -lt 20 ]; do
-    found=$(
-        bb awk -F= '
-            FNR == 1 { name = "" }
-            $1 == "DEVNAME" { name = $2 }
-            $1 == "PARTNAME" && $2 == "userdata" { print name }
-        ' /sys/class/block/*/uevent 2>/dev/null
-    ) || found=
+    found=$(find_userdata) || found=
     case "$found" in
-        sda33) [ ! -b "$device" ] || break ;;
         '') ;;
         *'
 '*) rescue ambiguous-userdata-partition ;;
-        *) rescue unexpected-userdata-device ;;
+        *)
+            printf '%s\n' "$found" | bb grep -Eq '^sd[a-z]+[0-9]+$' ||
+                rescue unexpected-userdata-device
+            [ ! -b "/dev/$found" ] || break
+            ;;
     esac
     attempt=$((attempt + 1))
     bb sleep 1
 done
-[ "$found" = sda33 ] && [ -b "$device" ] || rescue userdata-partition-not-found
-IFS= read -r sectors < /sys/class/block/sda33/size || rescue userdata-size-unavailable
-[ "$sectors" = 470183896 ] || rescue unexpected-userdata-size
+[ -n "$found" ] || { trace 'marble_userdata=missing|matches=0'; rescue ambiguous-userdata-partition; }
+device=/dev/$found
+sys=/sys/class/block/$found
+[ -b "$device" ] && [ -r "$sys/partition" ] || rescue unexpected-userdata-device
+IFS=: read -r major minor < "$sys/dev" || rescue userdata-devnum-unavailable
+[ "$(bb stat -Lc '%t:%T' "$device")" = "$(printf '%x:%x' "$major" "$minor")" ] ||
+    rescue userdata-devnum-mismatch
+# Linux reports size in 512-byte sectors, including on 4 KiB disks.
+IFS= read -r sectors < "$sys/size" || rescue userdata-size-unavailable
+case "$sectors" in ''|*[!0-9]*) rescue unexpected-userdata-size ;; esac
+[ "${#sectors}" -le 10 ] && [ "$sectors" -ge 67108864 ] && [ "$sectors" -le 4294967296 ] ||
+    rescue unexpected-userdata-size
 trace "marble_userdata=found|device=$device|partname=userdata|sectors=$sectors"
 
 has_expected_label() {
@@ -71,14 +86,16 @@ if [ -e /sysroot/.marble-userdata-incomplete ] || [ -L /sysroot/.marble-userdata
     validation_error=userdata-migration-incomplete
 elif ! { [ ! -L /sysroot/etc/marble-userdata-root ] &&
          [ -f /sysroot/etc/marble-userdata-root ] &&
-         bb grep -qx 'marble-userdata-v4' /sysroot/etc/marble-userdata-root; } &&
+         bb grep -Eqx 'marble-userdata-v[45]' /sysroot/etc/marble-userdata-root; } &&
      ! has_expected_label; then
     validation_error=userdata-identity-invalid
 elif ! validate_root ||
      ! bb chroot /sysroot /bin/sh -ec '
         grep -qx ID=sailfishos /etc/sailfish-release
-        test -x /usr/local/libexec/marble-usb-ecm-setup
-        test -f /etc/systemd/system/sysinit.target.wants/marble-usb-ecm.service
+        if ! test -x /usr/sbin/usb-moded; then
+            test -x /usr/local/libexec/marble-usb-ecm-setup
+            test -f /etc/systemd/system/sysinit.target.wants/marble-usb-ecm.service
+        fi
         for entry in dev proc sys run; do
             test -d "/$entry" && test ! -L "/$entry" || exit 1
         done
@@ -87,8 +104,12 @@ elif ! validate_root ||
 fi
 bb umount /sysroot || rescue userdata-validation-unmount-failed
 [ -z "$validation_error" ] || rescue "$validation_error"
+[ "$(find_userdata)" = "$found" ] || rescue ambiguous-userdata-partition
 
 bb mount -t ext4 -o rw,noatime "$device" /sysroot || rescue userdata-ext4-rw-mount-failed
-printf '%s\n' "$slot" > /run/marble-slot-suffix
+if ! printf '%s\n' "$slot" > /run/marble-slot-suffix; then
+    bb umount /sysroot || :
+    rescue userdata-slot-export-failed
+fi
 trace "marble_userdata=mounted|device=$device|options=rw,noatime|slot=$slot"
 handoff userdata

@@ -1,0 +1,20 @@
+# workspace paths and Lima cache locations, one verified SFOS RPM per line
+work/builds/modem-gnss-v5/rpms-binder/*.rpm
+work/builds/modem-gnss-v1/rpms/common/aarch64/libgbinder-radio-*.rpm
+work/builds/modem-gnss-v1/rpms/common/aarch64/geoclue-provider-hybris-binder-*.rpm
+work/builds/modem-gnss-v1/rpms/jolla/oss/aarch64/geoclue-*.rpm
+work/builds/camera-viewfinder-v2/client-rpms/*.rpm
+work/builds/fingerprint-v2/rpms/jolla/non-oss/aarch64/sailfish-fpd-*.rpm
+work/builds/fingerprint-v2/rpms/common/aarch64/sailfish-fpd-slave-binder-*.rpm
+/var/lib/marble-hadk/build-fingerprint-v3/rpms/sailfish-devicelock-fpd-*.rpm
+/var/lib/marble-hadk/build-fingerprint-v3/rpms/sailfish-devicelock-libs-*.rpm
+/var/lib/marble-hadk/build-camera-viewfinder/rpms/gstreamer1.0-tools-*.rpm
+/var/lib/marble-hadk/build-camera-viewfinder/rpms/kmod-*.rpm
+/var/lib/marble-hadk/build-camera-viewfinder/rpms/ohm-plugins-dbus-*.rpm
+/tmp/marble-nfc-rpms/libncicore-[0-9]*.rpm
+/tmp/marble-nfc-rpms/libnciplugin-[0-9]*.rpm
+/tmp/marble-nfc-rpms/libnfcdef-[0-9]*.rpm
+/tmp/marble-nfc-rpms/nfcd-[0-9]*.rpm
+/tmp/marble-nfc-rpms/nfcd-mce-plugin-*.rpm
+/tmp/marble-nfc-rpms/nfcd-policy-plugin-*.rpm
+work/builds/modem-gnss-v1/rpms/jolla/oss/noarch/ssu-vendor-data-jolla-*.rpm

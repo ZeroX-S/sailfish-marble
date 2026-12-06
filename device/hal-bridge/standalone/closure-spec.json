@@ -1,0 +1,396 @@
+{
+  "source_profile": "lineage-22.2-20251007-marble",
+  "source_identity": "22.2-20251007-NIGHTLY-marble",
+  "layout": "The system partition bind exposes system/system/{bin,etc,lib64,build.prop}; Android sandboxes bind that inner directory as /system. Vendor and system_ext are flat. No path in this image is installed into the Sailfish GL library directories.",
+  "loader_paths": {
+    "default": [
+      "/vendor/lib64",
+      "/system/lib64/bootstrap",
+      "/system/lib64",
+      "/system_ext/lib64"
+    ],
+    "camera_radio": [
+      "/vendor/lib64",
+      "/vendor/lib64/hw",
+      "/system/lib64/bootstrap",
+      "/system/lib64",
+      "/system_ext/lib64"
+    ]
+  },
+  "external_links": {
+    "/mnt/vendor/persist": "Device-specific calibration and RFS links. Existing isolated runners supply selected state; the original link names and destinations are retained.",
+    "/data/vendor/tombstones/rfs": "Android private runtime path. TFTP replaces the selected RFS mountpoints with its restricted view."
+  },
+  "runtime_aliases": {
+    "/apex/com.android.runtime/bin/linker64": "/system/bin/bootstrap/linker64",
+    "/apex/com.android.runtime/lib64/bionic": "/system/lib64/bootstrap"
+  },
+  "exclude": [
+    "vendor/etc/boringssl_self_test*",
+    "vendor/etc/default-permissions",
+    "vendor/etc/permissions",
+    "vendor/etc/res",
+    "vendor/etc/media_*",
+    "vendor/etc/media_codecs*",
+    "vendor/etc/media_profiles*",
+    "vendor/etc/audio/sku_cape",
+    "vendor/etc/audio/sku_diwali",
+    "vendor/etc/audio/sku_parrot",
+    "vendor/etc/audio/sku_taro",
+    "vendor/etc/wifi/qca6750",
+    "vendor/firmware/**/qca6750",
+    "vendor/firmware/wlan/qca_cld/WCNSS_qcom_cfg.ini"
+  ],
+  "domains": {
+    "platform": {
+      "evidence": [
+        "device/hal-bridge/marble-hal-mounts",
+        "device/hal-bridge/hal-helper.c",
+        "device/peripherals/modem/run-hal",
+        "device/peripherals/fingerprint/v3/run-hal",
+        "device/peripherals/camera/probe-camera-frames.sh"
+      ],
+      "why": "Bootstrap Bionic, VINTF, system/extension/vendor properties and native linker metadata. Runners use explicit LD_LIBRARY_PATH; fingerprint supplies its own private ld.config.txt and binder registry. QCRIL child tools use Android PT_INTERP and runtime APEX aliases supplied by the runner.",
+      "entrypoints": [
+        "system/system/bin/bootstrap/linker64",
+        "system/system/bin/linker64",
+        "system/system/bin/servicemanager",
+        "system_ext/bin/hwservicemanager",
+        "system_ext/bin/hw/android.hidl.allocator@1.0-service"
+      ],
+      "plugins": [
+        "system/system/lib64/bootstrap/*.so"
+      ],
+      "assets": [
+        "system/system/build.prop",
+        "system/system/etc/linker.config.pb",
+        "system/system/etc/llndk.libraries.txt",
+        "system/system/etc/public.libraries.txt",
+        "system/system/etc/vintf",
+        "system_ext/etc/build.prop",
+        "system_ext/etc/vintf",
+        "vendor/build.prop",
+        "vendor/etc",
+        "vendor/firmware_mnt",
+        "vendor/dsp",
+        "vendor/bt_firmware"
+      ]
+    },
+    "bluetooth_sensors": {
+      "evidence": [
+        "device/hal-bridge/hal-helper.c",
+        "device/hal-bridge/run-vendor",
+        "device/hal-bridge/seed-sensors",
+        "device/peripherals/sensors"
+      ],
+      "why": "HIDL HCI, FastRPC sscrpcd/sensorspd, sensor registry and RFSA skeletons. BT Hastings TLV/NV and DSP executables are supplied by their physical firmware mounts; sensor calibration comes from the per-device seed.",
+      "entrypoints": [
+        "vendor/bin/hw/android.hardware.bluetooth@1.0-service-qti",
+        "vendor/bin/sscrpcd"
+      ],
+      "plugins": [
+        "vendor/lib64/hw/android.hardware.bluetooth@1.0-impl-qti.so",
+        "vendor/lib64/hw/vendor.qti.hardware.btconfigstore@*.so",
+        "vendor/lib64/hw/vendor.qti.hardware.bluetooth_*.so",
+        "vendor/lib64/libsdsprpc.so"
+      ],
+      "assets": [
+        "vendor/etc/sensors",
+        "vendor/lib/rfsa/adsp"
+      ]
+    },
+    "audio_voicecall": {
+      "evidence": [
+        "device/peripherals/stage-p1p2.sh",
+        "device/peripherals/install-peripherals-p1p2.sh",
+        "device/peripherals/audio",
+        "device/peripherals/audio/voicecall"
+      ],
+      "why": "UKee Forte ACDB data, AudioReach PAL/AGM graph/DSP adapters, audio hardware modules and effects. Production PulseAudio/voicecall use separately built native glibc libraries and configuration, with firmware staged by the peripheral pack.",
+      "entrypoints": [
+        "vendor/bin/hw/android.hardware.audio.service",
+        "vendor/bin/hw/vendor.qti.hardware.AGMIPC@1.0-service",
+        "vendor/bin/audioadsprpcd"
+      ],
+      "plugins": [
+        "vendor/lib64/libar-*.so",
+        "vendor/lib64/libagm*.so",
+        "vendor/lib64/libpal*.so",
+        "vendor/lib64/hw/audio*.so",
+        "vendor/lib64/hw/android.hardware.audio*.so",
+        "vendor/lib64/hw/*sound*trigger*.so",
+        "vendor/lib64/soundfx"
+      ],
+      "assets": [
+        "vendor/etc/acdbdata/ukee_mtp/Forte_acdb_cal.acdb",
+        "vendor/etc/acdbdata/ukee_mtp/Forte_workspaceFileXml.qwsp",
+        "vendor/etc/audio/sku_ukee",
+        "vendor/firmware/aw882xx_acf.bin"
+      ]
+    },
+    "modem_volte_gnss_tee": {
+      "evidence": [
+        "device/peripherals/modem/enter-android.c",
+        "device/peripherals/modem/enter-tee.c",
+        "device/peripherals/modem/enter-tftp.c",
+        "device/peripherals/modem/hal-state",
+        "device/peripherals/modem/modem-control",
+        "device/peripherals/modem/volte/enter-ims.c",
+        "device/peripherals/modem/volte/audit-slot-b.sh"
+      ],
+      "why": "QCRIL dual radio, netmgr/IPA, IMS RTP and QTI service registries, TFTP/rmtfs boundary, location child daemons and GNSS AIDL, ssgtzd/QTEE. Includes QCRIL DB and migrations, net/GNSS/SSG configuration, RFS layout and vendor IPA files. MCFG, modem_pr, and trusted firmware images are in modem/firmware_mnt. Sailfish rmtfs/oFono/GeoClue and the EFS shadow remain external.",
+      "entrypoints": [
+        "vendor/bin/hw/qcrilNrd",
+        "vendor/bin/netmgrd",
+        "vendor/bin/imsdaemon",
+        "vendor/bin/ims_rtp_daemon",
+        "vendor/bin/ssgtzd",
+        "vendor/bin/tftp_server",
+        "vendor/bin/loc_launcher",
+        "vendor/bin/edgnss-daemon",
+        "vendor/bin/lowi-server",
+        "vendor/bin/xtra-daemon",
+        "vendor/bin/hw/android.hardware.gnss-aidl-service-qti"
+      ],
+      "plugins": [
+        "vendor/lib64/libqcril*.so",
+        "vendor/lib64/qcrild_*.so",
+        "vendor/lib64/lib-*ims*.so",
+        "vendor/lib64/hw/android.hardware.gnss*.so",
+        "vendor/lib64/libloc*.so",
+        "vendor/lib64/libizat*.so",
+        "vendor/lib64/hw/*qseecom*.so",
+        "vendor/lib64/hw/*qteeconnector*.so"
+      ],
+      "assets": [
+        "vendor/etc/qcril_database/qcrilNr.db",
+        "vendor/etc/gps.conf",
+        "vendor/etc/izat.conf",
+        "vendor/etc/ssg",
+        "vendor/rfs/msm/mpss"
+      ]
+    },
+    "camera_graphics": {
+      "evidence": [
+        "device/peripherals/camera/probe-camera-frames.sh",
+        "device/peripherals/camera/probe-native-camera-stage.sh",
+        "device/peripherals/camera/viewfinder/vendor.sha256",
+        "device/peripherals/camera/viewfinder/serve.sh"
+      ],
+      "why": "Camera3 provider and camera.xiaomi/qcom, CamX/CHI algorithm/node/sensor/Chromatix plugins, tuning and models, allocator/gralloc/mapper/nativewindow and Adreno BSP for the Android chroot, with kernel CAMERA_ICP firmware. The Sailfish Mesa Zink stack uses its own paths.",
+      "entrypoints": [
+        "vendor/bin/hw/vendor.qti.camera.provider@2.7-service_64",
+        "vendor/bin/hw/vendor.qti.hardware.display.allocator-service"
+      ],
+      "plugins": [
+        "vendor/lib64/camera",
+        "vendor/lib64/libcamx*.so",
+        "vendor/lib64/libchi*.so",
+        "vendor/lib64/libcamera*.so",
+        "vendor/lib64/libarcsoft*.so",
+        "vendor/lib64/hw/camera*.so",
+        "vendor/lib64/hw/*chi*.so",
+        "vendor/lib64/libgralloc*.so",
+        "vendor/lib64/hw/gralloc.default.so",
+        "vendor/lib64/hw/*mapper*.so",
+        "vendor/lib64/hw/android.hidl.memory@1.0-impl.so",
+        "vendor/lib64/egl",
+        "vendor/lib64/hw/vulkan.adreno.so"
+      ],
+      "assets": [
+        "vendor/etc/camera",
+        "vendor/firmware/CAMERA_ICP.mdt",
+        "vendor/firmware/CAMERA_ICP.b*"
+      ]
+    },
+    "fingerprint_security": {
+      "evidence": [
+        "device/peripherals/fingerprint/v3/run-hal",
+        "device/peripherals/fingerprint/v3/fp-runtime.c",
+        "device/peripherals/fingerprint/v3/gatekeeper-status.c",
+        "work/builds/fingerprint-v3-fix2/payload/OTA-SHA256SUMS"
+      ],
+      "why": "Goodix legacy HAL and Xiaomi AIDL service, QSEE listener (including optional SSD COW handler), Gatekeeper HIDL and KeyMint QTI. Pinned fingerprint OTA files are loaded into the private directory by the existing v3 runner. The Goodix TA and other secure-world payloads are external firmware.",
+      "entrypoints": [
+        "vendor/bin/qseecomd",
+        "vendor/bin/hw/android.hardware.biometrics.fingerprint-service.xiaomi",
+        "vendor/bin/hw/android.hardware.gatekeeper@1.0-service-qti",
+        "vendor/bin/hw/android.hardware.security.keymint-service-qti"
+      ],
+      "plugins": [
+        "vendor/lib64/hw/fingerprint.goodix.default.so",
+        "vendor/lib64/hw/android.hardware.gatekeeper@1.0-impl-qti.so",
+        "vendor/lib64/libgoodix*.so",
+        "vendor/lib64/libgf_*.so",
+        "vendor/lib64/lib*listener.so",
+        "vendor/lib64/libGPreqcancel*.so",
+        "vendor/lib64/libssd.so",
+        "vendor/lib64/librpmb.so",
+        "vendor/lib64/libdrmfs.so",
+        "vendor/lib64/libdrmtime.so"
+      ],
+      "assets": [
+        "vendor/etc/gpfspath_oem_config.xml"
+      ]
+    },
+    "media": {
+      "evidence": [
+        "device/peripherals/media/droidmedia/packaging/install-droidmedia.sh",
+        "device/peripherals/media/droidmedia/codec/hardware.c",
+        "device/peripherals/media/droidmedia/codec/software.c"
+      ],
+      "why": "Native droidmedia broker uses V4L2 and the Sailfish software fallback. Its only stock Android path is the VPU firmware staged through the existing /lib/firmware symlink.",
+      "entrypoints": [],
+      "plugins": [],
+      "assets": [
+        "vendor/firmware/vpu20_4v.mbn"
+      ]
+    },
+    "native_peripherals": {
+      "evidence": [
+        "device/peripherals/nfc",
+        "device/peripherals/wlan",
+        "device/peripherals/haptics",
+        "device/peripherals/torch",
+        "device/peripherals/stage-p1p2.sh"
+      ],
+      "why": "NFC uses Sailfish nfcd and NCI char device, WLAN uses native qca6490 cfg80211/wpa_supplicant, vibration and torch use kernel interfaces. Keep their vendor firmware/config inputs as well as shared Camera/Audio/IPA/DSP firmware. QCA6490 MAC and amplifier calibration remain device-specific. Native runtime has no Android NFC, WLAN, vibrator or flashlight executable.",
+      "entrypoints": [],
+      "plugins": [],
+      "assets": [
+        "vendor/firmware",
+        "vendor/etc/wifi/qca6490",
+        "vendor/etc/vibrator",
+        "vendor/libnfc-nxp_RF.conf"
+      ]
+    }
+  },
+  "pinned_inputs": {
+    "work/builds/fingerprint-v3-fix2/payload/OTA-SHA256SUMS": {
+      "system/system/bin/bootstrap/linker64": "f90cdd7b8cf6445c6ccc08e13735682b80ef61c8167d0d45fbc77e2307fa6f51",
+      "system/system/lib64/bootstrap/libc.so": "afdf679a25ee1a0c54092c19fdcba42965bf110ef51dc04593f27957f0c50325",
+      "system/system/lib64/bootstrap/libdl.so": "cdb307bdf51ee3e8dadae21d22371a7a8253654304e425011f859bd5d49ad4f7",
+      "system/system/lib64/bootstrap/libdl_android.so": "01960d9a5003e4f56004af434e2b3e0971340e04d31e672bdb0c4b4029807a09",
+      "system/system/lib64/bootstrap/libm.so": "d2ae4c0156e7c592e9bd01e37c7955f2c11ac0ea1bd985ddc8cda01a2b992a6a",
+      "system/system/lib64/ld-android.so": "fc1dec719203450858df75ee28d4ff7d73a367b48ba341ca79c79bda68fb2bed",
+      "system/system/lib64/libapexsupport.so": "fc37083957b61b6e2def7697b22784ee0712facee413a225ecf0a498ebe01039",
+      "system/system/lib64/libbinder.so": "c9229310b01a67cbf3cc719818a486cdbb54c3aa6c6a032d27f0de1e46a9dc0e",
+      "system/system/lib64/libbinder_ndk.so": "7532924f1b490e59b2773e2504d48e3ab4f8e1aa61a0c84ff7a453c460134dc8",
+      "system/system/lib64/liblog.so": "c86438b25d248f9bd8955a1e171428e69356b3374c66d8f1913b7355333972cb",
+      "system/system/lib64/libvndksupport.so": "aafde9d482241d6a28c00cf37d4ecd660d2f126750b352ff6239378eb7702292",
+      "system_ext/bin/hwservicemanager": "4c349c02b1d0b4d61d8996f4a112dda7c95041bb33e4303fa3f7a785eb2b972a",
+      "vendor/bin/hw/android.hardware.biometrics.fingerprint-service.xiaomi": "ef563a5955af673d0510a1a581fce3c9dcc4afa1698c6bdf2cc95d309d317fd8",
+      "vendor/bin/hw/android.hardware.gatekeeper@1.0-service-qti": "2f0538bf02cf62a0cb66e8351205edbef28b0e77d6d6da2175310becc71df2a6",
+      "vendor/bin/hw/android.hardware.security.keymint-service-qti": "49883cb39050363bdf2fd398870a3b1e5c3faf1380d4ceb4cda97650675a1a3e",
+      "vendor/bin/qseecomd": "1d47f1f5c238475d97af79763676ba80caae6b0f7947f0c5cbc6b416a8100659",
+      "vendor/etc/gpfspath_oem_config.xml": "f33b193963bbbee24df9de611384139959aa3080f956b6e908abab4cee616f07",
+      "vendor/lib64/android.hardware.biometrics.common-V4-ndk.so": "2bcaf3216447a6666631dc87cf58a52736ceac5e939dbc49a020b5e1c16b64d6",
+      "vendor/lib64/android.hardware.biometrics.common.config.so": "c570fc5ccd4d1724b8d89febe1528c2004df6bfc33e64b0019c28f0ce0b0f9eb",
+      "vendor/lib64/android.hardware.biometrics.common.thread.so": "0496672bc8209f232c0baa1520c85b86f9e001342ab3538474875650d623f3d5",
+      "vendor/lib64/android.hardware.biometrics.common.util.so": "7ceca8a0adf6cd4ac58bffa3538ba9c00f2bca0c2c87adb3aecf158ad898899d",
+      "vendor/lib64/android.hardware.biometrics.fingerprint-V4-ndk.so": "00339a8f299de0a4ee59e1b61745d0b5838fb27e9099e78583a21fa42617d907",
+      "vendor/lib64/android.hardware.gatekeeper@1.0.so": "178f8a4c6497f562f550edd7e8bef41e4c9b3b0579b3374a919fa71a5054fff6",
+      "vendor/lib64/android.hardware.keymaster-V4-ndk.so": "6e566ae1a43077d2d1c69345b15a0bd8d64af064d3e87b2f41e24b095fe4599e",
+      "vendor/lib64/android.hardware.keymaster@3.0.so": "670d60e29fd4f56567fde6100d5a6ea187277ec8e9341431bd88177cdc4c2e9c",
+      "vendor/lib64/android.hardware.keymaster@4.0.so": "52b03296ed626a4753232a796d771fafaf0a2b2f0c4efd066c14b4ddb22ef442",
+      "vendor/lib64/android.hardware.keymaster@4.1.so": "2005f2912a9cb1a4b9f8e6be678c73ec15e4aa7162fa588d512b6df3d8309a96",
+      "vendor/lib64/android.hardware.security.keymint-V1-ndk.so": "46fb1b58badade616b8dff0f62beec38cca8b4caa5fc412b9cb45ed889653dcf",
+      "vendor/lib64/android.hardware.security.rkp-V1-ndk.so": "cc035e478601ab82263932c5ab947ee0072f8dff7afb33d7b7d99c9cab6dd456",
+      "vendor/lib64/android.hardware.security.secureclock-V1-ndk.so": "c035e1a13ce9c128e86d50758c7341ba030c9482be30e23924837e0cf3746ad1",
+      "vendor/lib64/android.hardware.security.sharedsecret-V1-ndk.so": "4c7349212ad42f8b49823cc8c5720ad100e19c9158183e40cdef3e91b171a814",
+      "vendor/lib64/hw/android.hardware.gatekeeper@1.0-impl-qti.so": "4e0d3b867a1d9a8db054c7e57fe67dd189f463f0bdd72ead5b68990e669944fd",
+      "vendor/lib64/hw/fingerprint.goodix.default.so": "0ccc99e93b044b9bfe45d4dc4434e437b78ac2b11ae1c092ad1ae1b41ac88c7e",
+      "vendor/lib64/libGPreqcancel.so": "e8d4672d607af7dd0071d13fb2b9c821da735cbdc209b84d4056df00e24d9a01",
+      "vendor/lib64/libGPreqcancel_svc.so": "a0064d6f2acde18dedf456fca8620e9d5db139ee3d2728a9fabdc8d7541d10dc",
+      "vendor/lib64/libQSEEComAPI.so": "7df6de3cda9b2c2cf839df63c365cd6814877898572a13ef86a5b34e07c79435",
+      "vendor/lib64/libbase.so": "dcb104ff2fc9f6b850c262974be24beb210b5ef147faf58b08e01242e9f8b00b",
+      "vendor/lib64/libc++.so": "9c049c3162c05531936ff4b3d78473e9daddc06b5c501f5384a7413975058217",
+      "vendor/lib64/libcrypto.so": "a4c79c4e1b8ac772aa653f7be51f6474321a8e7ed781f78b31562780653ead20",
+      "vendor/lib64/libcutils.so": "0655529658c59f5aab0d7dd60bb6b572950133b578741f5d632bb04f7dbca320",
+      "vendor/lib64/libdiag.so": "c68f3e0aa9698342168de9b6df2ba3349c3904bea09d5eb00ad90518c71c9ac8",
+      "vendor/lib64/libdisplayconfig.qti.so": "505176893a458a61d34ef57a18cde04e7b9624c861c3b60321093d8189044198",
+      "vendor/lib64/libdmabufheap.so": "7f29d2437812af1755113d2710f294879b4608861e6f929178f97f2c5e685027",
+      "vendor/lib64/libdrm.so": "652c0af37174848848b57758e7af100eb74cbcd724f6bb2a4f4e235a0194bd93",
+      "vendor/lib64/libdrmfs.so": "76a691968e34203282e77714339861668fa4ac0211842a9c72d077eb4f9057df",
+      "vendor/lib64/libdrmtime.so": "50f509c15984a751039d117a76731a6a5d450d42cd0e3884e78e44bfa2ad646e",
+      "vendor/lib64/libgf_ca.so": "f028c3f338992b6930831cffa1e111ba987d08ec7adc20b31c088dbe4cee5f40",
+      "vendor/lib64/libgf_hal.so": "2af91ed8a5d1d28d561ab7c3cdf4cf66e7f9bdfee005b9f7040a622dd6006ebc",
+      "vendor/lib64/libgoodixhwfingerprint.so": "633259d2fc6e79815c66f482fbd196c9bbdde6ebdd5d0f4e0a3726a7aa34c604",
+      "vendor/lib64/libhardware.so": "c9b17ec087e2b976826c57daa8c5823547f23dc39f63bde534a096fa74e48bce",
+      "vendor/lib64/libhidlbase.so": "419a809b9504ab241a405329452e4d3937e85b3e8e98bc958425809458f66ab9",
+      "vendor/lib64/libhidltransport.so": "c7675611df173a838b5138910d86261ff74542aea1389a23b9555d866a5898d8",
+      "vendor/lib64/libhwbinder.so": "5418ae181148127e3a15a65e7d73629267bddf024171987f31a4cf0751b8ccd5",
+      "vendor/lib64/libion.so": "45701f5961e6274e1d4bf4d58a43070ccf60b77971c5140b299bfc9eda22f687",
+      "vendor/lib64/libkeymaster_messages.so": "be5f2a086e383fbc8988ff9cf9b73cdcfe20427e6170a9acf7711448a541aedd",
+      "vendor/lib64/libkeymasterdeviceutils.so": "1aecc86929ec95e67f16190a6f4a0e71684f9e7ec0b8f57029d177bfdfbc89e5",
+      "vendor/lib64/libkeymasterutils.so": "1f0616fb886712d43f0032c4ca7e08f419ceb11518ab9dae73c524881550ab43",
+      "vendor/lib64/libops.so": "0b65e8686c13ece3b5d9130f23184aacac584f47e573f439cb7fe4bafc9d5f04",
+      "vendor/lib64/libqcbor.so": "880f55ba65846a288d912594ef9c8a156166f2906d0e8a68ba14d52fa3d034f7",
+      "vendor/lib64/libqisl.so": "74acadc4be885d7d46f39427ba5d63e40215fb74f67d58068f8123fdf271f456",
+      "vendor/lib64/libqti-perfd-client.so": "03ddca088b243d6e0b9fb204e59efcdfee8467710ee848ce074716f13cdab587",
+      "vendor/lib64/libqtikeymint.so": "f7cdda2475e5ee1abaccbc39920ba27a8a2ee3cc1057d2090bf904f7d64869f0",
+      "vendor/lib64/librpmb.so": "c8e12a4abb92cb0179b04519bfe711f31bc03923322bd60c73bb058d96864bf0",
+      "vendor/lib64/libspcom.so": "3ae2444f8da2e77638f1c9eaa434325856f330579d404c504dcb9a5c2077f387",
+      "vendor/lib64/libspl.so": "b657ab09f2f12e0f81b514ecbbed68c1eb586bf2684ce64306e5840700670bfd",
+      "vendor/lib64/libssd.so": "64b060fef67880e6374ad7a2c642d66796a84f4b92623a9a21734b482cf5bd11",
+      "vendor/lib64/libtime_genoff.so": "51427de59784c7d02b7ad2904b838850df109bfea68fb97a3a21e7999ae88737",
+      "vendor/lib64/libutils.so": "6f68c2cc013c1f8c5348b74414c5cc3274ae584b0896e16dba59ce09c410baf9",
+      "vendor/lib64/libvmmem.so": "0d95b87347448850731260da6c0c3279ff58ea4a95cff100813d48edce4f6dac",
+      "vendor/lib64/libxml2.so": "167bf98c92b653e6cfcf8ff64654227576b3d2a6b52fcd1ba93f115d218c7363",
+      "vendor/lib64/vendor.display.config@2.0.so": "a7052aebb1290e6200a2420332e3fe4b8f42925d38feaf5388d7477fc2f5fa08",
+      "vendor/lib64/vendor.qti.hardware.perf@2.0.so": "9d17438bcfd199f6570c4204d8500ba3f00e06eca06b87c747d4e26576230047",
+      "vendor/lib64/vendor.qti.hardware.perf@2.1.so": "c22c5c0564d47576e49716c958683018a8ea38b121b57e39188e12e59aacb600",
+      "vendor/lib64/vendor.qti.hardware.perf@2.2.so": "75dd80a304739343a1912e345920cc17782e6de20b650948fade7e0f79bded2d",
+      "vendor/lib64/vendor.qti.hardware.perf@2.3.so": "f13005007038ca76c68c317d06f86d7fcc4844a18173cd4592591f093c03f152",
+      "vendor/lib64/vendor.xiaomi.hardware.fx.tunnel@1.0.so": "b05f6a843e9168d2ba5b75de63f3bf9a3e27fa28de4c4ff339a668a3ff5f82bf"
+    },
+    "device/peripherals/camera/viewfinder/vendor.sha256": {
+      "vendor/firmware/CAMERA_ICP.mdt": "616b986951b78801cd5b6ad1931ad6eabd1bcd92ee63fda0c68f15c054f244ae",
+      "vendor/firmware/CAMERA_ICP.b00": "5504fb9550b39c5a63920356460b165fe4555549764c4ce1d4503feccce83352",
+      "vendor/firmware/CAMERA_ICP.b01": "f2e98ca5b99711088aad41a78bc675c5aa099f7dde9bc61121eaa642160f52af",
+      "vendor/firmware/CAMERA_ICP.b02": "281d88f29e022e10e9b020c85dc56284707a38c7af2f1758ecb199d360a0bb5e",
+      "vendor/firmware/CAMERA_ICP.b03": "998166219fccad0816d85a1152e17bb89cf47465ecffc6615ba3b608bc6afdcf",
+      "vendor/firmware/CAMERA_ICP.b04": "7a1b9d5dff73c70276f9b18b6440f9a8d674b446ece36dc3f44dead3da04e5a8",
+      "vendor/firmware/CAMERA_ICP.b05": "c047e67c4b16a8630345deae029a22c3b245c35df5485e7e172b23a2380a6bd9",
+      "vendor/firmware/CAMERA_ICP.b06": "1881c2584c0e18865c5f1575905251e46795a98a1cbacb78a5ad4b8448cdfbbc",
+      "vendor/firmware/CAMERA_ICP.b07": "17b5bbea81099abafc9cf970586f97ee4d198e01dd80a7d63ef129f6407cc808",
+      "vendor/firmware/CAMERA_ICP.b08": "d52c8c49dbeefa8011077e0e8cbf6f050cdabbd87b468f124628a977461292e3",
+      "vendor/firmware/CAMERA_ICP.b09": "ebf15abd8f62dbd568f98a2af083e234a7204ac30b8055c9d107d200bcb4223d",
+      "vendor/firmware/CAMERA_ICP.b10": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "vendor/firmware/CAMERA_ICP.b11": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "vendor/firmware/CAMERA_ICP.b12": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "vendor/firmware/CAMERA_ICP.b13": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "vendor/firmware/CAMERA_ICP.b14": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "vendor/firmware/CAMERA_ICP.b15": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "vendor/firmware/CAMERA_ICP.b16": "8ef0484361189f4b52f6850d4b63bc00df035c9ae6e4182df321f76ccba22869",
+      "vendor/firmware/CAMERA_ICP.b17": "6a685950aa6bccb81d9d096b4ee80f8950ec712ae52381c0b4a3e48aed71c624",
+      "vendor/firmware/CAMERA_ICP.b18": "6b2e4e1c1dfff8bc80e8fe556f0d66b3ab40ba5a750cd5e6744ef14298ccaa7e",
+      "vendor/firmware/CAMERA_ICP.b19": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "vendor/firmware/CAMERA_ICP.b20": "82c7ec9291b6d65924d44df8a2612cf013300ec14941a4a52509357803dba7fc",
+      "vendor/firmware/CAMERA_ICP.b21": "5a3ce7c27f7a417090726462bd964cf51856f35696142032a1bd72a1a3040317",
+      "vendor/lib64/hw/camera.qcom.so": "72abc377b05f8a6804d9fa969f03b2de9c5fd762280f02fba4d2c0404d1264a3",
+      "vendor/lib64/hw/camera.xiaomi.so": "cc87c66a8d6f72eb4923180697bdfbf79112fc21acf045109af8706319294e66",
+      "vendor/lib64/hw/gralloc.default.so": "30b1583aa6b5f0b448ddca7278055175787ba3e51afe6e66d24d0f7580eedaf4",
+      "vendor/lib64/libgralloccore.so": "3aee04975a43b547c151a930de79533de13aa08cb4ce5bf53f5b7e96fbc6fe6e",
+      "vendor/lib64/libgralloc.qti.so": "9a74e85642967f26777de2078b35871a627bb413de117b4709aff94a1b861f7a",
+      "vendor/lib64/hw/android.hardware.graphics.mapper@4.0-impl-qti-display.so": "812cf22703d95c5b6c3db1483d759f24e5f981430a747de3191b3965f11566e8",
+      "vendor/bin/hw/vendor.qti.hardware.display.allocator-service": "c03716cf54b9a9629facf2b6d4b5f4859c270ea48e6a57845edc66b182e5695f",
+      "vendor/bin/hw/vendor.qti.camera.provider@2.7-service_64": "07e11093862e631b8292210dea6a1aad5af5469e6448f19ec49f1d67f1d81748"
+    }
+  },
+  "exclusion_notes": {
+    "vendor/firmware/wlan/qca_cld/WCNSS_qcom_cfg.ini": "Dangling generic OTA alias. Marble uses the valid chipset-specific qca6490/WCNSS_qcom_cfg.ini alias and its native override."
+  },
+  "native_apex": {
+    "archive": "system/system/apex/com.android.i18n.apex",
+    "why": "CamX optional Xiaomi Bokeh/remosaic/morpho modules import stock Android NDK/graphics/media DSOs. Their native DT_NEEDED closure needs these same-OTA ICU files. Keep only native ICU, no APEX archive or Java/ART. Camera bins that use ICU data can use ANDROID_I18N_ROOT=/system in their chroot.",
+    "export": {
+      "lib64/libicu.so": "system/system/lib64/libicu.so",
+      "lib64/libandroidicu.so": "system/system/lib64/libandroidicu.so",
+      "lib64/libicui18n.so": "system/system/lib64/libicui18n.so",
+      "lib64/libicuuc.so": "system/system/lib64/libicuuc.so",
+      "etc/icu": "system/system/etc/icu",
+      "etc/icu/icudt75l.dat": "system/system/etc/icu/icudt75l.dat"
+    }
+  }
+}
