@@ -1,0 +1,27 @@
+#!/bin/sh
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+
+socket=/usr/share/jolla-camera/marble.sock
+state=/run/marble-camera-mdm
+control=$state/camera-access
+
+# The socket starts at 0600. The policy applies after tmpfiles and also
+# whenever the socket is recreated later in the boot.
+[ -f "$control" ] && [ -S "$socket" ] && [ ! -L "$socket" ] || exit 0
+(
+    flock -x 9
+    [ -S "$socket" ] || exit 0
+    # Stock policy-updater sets ReadGroup. AF_UNIX connect needs WriteGroup.
+    case "$(stat -c %a "$control")" in
+        640) chmod 0660 "$socket" ;;
+        600)
+            if [ "$(stat -c %a "$socket")" != 600 ]; then
+                chmod 0600 "$socket"
+                systemctl --no-block stop marble-camera-hal.service
+            fi
+            ;;
+        *) echo "Unexpected Marble camera access control permissions" >&2; exit 1 ;;
+    esac
+) 9>"$state/lock"

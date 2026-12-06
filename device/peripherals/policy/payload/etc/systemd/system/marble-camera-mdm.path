@@ -1,0 +1,6 @@
+[Unit]
+Description=Observe Sailfish MDM changes to Marble Camera3 access
+After=systemd-tmpfiles-setup.service
+
+[Path]
+PathChanged=/run/marble-camera-mdm/camera-access

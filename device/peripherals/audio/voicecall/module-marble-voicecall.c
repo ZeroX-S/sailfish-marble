@@ -13,6 +13,7 @@
 #include <meego/volume-proxy.h>
 
 #include "pal-voice.h"
+#include "marble-jack.h"
 
 PA_MODULE_AUTHOR("Marble Sailfish port");
 PA_MODULE_DESCRIPTION("Marble native PAL cellular voice audio");
@@ -50,6 +51,8 @@ struct data {
     pa_hook_slot *volume_hook;
     struct request requests[REQUEST_COUNT];
     struct marble_voice voice;
+    struct marble_jack *jack;
+    enum marble_jack_state jack_state;
     bool armed[2], active[2], modem_mute[2], ui_mute, speaker, in_call;
     float level;
     char *previous_call_state;
@@ -81,8 +84,21 @@ static void reconcile(struct data *d)
             d->previous_call_state = NULL;
         }
     }
-    marble_voice_update(&d->voice, slot, d->speaker,
+    enum marble_voice_route route = d->speaker ? MARBLE_VOICE_SPEAKERPHONE : MARBLE_VOICE_EARPIECE;
+    if (d->jack_state == MARBLE_JACK_HEADPHONE)
+        route = MARBLE_VOICE_WIRED_HEADPHONE;
+    else if (d->jack_state == MARBLE_JACK_HEADSET)
+        route = MARBLE_VOICE_WIRED_HEADSET;
+    marble_voice_update(&d->voice, slot, route,
                         slot >= 0 && (d->modem_mute[slot] || d->ui_mute), d->level);
+}
+
+static void jack_changed(void *userdata, enum marble_jack_state state)
+{
+    struct data *d = userdata;
+    d->jack_state = state;
+    if (d->in_call)
+        reconcile(d);
 }
 
 static pa_hook_result_t phone_volume_changed(void *proxy, void *entry, void *userdata)
@@ -356,6 +372,7 @@ int pa__init(pa_module *module)
         d->requests[i].owner = d;
         d->requests[i].kind = i;
     }
+    d->jack = marble_jack_new(d->core, jack_changed, d);
     d->timer = pa_core_rttime_new(d->core, pa_rtclock_now(), poll_buses, d);
     return 0;
 }
@@ -366,6 +383,7 @@ void pa__done(pa_module *module)
     d->core->mainloop->time_free(d->timer);
     pa_hook_slot_free(d->volume_hook);
     reset_system(d);
+    marble_jack_free(d->jack);
     cancel(d, UI, REQUEST_COUNT);
     if (d->system_bus)
         pa_dbus_wrap_connection_free(d->system_bus);

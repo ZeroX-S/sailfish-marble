@@ -1,14 +1,13 @@
 Name: adaptation-marble-power
 Version: 1.0
-Release: 1.marble1
-Summary: Marble WALT CPU governor policy
+Release: 2.marble1
+Summary: Marble WALT CPU governor and s2idle policy
 License: MIT
-BuildArch: noarch
 AutoReqProv: no
 Requires: systemd
 
 %description
-Marble WALT CPU governor policy for Sailfish OS 5.3.0.22 on marble.
+Marble WALT CPU governor and s2idle policy for Sailfish OS 5.3.0.22 on marble.
 
 %install
 mkdir -p "%{buildroot}"

@@ -9,6 +9,7 @@
 #include <pthread.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 #include <sys/eventfd.h>
 #include <unistd.h>
 #include "PalApi.h"
@@ -47,6 +48,7 @@ static void initialize_pal(void)
 
 struct endpoint {
     snd_pcm_ioplug_t io;
+    pal_device_id_t device;
     pal_stream_handle_t *stream;
     pthread_t thread;
     pthread_mutex_t lock;
@@ -62,7 +64,8 @@ static size_t minimum(size_t a, size_t b) { return a < b ? a : b; }
 
 static int is_ready_locked(struct endpoint *ep)
 {
-    if (ep->error || !ep->running) return 1;
+    if (ep->error) return 1;
+    if (!ep->running) return ep->io.stream == SND_PCM_STREAM_PLAYBACK;
     snd_pcm_ioplug_t *io = &ep->io;
     size_t min_frames = ep->avail_min ? ep->avail_min : io->period_size;
     if (min_frames > io->buffer_size) min_frames = io->buffer_size;
@@ -222,13 +225,16 @@ static int prepare_locked(snd_pcm_ioplug_t *io)
     update_wake_locked(ep);
     pthread_mutex_unlock(&ep->lock);
     const int output = io->stream == SND_PCM_STREAM_PLAYBACK;
-    struct pal_device device = { .id = output ? PAL_DEVICE_OUT_SPEAKER : PAL_DEVICE_IN_HANDSET_MIC };
+    struct pal_device device = { .id = ep->device };
+    /* The PCM front end stays S16_LE. PAL independently applies the
+     * ResourceManager device profile, including the wired 24-bit RX backend. */
     device.config.sample_rate = io->rate;
     device.config.bit_width = 16;
     device.config.aud_fmt_id = PAL_AUDIO_FMT_PCM_S16_LE;
     device.config.ch_info.channels = io->channels;
     device.config.ch_info.ch_map[0] = PAL_CHMAP_CHANNEL_FL;
-    device.config.ch_info.ch_map[1] = PAL_CHMAP_CHANNEL_FR;
+    if (io->channels == 2)
+        device.config.ch_info.ch_map[1] = PAL_CHMAP_CHANNEL_FR;
     struct pal_stream_attributes attrs = { .type = PAL_STREAM_DEEP_BUFFER,
         .direction = output ? PAL_AUDIO_OUTPUT : PAL_AUDIO_INPUT };
     if (output) attrs.out_media_config = device.config;
@@ -361,9 +367,36 @@ static const snd_pcm_ioplug_callback_t callbacks = {
 SND_PCM_PLUGIN_DEFINE_FUNC(marble_pal)
 {
     (void)root;
-    (void)conf;
+    static const struct {
+        const char *name;
+        snd_pcm_stream_t direction;
+        pal_device_id_t device;
+    } routes[] = {
+        { "speaker", SND_PCM_STREAM_PLAYBACK, PAL_DEVICE_OUT_SPEAKER },
+        { "headphones", SND_PCM_STREAM_PLAYBACK, PAL_DEVICE_OUT_WIRED_HEADPHONE },
+        { "headset", SND_PCM_STREAM_PLAYBACK, PAL_DEVICE_OUT_WIRED_HEADSET },
+        { "handset_mic", SND_PCM_STREAM_CAPTURE, PAL_DEVICE_IN_HANDSET_MIC },
+        { "headset_mic", SND_PCM_STREAM_CAPTURE, PAL_DEVICE_IN_WIRED_HEADSET },
+    };
+    const char *route = stream == SND_PCM_STREAM_PLAYBACK ? "speaker" : "handset_mic";
+    snd_config_t *value;
+    int rc = snd_config_search(conf, "route", &value);
+    if (rc != -ENOENT && (rc < 0 || snd_config_get_string(value, &route) < 0))
+        return -EINVAL;
+
+    pal_device_id_t device = PAL_DEVICE_NONE;
+    for (size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {
+        if (routes[i].direction == stream && !strcmp(routes[i].name, route)) {
+            device = routes[i].device;
+            break;
+        }
+    }
+    if (device == PAL_DEVICE_NONE)
+        return -EINVAL;
+    const unsigned int channels = device == PAL_DEVICE_IN_WIRED_HEADSET ? 1 : 2;
     struct endpoint *ep = calloc(1, sizeof(*ep));
     if (!ep) return -ENOMEM;
+    ep->device = device;
     ep->wake = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
     if (ep->wake < 0) { int rc = -errno; free(ep); return rc; }
     pthread_mutex_init(&ep->lock, NULL);
@@ -375,13 +408,13 @@ SND_PCM_PLUGIN_DEFINE_FUNC(marble_pal)
     ep->io.poll_events = POLLIN;
     ep->io.callback = &callbacks;
     ep->io.private_data = ep;
-    int rc = snd_pcm_ioplug_create(&ep->io, name, stream, mode);
+    rc = snd_pcm_ioplug_create(&ep->io, name, stream, mode);
     if (rc < 0) { close_endpoint(&ep->io); return rc; }
     const unsigned int access = SND_PCM_ACCESS_RW_INTERLEAVED, format = SND_PCM_FORMAT_S16_LE;
     const unsigned int period_bytes[] = { 960, 1920, 3840, 4800, 7680, 9600, 19200 };
     if ((rc = snd_pcm_ioplug_set_param_list(&ep->io, SND_PCM_IOPLUG_HW_ACCESS, 1, &access)) < 0 ||
         (rc = snd_pcm_ioplug_set_param_list(&ep->io, SND_PCM_IOPLUG_HW_FORMAT, 1, &format)) < 0 ||
-        (rc = snd_pcm_ioplug_set_param_minmax(&ep->io, SND_PCM_IOPLUG_HW_CHANNELS, 2, 2)) < 0 ||
+        (rc = snd_pcm_ioplug_set_param_minmax(&ep->io, SND_PCM_IOPLUG_HW_CHANNELS, channels, channels)) < 0 ||
         (rc = snd_pcm_ioplug_set_param_minmax(&ep->io, SND_PCM_IOPLUG_HW_RATE, 48000, 48000)) < 0 ||
         (rc = snd_pcm_ioplug_set_param_list(&ep->io, SND_PCM_IOPLUG_HW_PERIOD_BYTES,
             sizeof(period_bytes) / sizeof(period_bytes[0]), period_bytes)) < 0 ||

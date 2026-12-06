@@ -1,0 +1,6 @@
+#!/bin/sh
+# A headless fixture can create the manager before login1 reports a seat owner.
+exec /usr/local/libexec/run-as-sailfish /usr/bin/env \
+    USER=defaultuser HOME=/home/defaultuser XDG_RUNTIME_DIR=/run/user/100000 \
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/100000/dbus/user_bus_socket \
+    /usr/bin/systemctl --user "$@"

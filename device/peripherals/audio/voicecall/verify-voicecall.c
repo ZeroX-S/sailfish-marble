@@ -243,7 +243,49 @@ static void check_pulse(const char *call_state, int step)
     abort();
 }
 
-int main(void)
+static void wired_call(void)
+{
+    require("route=headset_mic", 1);
+    call_added(0, "active");
+    require("VOICE_OPEN 11C05000 wired_headset", 1);
+    require("VOICE_START", 1);
+    check_pulse("active", -1);
+    check_pulse("active", 0);
+    require("VOICE_VOLUME 1.000", 1);
+
+    assert(system("printf '0\\n' > /run/jack-command") == 0);
+    require("VOICE_ROUTE handset", 1);
+    assert(system("printf '1\\n' > /run/jack-command") == 0);
+    require("VOICE_ROUTE wired_headphone", 1);
+
+    ui_muted = true;
+    send_message(session_bus, dbus_message_new_signal("/", UI_MANAGER, "microphoneMutedChanged"));
+    require("VOICE_MUTE 1", 1);
+    ofono_muted[0] = true;
+    set_property_signal(modems[0], VOL, "Muted", DBUS_TYPE_BOOLEAN, "b", &ofono_muted[0]);
+    ui_muted = false;
+    send_message(session_bus, dbus_message_new_signal("/", UI_MANAGER, "microphoneMutedChanged"));
+    ofono_muted[0] = false;
+    set_property_signal(modems[0], VOL, "Muted", DBUS_TYPE_BOOLEAN, "b", &ofono_muted[0]);
+    require("VOICE_MUTE 0", 4);
+
+    ui_mode = "ihf";
+    send_message(session_bus, dbus_message_new_signal("/", UI_MANAGER, "audioModeChanged"));
+    assert(system("printf '0\\n' > /run/jack-command") == 0);
+    require("VOICE_ROUTE speaker", 1);
+    assert(system("printf '2\\n' > /run/jack-command") == 0);
+    require("VOICE_ROUTE wired_headset", 1);
+    assert(seen("VOICE_OPEN") == 1 && seen("VOICE_STOP") == 0);
+
+    call_removed(0);
+    require("VOICE_STOP", 1);
+    require("VOICE_CLOSE", 1);
+    check_pulse("inactive", -1);
+    assert(seen("refs=1") == 1 && seen("refs=2") == 1);
+    puts("PASS in-call TRRS, earpiece, TRS, speaker fallback and TRRS restoration on one PAL stream");
+}
+
+int main(int argc, char **argv)
 {
     trace = getenv("MARBLE_PAL_TRACE");
     assert(trace);
@@ -256,6 +298,11 @@ int main(void)
     assert(setresuid(0, 0, 0) == 0);
     assert(dbus_connection_add_filter(system_bus, service, NULL, NULL));
     assert(dbus_connection_add_filter(session_bus, service, NULL, NULL));
+
+    if (argc == 2 && !strcmp(argv[1], "--wired")) {
+        wired_call();
+        return 0;
+    }
 
     require("MEDIA_WRITE", 1);
     call_added(0, "dialing");

@@ -1,4 +1,1 @@
 .include /etc/pulse/marble.pa
-.nofail
-load-module module-marble-voicecall
-.fail

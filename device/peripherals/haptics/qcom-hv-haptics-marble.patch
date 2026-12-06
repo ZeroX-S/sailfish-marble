@@ -1,0 +1,73 @@
+--- a/drivers/input/misc/qcom-hv-haptics.c
++++ b/drivers/input/misc/qcom-hv-haptics.c
+@@ -754,7 +754,7 @@
+ 	int rc = 0;
+ 	u16 addr = base + offset;
+ 
+-	regmap_update_bits(chip->regmap, addr, mask, val);
++	rc = regmap_update_bits(chip->regmap, addr, mask, val);
+ 	if (rc < 0)
+ 		dev_err(chip->dev, "update addr %#x failed, rc=%d\n", addr, rc);
+ 
+@@ -2204,6 +2204,13 @@
+ 	if (rc < 0)
+ 		goto unlock;
+ 
++	/* FIFO setup toggles EN_CTL; direct uploads must also work first. */
++	if (chip->hw_type == HAP520) {
++		rc = haptics_module_enable(chip, true);
++		if (rc < 0)
++			goto unlock;
++	}
++
+ 	play->pattern_src = DIRECT_PLAY;
+ unlock:
+ 	mutex_unlock(&chip->play.lock);
+@@ -2658,7 +2665,7 @@
+ 		amplitude = tmp / 0x7fff;
+ 		dev_dbg(chip->dev, "upload constant effect, length = %dus, amplitude = %#x\n",
+ 				length_us, amplitude);
+-		haptics_load_constant_effect(chip, amplitude, length_us);
++		rc = haptics_load_constant_effect(chip, amplitude, length_us);
+ 		if (rc < 0) {
+ 			dev_err(chip->dev, "set direct play failed, rc=%d\n",
+ 					rc);
+@@ -2694,6 +2701,8 @@
+ 						rc);
+ 				return rc;
+ 			}
++		} else {
++			return -EINVAL;
+ 		}
+ 
+ 		break;
+@@ -2721,10 +2730,9 @@
+ 		mutex_lock(&chip->play.lock);
+ 		haptics_stop_fifo_play(chip);
+ 		mutex_unlock(&chip->play.lock);
+-		return rc;
+-	}
+-
+-	return 0;
++	}
++
++	return rc;
+ }
+ 
+ static int haptics_playback(struct input_dev *dev, int effect_id, int val)
+@@ -3284,7 +3292,14 @@
+ 	if (rc < 0)
+ 		return rc;
+ 
+-	return haptics_init_fifo_memory(chip);
++	rc = haptics_init_fifo_memory(chip);
++	if (rc < 0)
++		return rc;
++
++	if (chip->hw_type == HAP520)
++		return haptics_module_enable(chip, true);
++
++	return 0;
+ }
+ 
+ static irqreturn_t fifo_empty_irq_handler(int irq, void *data)

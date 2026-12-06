@@ -2,7 +2,7 @@
 set -euo pipefail
 scripts=$(cd -- "$(dirname -- "$0")" && pwd)
 project=$(cd "$scripts/../.." && pwd)
-baseline=$project/work/builds/marble-rpms-v1
+baseline=$project/work/builds/marble-rpms-v2
 scratch=$(mktemp -d "$baseline/.repeat.XXXXXX")
 trap 'python3 -c "import shutil,sys; shutil.rmtree(sys.argv[1])" "$scratch"' EXIT
 MARBLE_RPM_OUTPUT="$scratch" "$scripts/build-rpms.sh" > "$scratch/second-build.log" 2>&1 ||

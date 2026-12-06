@@ -1,0 +1,2 @@
+# The PulseAudio user belongs to audio. This switch node carries no key events.
+SUBSYSTEM=="input", KERNEL=="event[0-9]*", ATTRS{name}=="ukee-mtp-snd-card Headset Jack", ATTRS{capabilities/sw}=="d4", GROUP="audio", MODE="0440"

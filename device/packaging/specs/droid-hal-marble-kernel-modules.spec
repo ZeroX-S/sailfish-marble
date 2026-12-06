@@ -1,6 +1,6 @@
 Name: droid-hal-marble-kernel-modules
 Version: 1.0
-Release: 1.marble1
+Release: 2.marble1
 Summary: Matched Marble GKI kernel modules and load configuration
 License: GPL-2.0-only
 AutoReqProv: no

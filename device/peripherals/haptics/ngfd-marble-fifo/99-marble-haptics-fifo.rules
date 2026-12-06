@@ -1,0 +1,1 @@
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="qcom-hv-haptics", OWNER="defaultuser", GROUP="defaultuser", MODE="0660", SYMLINK+="input/marble-haptics"

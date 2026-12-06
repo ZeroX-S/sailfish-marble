@@ -7,20 +7,27 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <time.h>
+#include "../camera-wire.h"
 
-enum { W = 640, H = 480, YSTRIDE = 672, CSTRIDE = 672 };
+
 static unsigned buffers_live;
 struct AHardwareBuffer {
     native_handle_t handle;
     int fd;
-    unsigned char y[YSTRIDE * H], cb[CSTRIDE * H / 2], cr[CSTRIDE * H / 2];
+    unsigned stride, height;
+    unsigned char data[];
 };
 int AHardwareBuffer_allocate(const AHardwareBuffer_Desc *d, AHardwareBuffer **out)
 {
     if (getenv("FIXTURE_ALLOC_FAIL")) return -1;
-    if (d->width != W || d->height != H || d->format != 35 || !(d->usage & GRALLOC_USAGE_HW_CAMERA_WRITE))
-        return -1;
-    *out = calloc(1, sizeof(**out));
+    if (d->format != 35 || !(d->usage & GRALLOC_USAGE_HW_CAMERA_WRITE)) return -1;
+    unsigned mode = 0;
+    while (mode < MARBLE_MODE_COUNT && (d->width != marble_modes[mode].width ||
+            d->height != marble_modes[mode].height)) ++mode;
+    if (mode == MARBLE_MODE_COUNT) return -1;
+    const unsigned stride = d->width + 32;
+    *out = calloc(1, sizeof(**out) + (size_t)stride * d->height * 2);
     if (!*out) return -1;
     (*out)->fd = open("/dev/null", O_RDWR);
     if ((*out)->fd < 0) {
@@ -29,6 +36,8 @@ int AHardwareBuffer_allocate(const AHardwareBuffer_Desc *d, AHardwareBuffer **ou
         return -1;
     }
     (*out)->handle.numFds = 1;
+    (*out)->stride = stride;
+    (*out)->height = d->height;
     ++buffers_live;
     return 0;
 }
@@ -45,8 +54,10 @@ int AHardwareBuffer_lockPlanes(AHardwareBuffer *b, uint64_t usage, int32_t fence
 {
     (void)usage; (void)rect;
     if (fence != -1) return -1;
+    size_t y_size = (size_t)b->stride * b->height;
     *p = (AHardwareBuffer_Planes){.planeCount = 3, .planes = {
-        {b->y, 1, YSTRIDE}, {b->cb, 2, CSTRIDE}, {b->cr, 2, CSTRIDE}}};
+        {b->data, 1, b->stride}, {b->data + y_size, 2, b->stride},
+        {b->data + y_size * 3 / 2, 2, b->stride}}};
     return 0;
 }
 int AHardwareBuffer_unlock(AHardwareBuffer *b, int32_t *fence)
@@ -65,18 +76,28 @@ int find_camera_metadata_ro_entry(const camera_metadata_t *m, uint32_t tag, came
     if (tag == ANDROID_INFO_SUPPORTED_BUFFER_MANAGEMENT_VERSION && !getenv("FIXTURE_UNMANAGED")) {
         e->data.u8 = &version; return 0;
     }
+    if (tag == ANDROID_SCALER_AVAILABLE_STREAM_CONFIGURATIONS && !getenv("FIXTURE_VGA_ONLY")) {
+#define MODE(w,h) 35, w, h, ANDROID_SCALER_AVAILABLE_STREAM_CONFIGURATIONS_OUTPUT,
+        static const int32_t modes[] = { MARBLE_MODES(MODE) };
+#undef MODE
+        e->count = sizeof(modes) / sizeof(modes[0]);
+        e->data.i32 = modes;
+        return 0;
+    }
     if (tag == ANDROID_REQUEST_PARTIAL_RESULT_COUNT) { e->data.i32 = &partials; return 0; }
     return -1;
 }
 static const camera3_callback_ops_t *cb;
 static char active_id;
 static unsigned frames;
+static uint64_t shutter_ns;
 static int flushed;
 static int initialize(const camera3_device_t *d, const camera3_callback_ops_t *c) { (void)d; cb=c; return 0; }
 static int configure(const camera3_device_t *d, camera3_stream_configuration_t *cfg)
 {
     (void)d;
     if (!cfg->streams[0]->physical_camera_id || *cfg->streams[0]->physical_camera_id) return -1;
+    dprintf(2, "fixture_stream=%ux%u\n", cfg->streams[0]->width, cfg->streams[0]->height);
     cfg->streams[0]->max_buffers = 2; return 0;
 }
 static const camera_metadata_t *settings(const camera3_device_t *d, int type)
@@ -103,10 +124,18 @@ static int capture(const camera3_device_t *d, camera3_capture_request_t *r)
         if (active_id == '0') { cb_value = 80; cr = 210; }
         else { cb_value = 210; cr = 80; }
     }
-    memset(b->y, y, sizeof(b->y));
-    memset(b->cb, cb_value, sizeof(b->cb));
-    memset(b->cr, cr, sizeof(b->cr));
-    camera3_notify_msg_t shutter = {.type=CAMERA3_MSG_SHUTTER, .message.shutter={r->frame_number, r->frame_number*100000000ULL}};
+    size_t y_size = (size_t)b->stride * b->height;
+    memset(b->data, y, y_size);
+    memset(b->data + y_size, cb_value, y_size / 2);
+    memset(b->data + y_size * 3 / 2, cr, y_size / 2);
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    uint64_t current = (uint64_t)now.tv_sec * 1000000000 + now.tv_nsec;
+    if (shutter_ns && current < shutter_ns + 33333333)
+        usleep((shutter_ns + 33333333 - current) / 1000);
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    shutter_ns = (uint64_t)now.tv_sec * 1000000000 + now.tv_nsec;
+    camera3_notify_msg_t shutter = {.type=CAMERA3_MSG_SHUTTER, .message.shutter={r->frame_number, shutter_ns}};
     cb->notify(cb,&shutter);
     camera3_capture_result_t result = {.frame_number=r->frame_number, .result=meta, .partial_result=1,
         .num_output_buffers=1, .output_buffers=&buf};
@@ -121,7 +150,6 @@ static int capture(const camera3_device_t *d, camera3_capture_request_t *r)
     cb->process_capture_result(cb, &result);
     /* Allow TCG and the software Vulkan device to draw between supplied frames. */
     if (access("/render-test", F_OK) == 0) usleep(750000);
-    else usleep(33000);
     return 0;
 }
 static int flush(const camera3_device_t *d)
@@ -149,6 +177,7 @@ static int open_device(const hw_module_t *m, const char *id, hw_device_t **out)
     if (active_id || buffers_live || (*id != '0' && *id != '1')) return -1;
     active_id = *id;
     frames = 0;
+    shutter_ns = 0;
     flushed = 0;
     dprintf(2, "fixture_device=open|id=%c|pid=%d\n", active_id, getpid());
     *out = &device.common;

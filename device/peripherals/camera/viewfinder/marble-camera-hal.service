@@ -1,5 +1,5 @@
 [Unit]
-Description=Marble Camera3 viewfinder
+Description=Marble Camera3 capture
 After=marble-camera-hal.socket marble-hal-mounts.service marble-sscrpcd.service sensorfwd.service ohmd.service
 Requires=marble-camera-hal.socket
 PartOf=marble-camera-hal.socket
@@ -8,7 +8,7 @@ StartLimitIntervalSec=0
 
 [Service]
 Sockets=marble-camera-hal.socket
-ExecStart=/usr/libexec/marble-camera-viewfinder-v2/camera/dispatch-camera /usr/libexec/marble-camera-viewfinder-v2/camera/check-camera-grant /usr/libexec/marble-camera-viewfinder-v2/camera/serve.sh
+ExecStart=/usr/libexec/marble-camera-capture-v3/camera/dispatch-camera /usr/libexec/marble-camera-capture-v3/camera/check-camera-grant /usr/libexec/marble-camera-capture-v3/camera/serve.sh
 UMask=0077
 KillMode=mixed
 TimeoutStopSec=65

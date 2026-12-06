@@ -1,0 +1,7 @@
+[Unit]
+Description=Apply Sailfish camera policy to Marble socket connection permissions
+After=marble-camera-hal.socket
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/marble-camera-mdm

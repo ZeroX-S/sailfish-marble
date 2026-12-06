@@ -1,0 +1,11 @@
+[Unit]
+Description=Key-only Marble Developer Mode SSH
+PartOf=usb-moded.service
+ConditionPathExists=!/run/marble-usb-moded/fallback
+
+[Service]
+Type=simple
+ExecStartPre=/usr/local/libexec/marble-usb-controller check-network
+ExecStart=/usr/local/libexec/marble-dropbearmulti dropbear -F -E -s -j -k -p 192.168.231.1:2222 -r /var/lib/marble-usb-ecm/host-key
+Restart=on-failure
+RestartSec=2s

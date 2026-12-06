@@ -1,0 +1,8 @@
+[Unit]
+Description=Check the Marble USB controller trial
+ConditionPathExists=!/etc/marble-usb-moded/confirmed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/marble-usb-controller trial-expired
+TimeoutStartSec=90

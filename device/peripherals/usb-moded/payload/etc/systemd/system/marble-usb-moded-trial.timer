@@ -1,0 +1,8 @@
+[Unit]
+Description=Recover USB SSH if the Marble controller trial is unconfirmed
+ConditionPathExists=!/etc/marble-usb-moded/confirmed
+
+[Timer]
+OnActiveSec=180s
+AccuracySec=1s
+Unit=marble-usb-moded-trial.service

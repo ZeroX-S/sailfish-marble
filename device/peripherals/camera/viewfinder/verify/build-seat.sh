@@ -1,7 +1,7 @@
 #!/bin/sh
 # Add the camera application's stock camera-key shutter gesture to the test seat.
 set -eu
-cd /var/lib/marble-hadk/build-camera-viewfinder
+cd /var/lib/marble-hadk/build-p10-camera-capture
 w=/tmp/marble-preview-weston/weston-10.0.1
 awk '
 /    int action, x, y;/ {

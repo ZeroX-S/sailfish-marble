@@ -39,7 +39,7 @@ cmd = [
     "-device", "usb-storage,bus=xhci.0,drive=fixture",
 ]
 with args.log.open("w") as output:
-    image_dir = project / "work/builds/marble-rootfs-v1"
+    image_dir = project / "work/builds/marble-rootfs-v2"
     receipt = (image_dir / "SHA256SUMS").read_text().splitlines()[0]
     print(f"rootfs_sha256={receipt.split()[0]}", file=output)
     print(f"boot_v5_sha256={expected}\nkernel_sha256={kernel_hash}", file=output)

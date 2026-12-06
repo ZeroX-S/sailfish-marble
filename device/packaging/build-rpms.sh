@@ -6,14 +6,14 @@ umask 022
 scripts=$(cd -- "$(dirname -- "$0")" && pwd)
 if [[ ${1:-} != --lima ]]; then
     project=$(cd "$scripts/../.." && pwd)
-    output=${MARBLE_RPM_OUTPUT:-$project/work/builds/marble-rpms-v1}
+    output=${MARBLE_RPM_OUTPUT:-$project/work/builds/marble-rpms-v2}
     mkdir -p "$output"
     stage=$(mktemp -d "$output/.build.XXXXXX")
     trap 'rm -rf -- "$stage"' EXIT
     python3 "$scripts/stage-payloads.py" "$stage"
     cmp "$scripts/marble-sources.tsv" "$stage/source-lock.tsv"
-    cp -R "$scripts/specs" "$scripts/run-as-sailfish.c" "$scripts/build-rpms.sh" "$stage"
-    vm=/var/lib/marble-hadk/build-p8-packaging
+    cp -R "$scripts/specs" "$scripts/run-as-sailfish.c" "$scripts/marble-h264-compat.c" "$scripts/build-rpms.sh" "$stage"
+    vm=/var/lib/marble-hadk/build-p11-packaging
     limactl shell marble-hadk -- sudo install -d -o 501 -g 1000 "$vm"
     job=$(limactl shell marble-hadk -- mktemp -d "$vm/rpm.XXXXXX")
     trap 'limactl shell marble-hadk -- rm -rf -- "$job"; rm -rf -- "$stage"' EXIT
@@ -33,6 +33,25 @@ cd "$scripts"
 mkdir -p files rpmbuild repo receipts
 gcc -static -O2 -Wall -Wextra -Werror -s run-as-sailfish.c     -o payload/droid-config-marble/usr/local/libexec/run-as-sailfish
 printf '%s\n' 'droid-config-marble owns /usr/local/libexec/run-as-sailfish, compiled from run-as-sailfish.c'     >> receipts/build-provenance.txt
+
+# Register the public encoder name while keeping the verified v3 encoder and
+# its original marbleopenh264enc factory byte-for-byte.
+sdk=/var/lib/marble-hadk/build-camera-viewfinder/root
+camera=payload/adaptation-marble-camera/usr/libexec/marble-camera-capture-v3/camera
+encoder=$camera/openh264
+cc --sysroot="$sdk" -O2 -fPIC -Wall -Wextra -Werror -shared \
+    -I"$sdk/usr/include/gstreamer-1.0" -I"$sdk/usr/include/glib-2.0" \
+    -I"$sdk/usr/lib64/glib-2.0/include" -L"$sdk/usr/lib64" -L"$encoder" \
+    -Wl,-z,defs,-z,relro,-z,now,-rpath,'$ORIGIN' \
+    -Wl,-rpath-link,"$sdk/usr/lib64:$sdk/lib64:$encoder" \
+    marble-h264-compat.c -l:libgstmarbleh264.so -lgstreamer-1.0 \
+    -o "$encoder/libgstmarbleh264compat.so"
+(
+    cd "$camera"
+    find . -type f ! -name SHA256SUMS -printf '%P\0' | sort -z | xargs -0 sha256sum > SHA256SUMS
+)
+printf '%s\n' 'adaptation-marble-camera owns the compiled marbleh264enc compatibility factory' \
+    >> receipts/build-provenance.txt
 
 for package in payload/*; do
     name=${package##*/}
@@ -79,7 +98,7 @@ awk -F '\t' '
     $2 == previous {print "Overlapping RPM file: " $0 > "/dev/stderr"; invalid=1}
     {previous=$2}
     $2 ~ /^\/usr\/lib64\/lib(EGL|GLESv2)/ ||
-    $2 ~ /silisili|marble-camera-viewfinder-v1|marble-camera-hal@\.service|ssh_host_|^\/var\/lib\/marble-efs-approved-backup|\.erofs$/ {
+    $2 ~ /silisili|marble-camera-viewfinder-v[12]|marble-volte-trial|wlan_mac[.]bin|marble-camera-hal@\.service|ssh_host_|^\/var\/lib\/marble-efs-approved-backup|\.erofs$/ {
         print "Forbidden RPM path: " $0 > "/dev/stderr"; invalid=1
     }
     END {exit invalid}

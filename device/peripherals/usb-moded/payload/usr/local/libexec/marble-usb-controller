@@ -1,0 +1,161 @@
+#!/bin/sh
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+
+state=/run/marble-usb-moded
+config=/etc/marble-usb-moded
+gadgets=/sys/kernel/config/usb_gadget
+gadget=$gadgets/g1
+udc=${MARBLE_USB_MODED_UDC:-a600000.dwc3}
+role=/sys/class/usb_role/a600000.ssusb-role-switch/role
+
+die() { echo "marble-usb-controller: $*" >&2; exit 1; }
+
+check_free_udc() {
+    for file in "$gadgets"/*/UDC; do
+        [ -f "$file" ] || continue
+        [ "$(cat "$file")" != "$udc" ] || die "$udc is owned by ${file%/UDC}"
+    done
+}
+
+set_ecm_mac() {
+    printf '02:00:00:4d:00:01\n' > "$gadget/functions/ecm.usb0/host_addr"
+    printf '02:00:00:4d:00:02\n' > "$gadget/functions/ecm.usb0/dev_addr"
+}
+
+prepare() {
+    [ -f "$config/enabled" ] && [ ! -e "$state/fallback" ] || die "controller is disabled"
+    [ -x /usr/local/libexec/marble-dropbearmulti ] || die "recovery Dropbear is missing"
+    [ -s /root/.ssh/authorized_keys ] || die "root USB SSH key is missing"
+    test -d "$gadgets" || die "configfs gadget subsystem is missing"
+    for second in 1 2 3 4 5 6 7 8 9 10; do
+        if [ -r "$role" ] && [ "$(cat "$role")" = none ]; then
+            printf 'device\n' > "$role"
+        fi
+        [ ! -d "/sys/class/udc/$udc" ] || break
+        sleep 1
+    done
+    [ -d "/sys/class/udc/$udc" ] || die "missing UDC $udc"
+    check_free_udc
+    install -d -m 0700 /var/lib/marble-usb-ecm
+    host_key=/var/lib/marble-usb-ecm/host-key
+    if [ ! -s "$host_key" ]; then
+        /usr/local/libexec/marble-dropbearmulti dropbearkey -t ed25519 -f "$host_key"
+    fi
+
+    mkdir -p "$state"
+    if [ ! -e "$state/owned" ]; then
+        mkdir "$gadget" || die "g1 exists outside this controller"
+        touch "$state/owned"
+    fi
+    mkdir "$gadget/configs/b.1" "$gadget/strings/0x409" "$gadget/functions/ecm.usb0"
+    printf 'Marble Sailfish\n' > "$gadget/strings/0x409/product"
+    printf 'Sailfish OS\n' > "$gadget/strings/0x409/manufacturer"
+    printf 'marble-sailfish\n' > "$gadget/strings/0x409/serialnumber"
+    set_ecm_mac
+
+    # Buteo 0.9.14 publishes legacy FunctionFS descriptors.
+    printf '0\n' > "$gadget/os_desc/use"
+}
+
+cleanup() {
+    [ -e "$state/owned" ] || return 0
+    [ -d "$gadget" ] || die "owned g1 disappeared"
+    if [ -n "$(cat "$gadget/UDC")" ]; then printf '\n' > "$gadget/UDC"; fi
+    /usr/local/libexec/marble-usb-moded/systemctl-user stop buteo-mtp.service || :
+    if grep -q ' /dev/mtp functionfs ' /proc/mounts; then umount /dev/mtp; fi
+    for link in "$gadget/configs/b.1/"* "$gadget/os_desc/b.1"; do
+        if [ -L "$link" ]; then rm "$link"; fi
+    done
+    for dir in "$gadget/functions/"* "$gadget/configs/b.1" "$gadget/strings/0x409"; do
+        if [ -d "$dir" ]; then rmdir "$dir"; fi
+    done
+    # This GKI keeps a global android_device pointer to the first configfs
+    # gadget. Leave the empty gadget alive until reboot so rescue can enumerate.
+    test -z "$(cat "$gadget/UDC")"
+}
+
+rescue_setup() {
+    # A boot without g1 uses the original independent recovery gadget.
+    if [ ! -e "$state/owned" ]; then exec /usr/local/libexec/marble-usb-ecm-setup; fi
+    [ -e "$state/fallback" ] || die "recovery was not selected"
+    if systemctl is-active --quiet usb-moded.service; then die "usb-moded is still active"; fi
+
+    # Qualcomm's android_setup() uses the first gadget's global state.
+    # Rebind the first gadget with the recovery functions after cleanup.
+    if [ -z "$(cat "$gadget/UDC")" ]; then
+        check_free_udc
+        mkdir -p "$gadget/strings/0x409" "$gadget/configs/b.1" \
+            "$gadget/functions/acm.GS0" "$gadget/functions/ecm.usb0"
+        printf '0x18d1\n' > "$gadget/idVendor"
+        printf '0xd001\n' > "$gadget/idProduct"
+        printf '0xef\n' > "$gadget/bDeviceClass"
+        printf '0x02\n' > "$gadget/bDeviceSubClass"
+        printf '0x01\n' > "$gadget/bDeviceProtocol"
+        printf 'Marble Sailfish recovery\n' > "$gadget/strings/0x409/product"
+        printf 'Sailfish OS\n' > "$gadget/strings/0x409/manufacturer"
+        printf 'marble-sailfish\n' > "$gadget/strings/0x409/serialnumber"
+        set_ecm_mac
+        for function in acm.GS0 ecm.usb0; do
+            [ -L "$gadget/configs/b.1/$function" ] ||
+                ln -s "$gadget/functions/$function" "$gadget/configs/b.1/$function"
+        done
+        printf '%s\n' "$udc" > "$gadget/UDC"
+    fi
+    [ "$(cat "$gadget/UDC")" = "$udc" ]
+    [ -L "$gadget/configs/b.1/acm.GS0" ]
+    [ "$(cat "$gadget/functions/ecm.usb0/ifname")" = usb0 ]
+    ip link set dev usb0 up
+    ip address replace 192.168.231.1/30 dev usb0
+}
+
+check_network() {
+    [ "$(cat "$gadget/UDC")" = "$udc" ] &&
+        [ -L "$gadget/configs/b.1/ecm.usb0" ] &&
+        [ "$(cat "$gadget/functions/ecm.usb0/ifname")" = usb0 ] &&
+        ip -o -4 addr show dev usb0 | grep -Fq ' inet 192.168.231.1/30 ' ||
+        die "the expected ECM interface and IPv4 address are unavailable"
+}
+
+fallback() {
+    mkdir -p "$state"
+    (
+        flock -x 9
+        if [ "${1:-}" = trial ] && [ -e "$config/confirmed" ]; then exit 0; fi
+        if [ -e "$state/fallback" ] && systemctl is-active --quiet marble-usb-ecm.service; then exit 0; fi
+        touch "$state/fallback"
+        systemctl stop usb-moded.service marble-usb-developer-ssh.service marble-usb-developer-dhcp.service
+        check_free_udc
+        systemctl start marble-usb-ecm.service
+        systemctl is-active --quiet marble-usb-ecm.service
+        systemctl is-active --quiet marble-usb-ecm-dhcp.service
+    ) 9>"$state/switch.lock"
+}
+
+confirm() {
+    set -- ${SSH_CONNECTION:-}
+    [ "$#" -eq 4 ] && [ "$1" = 192.168.231.2 ] &&
+        [ "$3" = 192.168.231.1 ] && [ "$4" = 2222 ] ||
+        die "confirm from authenticated Developer Mode USB SSH"
+    (
+        flock -x 9
+        [ -f "$config/enabled" ] && [ ! -e "$state/fallback" ] || die "the trial is inactive"
+        check_network
+        for unit in usb-moded.service marble-usb-developer-ssh.service marble-usb-developer-dhcp.service; do
+            systemctl is-active --quiet "$unit" || die "$unit is inactive"
+        done
+        touch "$config/confirmed"
+    ) 9>"$state/switch.lock"
+}
+
+case "${1:-}" in
+    prepare) prepare ;;
+    cleanup) cleanup ;;
+    check-network) check_network ;;
+    rescue-setup) rescue_setup ;;
+    fallback) fallback ;;
+    trial-expired) fallback trial ;;
+    confirm) confirm ;;
+    *) die "unknown controller operation" ;;
+esac

@@ -1,0 +1,11 @@
+[Unit]
+Description=Exercise Marble USB and MDM with real guest services
+Wants=usb-moded.service mce.service init-done.service marble-camera-hal.socket systemd-logind.service
+After=usb-moded.service mce.service init-done.service marble-camera-hal.socket systemd-logind.service
+
+[Service]
+Type=oneshot
+ExecStart=/var/lib/marble-usb-qemu/guest.sh
+StandardOutput=journal+console
+StandardError=journal+console
+TimeoutStartSec=240

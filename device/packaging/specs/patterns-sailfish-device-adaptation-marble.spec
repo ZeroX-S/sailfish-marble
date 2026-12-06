@@ -1,6 +1,6 @@
 Name: patterns-sailfish-device-adaptation-marble
 Version: 1.0
-Release: 1.marble1
+Release: 2.marble1
 Summary: Marble hardware adaptation package pattern
 License: MIT
 BuildArch: noarch
@@ -16,6 +16,7 @@ Requires: adaptation-marble-audio
 Requires: adaptation-marble-modem
 Requires: adaptation-marble-gnss
 Requires: adaptation-marble-camera
+Requires: adaptation-marble-usb-moded
 Requires: adaptation-marble-fingerprint
 Requires: marble-droidmedia
 Requires: gstreamer1.0-droid

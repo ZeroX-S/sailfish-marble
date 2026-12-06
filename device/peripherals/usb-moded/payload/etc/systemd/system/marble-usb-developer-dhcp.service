@@ -1,0 +1,13 @@
+[Unit]
+Description=Single-host DHCP for Marble Developer Mode
+PartOf=usb-moded.service
+ConditionPathExists=!/run/marble-usb-moded/fallback
+
+[Service]
+Type=simple
+RuntimeDirectory=marble-usb-developer-dhcp
+ExecStartPre=/usr/local/libexec/marble-usb-controller check-network
+ExecStartPre=/usr/bin/touch /run/marble-usb-developer-dhcp/leases
+ExecStart=/usr/sbin/udhcpd -f /etc/marble-usb-developer-udhcpd.conf
+Restart=on-failure
+RestartSec=2s

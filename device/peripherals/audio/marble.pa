@@ -1,12 +1,17 @@
 .fail
 load-module module-device-restore
+.ifexists module-meego-parameters.so
 load-module module-meego-parameters cache=1 directory=/var/lib/nemo-pulseaudio-parameters initial_mode=ihf use_voice=false
+.endif
 load-module module-meego-mainvolume virtual_stream=false unmute_delay=600
 load-module module-match table=/etc/pulse/x-maemo-match.table key=application.name
 load-module module-stream-restore-nemo restore_device=no restore_volume=yes restore_muted=no route_table=/etc/pulse/x-maemo-route.table fallback_table=/etc/pulse/x-maemo-stream-restore.table sink_volume_table=/etc/pulse/x-maemo-sink-volume.table use_voice=false
 load-module module-card-restore
 load-module module-augment-properties
 load-module module-switch-on-port-available
+.ifexists module-marble-voicecall.so
+load-module module-marble-voicecall
+.endif
 load-module module-udev-detect use_ucm=1 tsched=0
 load-module module-native-protocol-unix
 load-module module-dbus-protocol

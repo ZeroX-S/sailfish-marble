@@ -15,6 +15,7 @@ enable marble-fingerprint-ready.path
 enable marble-droidmedia-codec.socket
 disable marble-droidmedia-ipc-audit.socket
 enable marble-cpu-governor.service
+enable marble-suspend-config.service
 enable connman.service
 enable dbus.service
 enable dsme.service

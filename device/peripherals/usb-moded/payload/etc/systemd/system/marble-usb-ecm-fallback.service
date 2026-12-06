@@ -1,0 +1,9 @@
+[Unit]
+Description=Return the Marble USB controller to recovery ECM
+ConditionPathExists=/run/marble-hardware
+ConditionPathExists=/etc/marble-usb-moded/enabled
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/marble-usb-controller fallback
+TimeoutStartSec=90

@@ -14,10 +14,14 @@ struct stream {
     bool voice;
     bool started;
     unsigned writes;
+    unsigned reads;
+    unsigned frame_bytes;
+    const char *route;
 };
 
 static atomic_uint refs;
 static atomic_uint live_voice;
+static atomic_uint live_streams;
 
 static void log_pal(const char *format, ...)
 {
@@ -42,13 +46,26 @@ int32_t pal_init(void)
 
 void pal_deinit(void)
 {
-    assert(atomic_fetch_sub(&refs, 1) > 0);
+    unsigned count = atomic_fetch_sub(&refs, 1);
+    assert(count > 0);
+    if (count == 1) {
+        assert(atomic_load(&live_streams) == 0);
+        log_pal("PAL_CLEAN pid=%ld\n", (long) getpid());
+    }
 }
 
-static bool pair_ok(const struct pal_device *dev, bool speaker)
+static const char *pair_name(const struct pal_device *dev)
 {
-    return dev[0].id == (speaker ? PAL_DEVICE_IN_SPEAKER_MIC : PAL_DEVICE_IN_HANDSET_MIC) &&
-           dev[1].id == (speaker ? PAL_DEVICE_OUT_SPEAKER : PAL_DEVICE_OUT_HANDSET) &&
+    const char *name = NULL;
+    if (dev[0].id == PAL_DEVICE_IN_HANDSET_MIC && dev[1].id == PAL_DEVICE_OUT_HANDSET)
+        name = "handset";
+    if (dev[0].id == PAL_DEVICE_IN_SPEAKER_MIC && dev[1].id == PAL_DEVICE_OUT_SPEAKER)
+        name = "speaker";
+    if (dev[0].id == PAL_DEVICE_IN_WIRED_HEADSET && dev[1].id == PAL_DEVICE_OUT_WIRED_HEADSET)
+        name = "wired_headset";
+    if (dev[0].id == PAL_DEVICE_IN_HANDSET_MIC && dev[1].id == PAL_DEVICE_OUT_WIRED_HEADPHONE)
+        name = "wired_headphone";
+    assert(name &&
            dev[0].config.sample_rate == 48000 && dev[1].config.sample_rate == 48000 &&
            dev[0].config.bit_width == 16 && dev[1].config.bit_width == 16 &&
            dev[0].config.ch_info.channels == 1 && dev[1].config.ch_info.channels == 2 &&
@@ -56,7 +73,8 @@ static bool pair_ok(const struct pal_device *dev, bool speaker)
            dev[1].config.ch_info.ch_map[0] == PAL_CHMAP_CHANNEL_FL &&
            dev[1].config.ch_info.ch_map[1] == PAL_CHMAP_CHANNEL_FR &&
            dev[0].config.aud_fmt_id == PAL_AUDIO_FMT_PCM_S16_LE &&
-           dev[1].config.aud_fmt_id == PAL_AUDIO_FMT_PCM_S16_LE;
+           dev[1].config.aud_fmt_id == PAL_AUDIO_FMT_PCM_S16_LE);
+    return name;
 }
 
 int32_t pal_stream_open(struct pal_stream_attributes *attrs, uint32_t count,
@@ -69,18 +87,38 @@ int32_t pal_stream_open(struct pal_stream_attributes *attrs, uint32_t count,
     s->voice = attrs->type == PAL_STREAM_VOICE_CALL;
     if (s->voice) {
         uint32_t vsid = attrs->info.voice_call_info.VSID;
-        bool speaker = dev[1].id == PAL_DEVICE_OUT_SPEAKER;
         assert(atomic_fetch_add(&live_voice, 1) == 0);
         assert(atomic_load(&refs) == 2 && attrs->direction == PAL_AUDIO_INPUT_OUTPUT && count == 2);
         assert(vsid == 0x11C05000 || vsid == 0x11DC5000);
-        assert(attrs->info.voice_call_info.tty_mode == PAL_TTY_OFF && pair_ok(dev, speaker));
+        assert(attrs->info.voice_call_info.tty_mode == PAL_TTY_OFF);
         assert(memcmp(&attrs->in_media_config, &dev[0].config, sizeof(dev[0].config)) == 0);
         assert(memcmp(&attrs->out_media_config, &dev[1].config, sizeof(dev[1].config)) == 0);
-        log_pal("VOICE_OPEN %08X %s pid=%ld\n", vsid, speaker ? "speaker" : "handset", (long) getpid());
+        log_pal("VOICE_OPEN %08X %s pid=%ld tx=%d rx=%d\n",
+                vsid, pair_name(dev), (long) getpid(), dev[0].id, dev[1].id);
     } else {
-        assert(count == 1 && attrs->type == PAL_STREAM_DEEP_BUFFER && dev[0].id == PAL_DEVICE_OUT_SPEAKER);
-        log_pal("MEDIA_OPEN pid=%ld\n", (long) getpid());
+        assert(count == 1 && attrs->type == PAL_STREAM_DEEP_BUFFER);
+        bool output = attrs->direction == PAL_AUDIO_OUTPUT;
+        const struct pal_media_config *config = output ? &attrs->out_media_config : &attrs->in_media_config;
+        assert(output || attrs->direction == PAL_AUDIO_INPUT);
+        switch (dev[0].id) {
+            case PAL_DEVICE_OUT_SPEAKER: assert(output); s->route = "speaker"; break;
+            case PAL_DEVICE_OUT_WIRED_HEADPHONE: assert(output); s->route = "headphones"; break;
+            case PAL_DEVICE_OUT_WIRED_HEADSET: assert(output); s->route = "headset"; break;
+            case PAL_DEVICE_IN_HANDSET_MIC: assert(!output); s->route = "handset_mic"; break;
+            case PAL_DEVICE_IN_WIRED_HEADSET: assert(!output); s->route = "headset_mic"; break;
+            default: abort();
+        }
+        unsigned channels = dev[0].id == PAL_DEVICE_IN_WIRED_HEADSET ? 1 : 2;
+        assert(config->sample_rate == 48000 && config->aud_fmt_id == PAL_AUDIO_FMT_PCM_S16_LE);
+        assert(config->bit_width == 16 && config->ch_info.channels == channels);
+        assert(config->ch_info.ch_map[0] == PAL_CHMAP_CHANNEL_FL);
+        assert(channels == 1 || config->ch_info.ch_map[1] == PAL_CHMAP_CHANNEL_FR);
+        assert(memcmp(config, &dev[0].config, sizeof(*config)) == 0);
+        s->frame_bytes = channels * 2;
+        log_pal("MEDIA_OPEN route=%s device=%d rate=48000 width=16 ch=%u pid=%ld\n",
+                s->route, dev[0].id, channels, (long) getpid());
     }
+    atomic_fetch_add(&live_streams, 1);
     *handle = (pal_stream_handle_t *) s;
     return 0;
 }
@@ -111,6 +149,7 @@ int32_t pal_stream_close(pal_stream_handle_t *handle)
         assert(atomic_fetch_sub(&live_voice, 1) == 1);
     log_pal("%s_CLOSE\n", s->voice ? "VOICE" : "MEDIA");
     free(s);
+    assert(atomic_fetch_sub(&live_streams, 1) > 0);
     return 0;
 }
 
@@ -134,9 +173,8 @@ int32_t pal_stream_set_mute(pal_stream_handle_t *handle, bool mute)
 int32_t pal_stream_set_device(pal_stream_handle_t *handle, uint32_t count, struct pal_device *dev)
 {
     const struct stream *s = (const void *) handle;
-    bool speaker = dev[1].id == PAL_DEVICE_OUT_SPEAKER;
-    assert(s->voice && s->started && count == 2 && pair_ok(dev, speaker));
-    log_pal("VOICE_ROUTE %s\n", speaker ? "speaker" : "handset");
+    assert(s->voice && s->started && count == 2);
+    log_pal("VOICE_ROUTE %s tx=%d rx=%d\n", pair_name(dev), dev[0].id, dev[1].id);
     return 0;
 }
 
@@ -148,20 +186,31 @@ int32_t pal_stream_set_buffer_size(pal_stream_handle_t *handle,
     return 0;
 }
 
+static void pace(const struct stream *s, size_t bytes)
+{
+    uint64_t ns = 1000000000ull * bytes / (48000 * s->frame_bytes);
+    struct timespec duration = { .tv_sec = ns / 1000000000, .tv_nsec = ns % 1000000000 };
+    nanosleep(&duration, NULL);
+}
+
 ssize_t pal_stream_write(pal_stream_handle_t *handle, struct pal_buffer *buffer)
 {
     struct stream *s = (void *) handle;
-    struct timespec duration = { .tv_nsec = (long) (1000000000ull * buffer->size / (48000 * 4)) };
     assert(!s->voice);
-    nanosleep(&duration, NULL);
+    pace(s, buffer->size);
     if (s->writes++ % 10 == 0)
-        log_pal("MEDIA_WRITE bytes=%zu voice=%u\n", buffer->size, atomic_load(&live_voice));
+        log_pal("MEDIA_WRITE bytes=%zu voice=%u route=%s\n",
+                buffer->size, atomic_load(&live_voice), s->route);
     return (ssize_t) buffer->size;
 }
 
 ssize_t pal_stream_read(pal_stream_handle_t *handle, struct pal_buffer *buffer)
 {
-    (void) handle;
+    struct stream *s = (void *) handle;
+    assert(!s->voice);
+    pace(s, buffer->size);
     memset(buffer->buffer, 0, buffer->size);
+    if (s->reads++ % 10 == 0)
+        log_pal("MEDIA_READ bytes=%zu route=%s\n", buffer->size, s->route);
     return (ssize_t) buffer->size;
 }

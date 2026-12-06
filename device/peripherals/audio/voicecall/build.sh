@@ -24,7 +24,7 @@ set -- "${CC:-cc}" --sysroot="$root" -B"$root/usr/lib64/" -std=gnu11 -D_GNU_SOUR
 "$@" -fPIC -shared -DPA_MODULE_NAME=module_marble_voicecall -DPACKAGE='"pulseaudio"' \
     -DHAVE_ATOMIC_BUILTINS -DHAVE_ATOMIC_BUILTINS_MEMORY_MODEL -DHAVE_BYTESWAP_H \
     -isystem "$build/nemo/src/common/include" -isystem "$pal_headers" \
-    "$source/module-marble-voicecall.c" "$source/pal-voice.c" \
+    "$source/module-marble-voicecall.c" "$source/pal-voice.c" "$source/marble-jack.c" \
     -Wl,-rpath,/usr/lib64/marble-audioreach:/usr/lib64/pulseaudio:/usr/lib64/pulse-17.0/modules \
     -L"$pulsedir" -L"$nemolibs" -L"$pal" \
     -lpal -lmeego-common -l:libpulsecore-17.0.so -l:libpulsecommon-17.0.so \

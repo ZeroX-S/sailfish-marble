@@ -2,7 +2,7 @@
 set -euo pipefail
 scripts=$(cd -- "$(dirname -- "$0")" && pwd)
 project=$(cd "$scripts/../.." && pwd)
-output=$project/work/builds/marble-rootfs-v1
+output=$project/work/builds/marble-rootfs-v2
 (
     cd "$output"
     shasum -a 256 -c SHA256SUMS
@@ -10,14 +10,14 @@ output=$project/work/builds/marble-rootfs-v1
 hal=$project/work/builds/standalone-hal-v1
 firmware=$project/work/builds/cross-device-core-v1/fixtures
 scratch=$(mktemp -d "$output/.qemu.XXXXXX")
-work=/var/lib/marble-hadk/build-p8-packaging
+work=/var/lib/marble-hadk/build-p11-packaging
 job=$(limactl shell marble-hadk -- mktemp -d "$work/hvf.XXXXXX")
 trap 'limactl shell marble-hadk -- sudo python3 -c "import shutil,sys; shutil.rmtree(sys.argv[1])" "$job"; python3 -c "import shutil,sys; shutil.rmtree(sys.argv[1])" "$scratch"' EXIT
 tar_pipe() {
     COPYFILE_DISABLE=1 tar --no-xattrs --no-acls -C "$1" -cf - "${@:2}" |
         limactl shell marble-hadk -- tar -xf - -C "$job"
 }
-tar_pipe "$output" sailfish-marble-5.3.0.22-rootfs.tar.zst
+tar_pipe "$output" sailfish-marble-5.3.0.22-v2-rootfs.tar.zst
 tar_pipe "$output/evidence" marble-packages.txt graphics.sha256 graphics-links.txt
 tar_pipe "$hal" marble-hal.erofs marble-hal.verity marble-hal.manifest SHA256SUMS
 tar_pipe "$firmware" modem_a.vfat bluetooth_a.vfat dsp_a.ext4

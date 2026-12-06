@@ -10,6 +10,7 @@
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include "camera-led.h"
 
 enum { LISTENER = 3 };
 
@@ -102,19 +103,36 @@ int main(int argc, char **argv)
     int worker = start_worker(argv[2], &pid);
     if (worker < 0) return 1;
     bool ready = false, busy = false;
+    int peer = -1;
+    struct camera_led led = {.root = getenv("MARBLE_CAMERA_LED_ROOT")};
+    if (!led.root) led.root = "/sys/class/leds";
     int result = 0;
     for (;;) {
         struct pollfd fds[] = {
             {.fd = signals, .events = POLLIN},
             {.fd = busy ? -1 : LISTENER, .events = POLLIN},
             {.fd = worker, .events = POLLIN},
+            {.fd = peer, .events = POLLRDHUP},
         };
-        int rc = poll(fds, 3, -1);
+        int timeout = -1;
+        if (led.mode) {
+            int64_t expires = led.next;
+            if (led.mode == 'T') expires += TORCH_MS - TORCH_REFRESH_MS;
+            int64_t remaining = expires - monotonic_ms();
+            timeout = remaining > 0 ? (int)remaining : 0;
+        }
+        int rc = poll(fds, peer >= 0 ? 4 : 3, timeout);
         if (rc < 0 && errno == EINTR) continue;
         if (fds[0].revents) break;
         if (rc < 0 || (fds[1].revents & (POLLERR | POLLHUP | POLLNVAL))) {
             result = 1;
             break;
+        }
+        if (!rc && led.mode) led_off(&led);
+        if (fds[3].revents) {
+            led_off(&led);
+            close(peer);
+            peer = -1;
         }
         if (fds[2].revents) {
             char state;
@@ -126,7 +144,16 @@ int main(int argc, char **argv)
                 ready = true;
                 fprintf(stderr, "marble_camera_worker=prewarmed\n");
             } else if (state == 'D' && ready && busy) {
+                led_off(&led);
+                if (peer >= 0) close(peer);
+                peer = -1;
                 busy = false;
+            } else if (ready && busy && (state == 'F' || state == 'T' || state == 'O')) {
+                if (peer >= 0) led_on(&led, state);
+                if (state == 'F' && send(worker, "A", 1, MSG_NOSIGNAL) != 1) {
+                    result = 1;
+                    break;
+                }
             } else {
                 result = 1;
                 break;
@@ -144,11 +171,14 @@ int main(int argc, char **argv)
         if (authorize(argv[1], client)) {
             /* The control queue also handles an early launch during pre-warm. */
             busy = handoff(worker, client);
-            if (!busy) result = 1;
+            if (busy) peer = client;
+            else result = 1;
         }
-        close(client);
+        if (peer != client) close(client);
         if (result) break;
     }
+    led_off(&led);
+    if (peer >= 0) close(peer);
     stop_worker(worker, pid);
     close(signals);
     return result;

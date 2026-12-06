@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-cd /var/lib/marble-hadk/build-camera-viewfinder
+cd /var/lib/marble-hadk/build-p10-camera-capture
 a=../android-source
 b=$a/prebuilts/runtime/mainline/runtime/sdk/android/arm64/lib
 r=root/fixture-android

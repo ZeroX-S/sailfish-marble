@@ -1,22 +1,31 @@
 #!/bin/sh
 # Run from the repository root after staging the install bundle.
 set -eu
-w=/var/lib/marble-hadk/build-camera-viewfinder
-p=work/builds/camera-viewfinder-v2
+w=/var/lib/marble-hadk/build-p10-camera-capture
+p=work/builds/camera-capture-v3
 q=$(mktemp -d "$p/.qemu-hvf.XXXXXX")
 e=$p/evidence
 mkdir -p "$e"
-trap 'rm -f "$q/root.img" "$q/Image"; rmdir "$q"' 0
+cleanup() {
+    rm -f "$q/root.img" "$q/Image"
+    rmdir "$q"
+    limactl shell marble-hadk -- sudo rm -f "$w/hvf-v3.img"
+}
+trap cleanup 0
 v=device/peripherals/camera/viewfinder
-COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C "$v" verify |
+COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C "$v" verify camera-wire.h |
     limactl shell marble-hadk -- tar -xf - -C "$w"
-COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C work/builds --exclude='*/.qemu-hvf.*' camera-viewfinder-v2 |
+COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C work/builds --exclude='*/.qemu-hvf.*' --exclude='*/evidence' camera-capture-v3 |
     limactl shell marble-hadk -- sudo tar -xf - -C "$w/root/opt"
-limactl shell marble-hadk -- sudo sh -c 'cd /var/lib/marble-hadk/build-camera-viewfinder &&
+limactl shell marble-hadk -- sudo mkdir -p "$w/root/opt/capture-codecs"
+COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C work/builds/marble-hardening-v1/rpms . |
+    limactl shell marble-hadk -- sudo tar -xf - -C "$w/root/opt/capture-codecs"
+limactl shell marble-hadk -- sudo sh -c 'cd /var/lib/marble-hadk/build-p10-camera-capture &&
     sh verify/setup-fixture.sh && sh verify/check-probe.sh && sh verify/build-checks.sh &&
-    sh verify/prepare-guest.sh && truncate -s 2200M hvf-v2.img &&
-    mkfs.ext4 -q -F -d root hvf-v2.img && chmod 644 hvf-v2.img' > "$e/lima-fixture.log" 2>&1
-limactl copy marble-hadk:"$w/hvf-v2.img" "$q/root.img"
+    sh verify/build-hvf-encoder.sh &&
+    sh verify/prepare-guest.sh && truncate -s 2200M hvf-v3.img &&
+    mkfs.ext4 -q -F -d root hvf-v3.img && chmod 644 hvf-v3.img' > "$e/lima-fixture.log" 2>&1
+limactl copy marble-hadk:"$w/hvf-v3.img" "$q/root.img"
 limactl copy marble-hadk:/var/lib/marble-hadk/marble-core-pidns/arch/arm64/boot/Image "$q/Image"
 export TMPDIR="$PWD/$q"
 . device/peripherals/camera/run-timeout.sh
@@ -30,7 +39,7 @@ boot() {
 boot 90 off marble-check.service marble.seed > "$e/qemu-hvf-seed.log" 2>&1
 grep -q '^qemu_preinstalled=passed' "$e/qemu-hvf-seed.log"
 rc=0
-boot 195 on multi-user.target '' > "$e/qemu-hvf.log" 2>&1 || rc=$?
+boot 300 on multi-user.target "${MARBLE_CAMERA_QEMU_APPEND:-marble.geometry}" > "$e/qemu-hvf.log" 2>&1 || rc=$?
 python3 - "$e" <<'PY'
 import base64
 from pathlib import Path
@@ -38,6 +47,9 @@ import re
 import sys
 
 evidence = Path(sys.argv[1])
+for name in ("rear-still.jpg", "front-still.jpg", "rear-flash.jpg", "rear-landscape.jpg",
+             "front-landscape.jpg", "recording.mp4", "recording-openh264.mp4"):
+    (evidence / name).unlink(missing_ok=True)
 log = evidence / "qemu-hvf.log"
 text = log.read_text(errors="replace")
 for match in re.finditer(r"^evidence_begin=([\w.-]+)\n([A-Za-z0-9+/=\n]+)\nevidence_end=\1$", text, re.M):
@@ -47,4 +59,5 @@ log.write_text(text)
 PY
 tail -25 "$e/qemu-hvf.log"
 test "$rc" -eq 0
-grep -q '^qemu_viewfinder_v2=passed' "$e/qemu-hvf.log"
+grep -q '^qemu_capture_v3=passed' "$e/qemu-hvf.log"
+python3 "$v/verify/verify-artifacts.py" "$e" > "$e/media-artifacts.txt"

@@ -14,6 +14,7 @@ units = "usr/lib/systemd/system"
 std = "proper-v1/marble-std-v1"
 hard = "marble-hardening-v1"
 config = "droid-config-marble"
+usb = "adaptation-marble-usb-moded"
 kmods = "droid-hal-marble-kernel-modules"
 owners = {}
 sources = {}
@@ -41,6 +42,9 @@ def vendor_path(path):
     if path.startswith("etc/modprobe.d/"):
         # Sailfish kmod 29 uses /lib/modprobe.d on this non-usrmerged root.
         return "lib/" + path.removeprefix("etc/")
+    if path in ("etc/udev/rules.d/96-marble-jack.rules", "etc/udev/rules.d/99-marble-haptics-fifo.rules"):
+        # Sailfish uses /lib/udev for stock rules and /etc/udev for local overrides.
+        return path
     for prefix in ("systemd/", "udev/rules.d/", "modules-load.d/", "sysctl.d/"):
         if path.startswith(f"etc/{prefix}"):
             return "usr/lib/" + path.removeprefix("etc/")
@@ -51,7 +55,10 @@ def add(package, source, target, replace=False, content=None):
     target = vendor_path(target)
     if target.startswith(("usr/lib64/libEGL", "usr/lib64/libGLESv2")):
         raise ValueError(f"Protected Mesa path: {target}")
-    if any(part in target.lower() for part in ("silisili", "viewfinder-v1", "vpu20", "ssh_host_", "approved-backup")):
+    if any(part in target.lower() for part in (
+        "silisili", "viewfinder-v1", "viewfinder-v2", "vpu20", "ssh_host_",
+        "approved-backup", "wlan_mac.bin", "marble-volte-trial",
+    )):
         raise ValueError(f"Excluded path: {target}")
     destination = out / "payload" / package / target
     if target in owners and (not replace or owners[target] != package):
@@ -101,6 +108,12 @@ def files(package, base, names, target):
         add(package, base / name, f"{target}/{name}")
 
 
+def listed_payload(package, name, manifest, replace=False):
+    base = bundle(name)
+    for target in (base.parent / manifest).read_text().splitlines():
+        add(package, base / target, target, replace=replace)
+
+
 def checksum_tree(folder):
     manifest = folder / "SHA256SUMS"
     manifest.write_text("".join(
@@ -114,8 +127,16 @@ for path in sorted(bundle(std).rglob("*")):
     if path.is_dir() and not path.is_symlink():
         continue
     relative = path.relative_to(bundle(std)).as_posix()
+    if relative.endswith("/wlan_mac.bin") or relative in {
+        "etc/profiled/90-marble-haptics.ini",
+        "etc/systemd/system/usb-moded.service.d/90-marble-ecm.conf",
+        "etc/connman/firewall.d/90-marble-usb0.conf",
+    }:
+        continue
     if relative.startswith(("lib/modules/", "etc/modules-load.d/", "etc/modprobe.d/")):
         package = kmods
+    elif any(key in relative for key in ("marble-usb-ecm", "marble-dropbearmulti", "marble-busybox")):
+        package = usb
     elif relative.startswith(("marble-gpu/", "marble-direct-qt/", "etc/ld.so.conf.d/", "etc/systemd/user/lipstick", "etc/sailjail/")):
         package = adapt("graphics")
     elif any(key in relative for key in ("ffmemless", "/ngfd", "90-marble-haptics")):
@@ -130,11 +151,6 @@ for path in sorted(bundle(std).rglob("*")):
         edit(destination, "theme_icon_subdir='z1.75'", "theme_icon_subdir='z1.0'")
     if relative == "etc/sysconfig/ngfd":
         edit(destination, "NGF_PLUGIN_PATH=/usr/lib64/ngf", "NGF_PLUGIN_PATH=/usr/lib64/marble-ngf")
-    if relative.endswith("/marble-usb-ecm.service"):
-        edit(destination, "[Unit]\n", "[Unit]\nConditionPathExists=/root/.ssh/authorized_keys\n")
-    if relative.endswith("/usb-moded.service.d/90-marble-ecm.conf"):
-        edit(destination, "ConditionPathExists=!/run/marble-hardware",
-             "ConditionPathExists=|!/run/marble-hardware\nConditionPathExists=|!/root/.ssh/authorized_keys")
     if relative.endswith("marble-wayland-client.inc"):
         edit(destination, "# The main-thread Qt Quick loop pairs rendering and Wayland dispatch.\n", "")
         edit(destination, "QSG_RENDER_LOOP=basic", "QSG_RENDER_LOOP=threaded")
@@ -164,6 +180,31 @@ tree(audio, bundle("voicecall-audio-v1"), "")
 add(audio, "../../lib/firmware/acdbdata/ukee_mtp", "etc/acdbdata/ukee_mtp")
 add(audio, "../../algs/mainvolume/ihf", "var/lib/nemo-pulseaudio-parameters/modes/ihf/mainvolume")
 add(audio, p1 / "usr/share/marble-peripherals/96-ukee.conf", f"{units}/marble-hw-prep.service.d/96-ukee.conf")
+listed_payload(audio, "audio-wired-v1", "FILES", replace=True)
+
+listed_payload(usb, "usb-moded-v1", "payload.list")
+# The v5 initramfs probes the hyphenated spelling; Sailfish ships usb_moded.
+add(usb, "usb_moded", "usr/sbin/usb-moded")
+add(usb, None, "etc/marble-usb-moded/enabled", content="")
+controller = out / "payload" / usb / "usr/local/libexec/marble-usb-controller"
+# Provision the host key on first use even before a user enrolls a login key.
+# Both Dropbear services still require public-key authentication.
+edit(controller, '    [ -s /root/.ssh/authorized_keys ] || die "root USB SSH key is missing"\n', "")
+camera_policy = out / "payload" / usb / "usr/share/sailfish-policy/camera_devices.conf"
+# The control file tracks group read across socket recreation. The helper
+# translates that bit to the read/write permission required by AF_UNIX.
+edit(camera_policy, "/run/marble-camera-mdm/camera-access\n",
+     "/usr/share/jolla-camera/marble.sock\n/run/marble-camera-mdm/camera-access\n")
+
+haptics = adapt("haptics")
+haptics_fix = bundle("haptics-fix-v1")
+haptics_module = f"lib/modules/{kernel}/extra/marble/qcom-hv-haptics.ko"
+add(kmods, haptics_fix / haptics_module, haptics_module, replace=True)
+tree(haptics, haptics_fix, "", lambda path: path != haptics_module, replace=True)
+
+suspend = bundle("suspend-fix-v1")
+tree(config, suspend / "lib", "lib", replace=True)
+tree(adapt("power"), suspend / "usr", "usr")
 add(adapt("haptics"), "/etc/marble-ffmemless.ini", "usr/share/ngfd/plugins.d/90-marble-ffmemless.ini")
 for plugin in ("callstate", "canberra", "dbus", "devicelock", "gst", "mce", "null", "profile",
                "resource", "route", "streamrestore", "tonegen", "transform"):
@@ -281,31 +322,24 @@ with (out / "payload" / gnss / units / "marble-geoclue@.service").open("a") as s
     stream.write("\n[Install]\nWantedBy=marble-radio-hal.service\nDefaultInstance=100000\n")
 
 camera = adapt("camera")
-cv2 = bundle("camera-viewfinder-v2", "camera")
-camera_root = "usr/libexec/marble-camera-viewfinder-v2/camera"
-tree(camera, cv2, camera_root, lambda path: not path.endswith("SHA256SUMS"))
-add(camera, bundle(hard) / "dispatch-camera", f"{camera_root}/dispatch-camera", replace=True)
-for name in ("serve.sh", "probe-camera-frame-safe.sh", "probe-camera-frames.sh", "probe-native-camera-stage.sh"):
-    path = out / "payload" / camera / camera_root / name
-    edit(path, "#!/bin/sh\n", "#!/bin/sh\nexport ANDROID_I18N_ROOT=/system\n")
-    data = path.read_text().replace("/usr/libexec/marble-camera-suspend-v1/camera", "$bundle/runtime")
-    path.write_text(data)
-for lib in ("libgstmarblecamera.so", "90-marble-ohm-policy.conf", "80-marble-camera.conf"):
-    add(camera, bundle("camera-viewfinder-v2", "integration") / lib, {
-        "libgstmarblecamera.so": "usr/lib64/gstreamer-1.0/libgstmarblecamera.so",
-        "90-marble-ohm-policy.conf": "etc/dbus-1/system.d/90-marble-ohm-policy.conf",
-        "80-marble-camera.conf": "var/lib/environment/nemo/80-marble-camera.conf",
-    }[lib])
-for suffix in ("service", "socket"):
-    name = f"marble-camera-hal.{suffix}"
-    path = add(camera, bundle(hard) / name, f"{units}/{name}")
-    if suffix == "service":
-        edit(path, "[Unit]\n", "[Unit]\nConditionPathExists=/run/marble-hardware\n")
-        modules = bundle("camera-suspend-v1", "camera") / "modules.load"
-        sources[str(modules.relative_to(project))] = digest(modules)
-        module_args = " ".join(line.removesuffix(".ko") for line in modules.read_text().splitlines())
-        edit(path, "[Service]\n", "[Service]\nEnvironment=ANDROID_I18N_ROOT=/system\n"
-             f"ExecStartPre=/sbin/modprobe -a {module_args}\n")
+capture = bundle("camera-capture-v3", "")
+camera_root = "usr/libexec/marble-camera-capture-v3/camera"
+tree(camera, capture / "camera", camera_root, lambda path: not path.endswith("SHA256SUMS"))
+integration = capture / "integration"
+add(camera, integration / "libgstmarblecamera.so", "usr/lib64/gstreamer-1.0/libgstmarblecamera.so")
+add(camera, integration / "80-marble-camera.conf", "var/lib/environment/nemo/80-marble-camera.conf")
+add(camera, bundle("camera-viewfinder-v2", "integration") / "90-marble-ohm-policy.conf",
+    "etc/dbus-1/system.d/90-marble-ohm-policy.conf")
+add(camera, f"../../libexec/marble-camera-capture-v3/camera/openh264",
+    "usr/lib64/gstreamer-1.0/marble-openh264")
+add(camera, integration / "marble-camera-hal.socket", f"{units}/marble-camera-hal.socket")
+camera_service = add(camera, integration / "marble-camera-hal.service", f"{units}/marble-camera-hal.service")
+edit(camera_service, "[Unit]\n", "[Unit]\nConditionPathExists=/run/marble-hardware\n")
+modules = bundle("camera-suspend-v1", "camera") / "modules.load"
+sources[str(modules.relative_to(project))] = digest(modules)
+module_args = " ".join(line.removesuffix(".ko") for line in modules.read_text().splitlines())
+edit(camera_service, "[Service]\n", "[Service]\nEnvironment=ANDROID_I18N_ROOT=/system\n"
+     f"ExecStartPre=/sbin/modprobe -a {module_args}\n")
 camera_dir = out / "payload" / camera / camera_root
 for folder in (camera_dir, camera_dir / "runtime"):
     add(camera, None, f"{folder.relative_to(out / 'payload' / camera)}/SHA256SUMS", content="")

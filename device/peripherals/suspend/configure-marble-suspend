@@ -1,0 +1,57 @@
+#!/bin/sh
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+[ "$(uname -r)" = 5.10.245-gki-g992742f9cdcc ]
+mode=/sys/power/mem_sleep
+lpm=/sys/devices/system/cpu/qcom_lpm/parameters/sleep_disabled
+state=/run/marble-suspend-config
+selected() { sed -n 's/.*\[\([^]]*\)\].*/\1/p' "$mode"; }
+
+exec 9>/run/lock/marble-suspend.lock
+flock -w 5 -x 9
+
+restore()
+{
+    status=0
+    if [ -f "$state/lpm" ] && [ -e "$lpm" ] && [ "$(cat "$lpm")" = 0 ]; then
+        printf '%s\n' "$(cat "$state/lpm")" > "$lpm" || status=1
+    fi
+    if [ -f "$state/mode" ] && [ "$(selected)" = s2idle ]; then
+        printf '%s\n' "$(cat "$state/mode")" > "$mode" || status=1
+    fi
+    [ "$status" -eq 0 ] || return "$status"
+    rm -f "$state/lpm" "$state/mode"
+}
+
+restore_failed_start()
+{
+    if [ "$1" -ne 0 ]; then restore || echo "Marble sleep restore failed" >&2; fi
+}
+
+case "${1:-}" in
+    apply)
+        [ ! -e "$state/mode" ] || exit 0
+        grep -qw s2idle "$mode"
+        previous=$(selected)
+        case "$previous" in s2idle|shallow|deep) ;; *) exit 1 ;; esac
+        if [ -e "$lpm" ]; then
+            lpm_before=$(cat "$lpm")
+            case "$lpm_before" in 0|1) ;; *) exit 1 ;; esac
+            printf '%s\n' "$lpm_before" > "$state/lpm"
+        fi
+        printf '%s\n' "$previous" > "$state/mode"
+        trap 'restore_failed_start "$?"' EXIT
+        trap 'exit 1' HUP INT TERM
+        printf 's2idle\n' > "$mode"
+        [ "$(selected)" = s2idle ]
+        if [ -f "$state/lpm" ]; then
+            printf 'N\n' > "$lpm"
+            [ "$(cat "$lpm")" = 0 ]
+        fi
+        printf 'marble_sleep_config=applied mode=s2idle previous=%s lpm_before=%s\n' \
+            "$previous" "${lpm_before:-unavailable}"
+        ;;
+    restore) restore ;;
+    *) exit 2 ;;
+esac

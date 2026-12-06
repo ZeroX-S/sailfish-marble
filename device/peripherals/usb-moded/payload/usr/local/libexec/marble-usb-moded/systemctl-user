@@ -1,0 +1,33 @@
+#!/bin/sh
+# Run only usb_moded's Buteo lifecycle calls in the actual login UID.
+set -eu
+umask 077
+[ "$#" -eq 2 ] && [ "$2" = buteo-mtp.service ] || exit 2
+state=/run/usb-moded/marble-mtp-user
+
+case "$1" in
+    start)
+        session=$(/usr/bin/loginctl show-seat seat0 -p ActiveSession --value)
+        [ -n "$session" ] || { echo "No active local MTP user session" >&2; exit 1; }
+        user=$(/usr/bin/loginctl show-session "$session" -p Name --value)
+        uid=$(/usr/bin/id -u "$user")
+        [ "$uid" -ge 100000 ] && [ "$uid" -le 999999 ] || exit 1
+        printf '%s %s\n' "$user" "$uid" > "$state"
+        ;;
+    stop)
+        [ -s "$state" ] || exit 0
+        IFS=' ' read -r user uid < "$state"
+        if [ ! -S "/run/user/$uid/systemd/private" ]; then
+            rm -f "$state"
+            exit 0
+        fi
+        ;;
+    *) exit 2 ;;
+esac
+
+runtime=/run/user/$uid
+/usr/sbin/runuser -u "$user" -- /usr/bin/env \
+    XDG_RUNTIME_DIR="$runtime" DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/dbus/user_bus_socket" \
+    /usr/bin/systemctl --user "$1" buteo-mtp.service
+
+if [ "$1" = stop ]; then rm -f "$state"; fi

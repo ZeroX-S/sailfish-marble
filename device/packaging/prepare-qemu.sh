@@ -2,7 +2,7 @@
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
 mkdir root
-zstd -dc sailfish-marble-5.3.0.22-rootfs.tar.zst |
+zstd -dc sailfish-marble-5.3.0.22-v2-rootfs.tar.zst |
     tar --acls --xattrs --xattrs-include='*' --numeric-owner --same-permissions -xf - -C root
 install -m 0644 marble-hal.{erofs,verity,manifest} root/usr/share/marble-hal/
 install -D -m 0755 qemu-guest.sh root/usr/local/libexec/marble-qemu-guest

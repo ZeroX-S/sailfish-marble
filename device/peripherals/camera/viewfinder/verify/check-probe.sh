@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-cd /var/lib/marble-hadk/build-camera-viewfinder
+cd /var/lib/marble-hadk/build-p10-camera-capture
 root=root/fixture-android
 for mode in managed unmanaged allocation-failure fence-failure; do
     rm -f "$root/frame.nv12" "$root/frame.ppm"

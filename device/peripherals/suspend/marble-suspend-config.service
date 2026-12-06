@@ -1,0 +1,22 @@
+[Unit]
+Description=Select the Marble Cape system sleep mode
+# MCE is ordered before basic.target in Sailfish 5.3.0.22.
+DefaultDependencies=no
+After=local-fs.target systemd-modules-load.service systemd-tmpfiles-setup.service marble-hw-prep.service
+Before=mce.service sleep.target shutdown.target
+Conflicts=shutdown.target
+ConditionPathExists=/sys/power/mem_sleep
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+RuntimeDirectory=marble-suspend-config
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/libexec/marble-suspend/configure apply
+ExecStop=/usr/libexec/marble-suspend/configure restore
+TimeoutStartSec=15
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

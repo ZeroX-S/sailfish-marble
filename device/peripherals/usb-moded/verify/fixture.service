@@ -1,0 +1,11 @@
+[Unit]
+Description=Provide QEMU USB cable input on the real dummy UDC
+DefaultDependencies=no
+After=local-fs.target systemd-udevd.service
+Wants=systemd-udevd.service
+Before=marble-usb-ecm.service usb-moded.service mce.service sysinit.target
+
+[Service]
+Type=oneshot
+ExecStart=/var/lib/marble-usb-qemu/fixture.sh
+RemainAfterExit=yes

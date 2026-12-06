@@ -1,6 +1,6 @@
 Name: adaptation-marble-haptics
 Version: 1.0
-Release: 1.marble1
+Release: 2.marble1
 Summary: Marble FF memless feedback and Sailfish profile
 License: LGPL-2.1-or-later
 AutoReqProv: no

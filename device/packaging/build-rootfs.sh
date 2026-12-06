@@ -7,14 +7,14 @@ scripts=$(cd -- "$(dirname -- "$0")" && pwd)
 base_sha=1b85c696ec359f756502d442bfe660c2a3c5f8f715c8d3079252fc8388389db6
 base_db_sha=c269de18b6316e897ed9a7f5391fa0eb612c0c0dad3dd4f67abbc64c573f6ffe
 release=5.10.245-gki-g992742f9cdcc
-archive=sailfish-marble-5.3.0.22-rootfs.tar.zst
+archive=sailfish-marble-5.3.0.22-v2-rootfs.tar.zst
 if [[ ${1:-} != --lima ]]; then
     project=$(cd "$scripts/../.." && pwd)
-    output=$project/work/builds/marble-rootfs-v1
-    repo=$project/work/builds/marble-rpms-v1
+    output=$project/work/builds/marble-rootfs-v2
+    repo=$project/work/builds/marble-rpms-v2
     input=${1:-/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble/sfos-5.3.0.22-inputs/final/rootfs.tar.gz}
     mkdir -p "$output/evidence"
-    work=/var/lib/marble-hadk/build-p8-packaging
+    work=/var/lib/marble-hadk/build-p11-packaging
     limactl shell marble-hadk -- sudo install -d -o 501 -g 1000 "$work"
     job=$(limactl shell marble-hadk -- mktemp -d "$work/root.XXXXXX")
     trap 'limactl shell marble-hadk -- sudo python3 -c "import shutil,sys; shutil.rmtree(sys.argv[1])" "$job"' EXIT
@@ -170,8 +170,22 @@ while read -r action unit instance; do
     [[ -e "$root/usr/lib/systemd/system/$unit" || -n $instance ]] || continue
     chroot "$root" /usr/bin/systemctl --root=/ preset "$unit"
 done < "$root/usr/lib/systemd/system-preset/80-marble.preset"
-chroot "$root" /usr/bin/systemctl --root=/ is-enabled marble-hal-mounts.service marble-camera-hal.socket marble-droidmedia-codec.socket marble-cpu-governor.service
+chroot "$root" /usr/bin/systemctl --root=/ is-enabled marble-hal-mounts.service marble-camera-hal.socket marble-droidmedia-codec.socket marble-cpu-governor.service marble-suspend-config.service
 systemd-tmpfiles --root="$root" --create "$root/usr/lib/tmpfiles.d/80-marble.conf"
+# Mirror the boot v5 root check using the installed executable and rescue link.
+chroot "$root" /bin/sh -ec '
+    grep -qx ID=sailfishos /etc/sailfish-release
+    if ! test -x /usr/sbin/usb-moded; then
+        test -x /usr/local/libexec/marble-usb-ecm-setup
+        test -f /etc/systemd/system/sysinit.target.wants/marble-usb-ecm.service
+    fi
+    for entry in dev proc sys run; do
+        test -d "/$entry" && test ! -L "/$entry" || exit 1
+    done
+'
+chroot "$root" test -x /usr/sbin/usb-moded
+chroot "$root" test -x /usr/local/libexec/marble-usb-ecm-setup
+chroot "$root" test -f /etc/systemd/system/sysinit.target.wants/marble-usb-ecm.service
 grep -Fx 'TimeUpdates=auto' "$root/var/lib/connman/settings"
 [[ -d "$root/usr/share/themes/sailfish-default/silica/z1.0/icons" ]]
 chroot "$root" /sbin/modprobe -c > "$evidence/modprobe-config.txt"
@@ -181,6 +195,17 @@ while IFS= read -r -d "" module; do
     [[ $vermagic == "$release "* ]]
     printf '%s\t%s\n' "${module#"$root"}" "$vermagic"
 done < <(find "$root/lib/modules/$release" -name '*.ko' -print0 | sort -z) > "$evidence/kernel-vermagic.tsv"
+[[ $(wc -l < "$evidence/kernel-vermagic.tsv") -eq 234 ]]
+system_map=/var/lib/marble-hadk/marble-core-pidns/System.map
+symvers=/var/lib/marble-hadk/build-camera-suspend/effective.symvers
+printf '%s  %s\n' \
+    3acb7045888572aceeab8a061cb4f5c2afcad177acc38e51a1fd6c394b1cc2bf "$system_map" \
+    db535523567b9d54f41ebe91b81da77cf74a3160671487b164b8b76a73176e6b "$symvers" |
+    sha256sum -c | tee "$evidence/kernel-abi-inputs.txt"
+# kmod takes -F and -E in separate invocations.
+depmod -e -F "$system_map" -b "$root" "$release" > "$evidence/depmod-symbols.txt" 2>&1
+depmod -e -E "$symvers" -b "$root" "$release" > "$evidence/depmod-versions.txt" 2>&1
+[[ ! -s "$evidence/depmod-symbols.txt" && ! -s "$evidence/depmod-versions.txt" ]]
 chroot "$root" /sbin/depmod -a "$release"
 chroot "$root" /usr/bin/dconf update
 chroot "$root" /sbin/ldconfig
@@ -197,8 +222,25 @@ mtime=$(chroot "$root" rpm -q --qf '[%{FILENAMES} %{FILEMTIMES}\n]' droid-config
 [[ $mtime =~ ^[0-9]+$ ]]
 touch -d "@$mtime" "$root$board"
 chroot "$root" rpm -V "${marble[@]}" > "$evidence/rpm-verify-marble.txt"
-chroot "$root" rpm -Va 'sailjail*' 'firejail*' 'mesa-llvmpipe-*' > "$evidence/rpm-verify-protected.txt"
+chroot "$root" rpm -Va 'sailjail*' 'firejail*' 'mesa-llvmpipe-*' 'ngfd' > "$evidence/rpm-verify-protected.txt"
 chroot "$root" rpm -Va > "$evidence/rpm-verify-all.txt" || :
+# Ignore shared directories and RPM ghosts. Concrete files and symlinks
+# must have exactly one owner across the complete installed package set.
+chroot "$root" rpm -qa --qf '[%{=NAME}\t%{FILEFLAGS}\t%{FILEMODES:perms}\t%{FILENAMES}\n]' |
+    awk -F '\t' '
+        $3 ~ /^[-l]/ && int($2/64)%2 == 0 && length($4)>0 {
+            total++
+            if ($4 in owners && owners[$4] != $1) {
+                print $4, owners[$4], $1
+                conflicts++
+            }
+            owners[$4]=$1
+        }
+        END {
+            print "concrete_files=" total+0, "ownership_conflicts=" conflicts+0
+            exit (total == 0 || conflicts != 0)
+        }
+    ' > "$evidence/all-rpm-file-conflicts.txt"
 chroot "$root" rpm -qf "${graphics[@]}" /etc/sailfish-release /etc/os-release \
     /etc/sailjail/permissions/Base.permission > "$evidence/protected-owners.txt"
 (cd "$root" && sha256sum -c "$evidence/graphics.sha256")
@@ -213,12 +255,16 @@ chroot "$root" rpm -qf "${graphics[@]}" /etc/sailfish-release /etc/os-release \
 } > output/file-ownership-audit.txt
 
 find "$root" -xdev \( -iname '*silisili*' -o -name 'ssh_host_*' -o -name authorized_keys \
-    -o -name marble-camera-hal@.service -o -iname '*marble-camera-viewfinder-v1*' \
+    -o -name marble-camera-hal@.service -o -iname '*marble-camera-viewfinder-v[12]*' \
     -o -iname '*marble-volte-trial*' -o -iname '*marble-geoclue-trial*' \
     -o -name marble-efs-approved-backup -o -name marble-hal.erofs \
-    -o -path '*/marble-usb-ecm/*' \) -printf '%P\n' > "$evidence/forbidden-files.txt"
+    -o -name wlan_mac.bin -o -path '*/marble-usb-ecm/*' \) -printf '%P\n' > "$evidence/forbidden-files.txt"
 [[ ! -s "$evidence/forbidden-files.txt" ]]
-! grep -iRE '^[^#]*vpu[-_]?20' "$root/usr/lib/modules-load.d" "$root/etc/modules-load.d"
+for dir in /usr/lib/modules-load.d /etc/modules-load.d /lib/modules-load.d /etc/modprobe.d /lib/modprobe.d; do
+    if [[ -d "$root$dir" ]] && grep -iRE '^[[:space:]]*[^#[:space:]].*vpu[-_]?20|^[[:space:]]*vpu[-_]?20' "$root$dir"; then
+        exit 1
+    fi
+done
 [[ ! -e "$root/etc/zypp/credentials.d" || -z $(find "$root/etc/zypp/credentials.d" -type f -print -quit) ]]
 # Remove temporary state written by package-manager scriptlets in the freshly
 # created home directories. A packaged home file requires explicit review.

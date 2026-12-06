@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-cd /var/lib/marble-hadk/build-camera-viewfinder
+cd /var/lib/marble-hadk/build-p10-camera-capture
 r=$PWD/root
 c++ --sysroot="$r" -B"$r/usr/lib64/" -fPIC -std=c++11 -I"$r/usr/include/qt5" \
     -I"$r/usr/include/qt5/QtCore" -I"$r/usr/include/qt5/QtMultimedia" -I"$r/usr/include/qt5/QtQml" \
@@ -18,3 +18,5 @@ c++ --sysroot="$r" -B"$r/usr/lib64/" -fPIC -std=c++11 -I"$r/usr/include/qt5" \
     -I"$r/usr/include/qt5/QtCore" -I"$r/usr/include/qt5/QtGui" -L"$r/usr/lib64" \
     -Wl,-rpath-link,"$r/usr/lib64:$r/lib64:$r/marble-gpu/lib" \
     verify/check-display.cpp -lQt5Core -lQt5Gui -o root/check-display
+cc --sysroot="$r" -B"$r/usr/lib64/" -O2 -Wall -Wextra -Werror \
+    verify/probe-modes.c -o root/probe-modes

@@ -46,17 +46,23 @@ static int acquire_pal(void)
 
 /* Match AudioVoice::VoiceStart. ResourceManager chooses the BE channel map and
  * format from the device profile separately from these hostless FE settings. */
-static void fill_pair(struct pal_device devices[2], bool speaker)
+static void fill_pair(struct pal_device devices[2], enum marble_voice_route route)
 {
+    static const pal_device_id_t pairs[][2] = {
+        [MARBLE_VOICE_EARPIECE] = { PAL_DEVICE_IN_HANDSET_MIC, PAL_DEVICE_OUT_HANDSET },
+        [MARBLE_VOICE_SPEAKERPHONE] = { PAL_DEVICE_IN_SPEAKER_MIC, PAL_DEVICE_OUT_SPEAKER },
+        [MARBLE_VOICE_WIRED_HEADPHONE] = { PAL_DEVICE_IN_HANDSET_MIC, PAL_DEVICE_OUT_WIRED_HEADPHONE },
+        [MARBLE_VOICE_WIRED_HEADSET] = { PAL_DEVICE_IN_WIRED_HEADSET, PAL_DEVICE_OUT_WIRED_HEADSET },
+    };
     devices[0] = (struct pal_device) {
-        .id = speaker ? PAL_DEVICE_IN_SPEAKER_MIC : PAL_DEVICE_IN_HANDSET_MIC,
+        .id = pairs[route][0],
         .config = {
             .sample_rate = 48000, .bit_width = 16, .aud_fmt_id = PAL_AUDIO_FMT_PCM_S16_LE,
             .ch_info = { .channels = 1, .ch_map = { PAL_CHMAP_CHANNEL_FL } },
         },
     };
     devices[1] = (struct pal_device) {
-        .id = speaker ? PAL_DEVICE_OUT_SPEAKER : PAL_DEVICE_OUT_HANDSET,
+        .id = pairs[route][1],
         .config = {
             .sample_rate = 48000, .bit_width = 16, .aud_fmt_id = PAL_AUDIO_FMT_PCM_S16_LE,
             .ch_info = { .channels = 2, .ch_map = { PAL_CHMAP_CHANNEL_FL, PAL_CHMAP_CHANNEL_FR } },
@@ -91,14 +97,14 @@ void marble_voice_close(struct marble_voice *voice)
         pa_log_warn("Marble voice: PAL stop %d, close %d", stop, close);
 }
 
-static int start_voice(struct marble_voice *voice, int slot, bool speaker, float volume)
+static int start_voice(struct marble_voice *voice, int slot, enum marble_voice_route route, float volume)
 {
     struct pal_device devices[2];
     pal_stream_handle_t *stream = NULL;
     int error = acquire_pal();
     if (error)
         return error;
-    fill_pair(devices, speaker);
+    fill_pair(devices, route);
     struct pal_stream_attributes attrs = {
         .type = PAL_STREAM_VOICE_CALL,
         .direction = PAL_AUDIO_INPUT_OUTPUT,
@@ -121,11 +127,12 @@ static int start_voice(struct marble_voice *voice, int slot, bool speaker, float
             pa_log_warn("Marble voice: PAL close after failed start (%d)", close);
         return error;
     }
-    *voice = (struct marble_voice) { .stream = stream, .slot = slot, .speaker = speaker };
+    *voice = (struct marble_voice) { .stream = stream, .slot = slot, .route = route };
     return 0;
 }
 
-void marble_voice_update(struct marble_voice *voice, int slot, bool speaker, bool muted, float volume)
+void marble_voice_update(struct marble_voice *voice, int slot, enum marble_voice_route route,
+                         bool muted, float volume)
 {
     int error;
     bool refresh_controls = false;
@@ -135,21 +142,21 @@ void marble_voice_update(struct marble_voice *voice, int slot, bool speaker, boo
     if (slot < 0)
         return;
     if (!voice->stream) {
-        error = start_voice(voice, slot, speaker, volume);
+        error = start_voice(voice, slot, route, volume);
         if (error) {
             pa_log_warn("Marble voice: PAL start/open for slot %d failed (%d)", slot, error);
             return;
         }
         refresh_controls = true;
     }
-    if (voice->speaker != speaker) {
+    if (voice->route != route) {
         struct pal_device devices[2];
-        fill_pair(devices, speaker);
+        fill_pair(devices, route);
         error = pal_stream_set_device(voice->stream, 2, devices);
         if (error) {
             pa_log_warn("Marble voice: PAL device update failed (%d)", error);
         } else {
-            voice->speaker = speaker;
+            voice->route = route;
             refresh_controls = true;
         }
     }
