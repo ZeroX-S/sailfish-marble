@@ -55,7 +55,7 @@ allow_target() {
 
 bb=$work/busybox
 export PATH="$work:/sbin:/system/bin:/bin"
-for name in awk blockdev cat chmod cmp cp dd grep ln mkdir mktemp mount mv readlink rm sha256sum sort stat sync tr umount; do
+for name in awk blockdev cat chmod cmp cp dd find grep id ln mkdir mktemp mount mv od readlink rm sha256sum sort stat sync tr umount wc; do
     "$bb" ln -s busybox "$work/$name"
 done
 for name in mountpoint flock pgrep; do ln -s zipread "$work/$name"; done
@@ -257,6 +257,21 @@ progress 0.28
 
 # Validate all destinations and cache every flash image in RAM before formatting.
 # Each final write re-resolves the GPT label and compares the complete identity.
+unmount_target_mounts() {
+    dev=$1
+    awk -v dev="$dev" '
+        $3 == dev {
+            if ($5 == "/" || $5 ~ /^\/(tmp|proc|sys|dev)(\/|$)/) exit 1
+            print NR, $5
+        }
+    ' /proc/self/mountinfo | sort -k1,1nr > "$work/target-mounts" || return 1
+    while read -r _ path; do
+        mountpoint_path=$(printf '%b' "$path")
+        umount "$mountpoint_path" || return 1
+    done < "$work/target-mounts"
+    awk -v dev="$dev" '$3 == dev {exit 1}' /proc/self/mountinfo || return 1
+}
+
 flash_ready() (
     target=$1
     allow_target "$target"
@@ -266,7 +281,19 @@ $info
 DATA
     [ "$size" -ge "$(bytes "$target.img")" ] || exit 1
     [ "$(devices_with_holders "${node##*/}")" = "$dev" ] || exit 1
-    awk -v dev="$dev" '$3 == dev {exit 1}' /proc/self/mountinfo || exit 1
+    case "$target" in
+        modem|bluetooth|dsp)
+            awk -v dev="$dev" '
+                $3 == dev {
+                    if ($5 !~ /^\/(firmware|bt_firmware|dsp|vendor\/(firmware_mnt|bt_firmware|dsp))$/) exit 1
+                    if ($6 !~ /(^|,)ro(,|$)/) exit 1
+                }
+            ' /proc/self/mountinfo || exit 1
+            ;;
+        *)
+            awk -v dev="$dev" '$3 == dev {exit 1}' /proc/self/mountinfo || exit 1
+            ;;
+    esac
     printf '%s\n' "$info"
 )
 total=0
@@ -290,7 +317,7 @@ mount -t tmpfs -o mode=0700,size=160m,nosuid,nodev,noexec tmpfs "$efs_stage" ||
 efs_mount=yes
 mkdir -m 0755 "$efs_stage/etc" "$efs_stage/var" "$efs_stage/var/lib"
 printf '%s\n' ID=sailfishos > "$efs_stage/etc/sailfish-release"
-"$bb" sh "$work/efs-shadow" recovery-enroll "$efs_stage" || die 'read-only EFS enrollment failed'
+MARBLE_RECOVERY_BIN="$work" "$bb" sh "$work/efs-shadow" recovery-enroll "$efs_stage" || die 'read-only EFS enrollment failed'
 efs_archive=$efs_stage/var/lib/marble-efs-approved-backup
 [ -f "$efs_archive/COMPLETE" ] || die 'EFS stage has no completion record'
 ui 'EFS enrolled from five partitions with MSS offline'
@@ -421,7 +448,9 @@ for name in $targets; do
     ! forbidden "$label" || die "forbidden partition $label"
     now=$(flash_ready "$name") && [ "$now" = "$(cat "$work/$name.target")" ] ||
         die "GPT identity changed for $label"
-    node=${now%% *}
+    read -r node dev _ <<DATA
+$now
+DATA
     expected=$(hash "$name.img")
     size=$(bytes "$name.img")
     current=$(dd if="$node" bs=1M count="$size" iflag=count_bytes,fullblock status=none | sha256sum) ||
@@ -431,6 +460,11 @@ for name in $targets; do
         skipped="${skipped:+$skipped,}$label"
         continue
     fi
+    case "$name" in
+        modem|bluetooth|dsp)
+            unmount_target_mounts "$dev" || die "could not unmount firmware target $label"
+            ;;
+    esac
     check_file "$name.img" "$work/$name.img" || die "staged $name.img changed"
     dd if="$work/$name.img" of="$node" bs=1M conv=notrunc,fsync status=none ||
         die "write failed for $label"

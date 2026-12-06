@@ -1,7 +1,11 @@
 #!/bin/sh
 set -eu
 umask 077
-export PATH=/usr/sbin:/usr/bin:/sbin:/bin:/system/bin:/system/xbin
+if [ "${1:-}" = recovery-enroll ] && [ -n "${MARBLE_RECOVERY_BIN:-}" ] && [ -d "$MARBLE_RECOVERY_BIN" ]; then
+    export PATH="$MARBLE_RECOVERY_BIN:/usr/sbin:/usr/bin:/sbin:/bin:/system/bin:/system/xbin"
+else
+    export PATH=/usr/sbin:/usr/bin:/sbin:/bin:/system/bin:/system/xbin
+fi
 
 fail() { echo "EFS gate: $*" >&2; exit 1; }
 usage() {

@@ -228,11 +228,9 @@ def firmware_images(directory, contract, fixture):
 def efs_script():
     path = REPO / "device/peripherals/modem/efs-shadow"
     data = path.read_bytes()
-    inherited = b"export PATH=/usr/sbin:/usr/bin:/sbin:/bin:/system/bin:/system/xbin\n"
-    require(data.count(inherited) == 1 and b"recovery-enroll) recovery_enroll" in data,
-            "unexpected Stage 1B EFS enrollment source")
-    # The private static applets shadow the Recovery PATH. Enrollment itself is unchanged.
-    return data.replace(inherited, b"", 1)
+    require(b"MARBLE_RECOVERY_BIN" in data and b"recovery-enroll) recovery_enroll" in data,
+            "unexpected Recovery EFS enrollment source")
+    return data
 
 
 def make_archive(args):
