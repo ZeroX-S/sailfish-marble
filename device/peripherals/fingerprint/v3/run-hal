@@ -136,20 +136,45 @@ done
 mkdir -p "$root/dev/block"
 ssd=no
 if [ -c "$root/dev/qseecom" ] && "$p/ssd-view" open; then ssd=yes; fi
+rpmb=no
+rpmb_ufs_maj=; rpmb_ufs_min=; rpmb_lun_maj=; rpmb_lun_min=
+if [ -c /dev/bsg/ufs-bsg0 ] && [ -c /dev/bsg/0:0:0:49476 ]; then
+    set -- $(stat -c '%t %T' /dev/bsg/ufs-bsg0 /dev/bsg/0:0:0:49476)
+    rpmb_ufs_maj=$((0x$1))
+    rpmb_ufs_min=$((0x$2))
+    rpmb_lun_maj=$((0x$3))
+    rpmb_lun_min=$((0x$4))
+    touch "$root/dev/ufs-bsg0" "$root/dev/0:0:0:49476"
+    chmod 0000 "$root/dev/ufs-bsg0" "$root/dev/0:0:0:49476"
+    rpmb=yes
+fi
 # Give the root-stage listener only its own PID namespace's /proc.
 unshare -m -p -f --kill-child sh -ec '
     mount --make-rprivate /
     mount -t proc -o ro,nosuid,nodev,noexec proc "$2/proc"
-    if [ "$3" = yes ]; then
+    if [ "$3" = yes ] || [ "$4" = yes ]; then
         mount -t tmpfs -o mode=0755,nosuid,noexec tmpfs "$2/dev/block"
+    fi
+    if [ "$3" = yes ]; then
         path="$2/dev/block/platform/msm_sdcc.1/by-name"
         mkdir -p "$path"
         read -r maj min </run/marble-fingerprint/ssd-device
         mknod "$path/ssd" b "$maj" "$min"
         chmod 0600 "$path/ssd"
     fi
+    if [ "$4" = yes ]; then
+        mkdir -p "$2/dev/block/platform/soc/1d84000.ufshc"
+        ln -s /dev/block/platform/soc/1d84000.ufshc "$2/dev/block/bootdevice"
+        mkdir -p "$2/dev/block/.rpmb"
+        mknod "$2/dev/block/.rpmb/ufs-bsg0" c "$5" "$6"
+        mknod "$2/dev/block/.rpmb/0:0:0:49476" c "$7" "$8"
+        chown 0:1000 "$2/dev/block/.rpmb/ufs-bsg0" "$2/dev/block/.rpmb/0:0:0:49476"
+        chmod 0660 "$2/dev/block/.rpmb/ufs-bsg0" "$2/dev/block/.rpmb/0:0:0:49476"
+        mount --bind "$2/dev/block/.rpmb/ufs-bsg0" "$2/dev/ufs-bsg0"
+        mount --bind "$2/dev/block/.rpmb/0:0:0:49476" "$2/dev/0:0:0:49476"
+    fi
     exec "$1/fp-runtime" enter "$2" qsee
-' sh "$p" "$root" "$ssd" >"$streams/qsee" 2>&1 &
+' sh "$p" "$root" "$ssd" "$rpmb" "${rpmb_ufs_maj:-0}" "${rpmb_ufs_min:-0}" "${rpmb_lun_maj:-0}" "${rpmb_lun_min:-0}" >"$streams/qsee" 2>&1 &
 qsee=$!
 children="$children $qsee"
 i=0
@@ -192,4 +217,8 @@ while kill -0 "$hal" "$keymint" "$qsee" "$manager" "$hwmanager" "$props" "$logge
     fi
     sleep 1
 done
+if ! kill -0 "$hal" 2>/dev/null; then
+    rc=0; wait "$hal" || rc=$?
+    echo "fingerprint child exited wait_status=$rc"
+fi
 exit 1

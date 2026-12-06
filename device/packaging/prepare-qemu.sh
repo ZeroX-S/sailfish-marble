@@ -2,8 +2,9 @@
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
 mkdir root
-zstd -dc sailfish-marble-5.3.0.22-v2-rootfs.tar.zst |
+zstd -dc "${1:-sailfish-marble-5.3.0.22-v2-rootfs.tar.zst}" |
     tar --acls --xattrs --xattrs-include='*' --numeric-owner --same-permissions -xf - -C root
+bash prepare-qemu-usb.sh root
 install -m 0644 marble-hal.{erofs,verity,manifest} root/usr/share/marble-hal/
 install -D -m 0755 qemu-guest.sh root/usr/local/libexec/marble-qemu-guest
 check=root/var/lib/marble-qemu-check
@@ -24,7 +25,7 @@ cat > root/etc/systemd/system/marble-qemu-guest.service <<'EOF'
 [Unit]
 Description=Marble RPM rootfs guest evidence
 DefaultDependencies=no
-After=graphical.target marble-hal-mounts.service marble-camera-hal.socket marble-droidmedia-codec.socket
+After=graphical.target marble-hal-mounts.service marble-camera-hal.socket marble-droidmedia-codec.socket policies-setup.service
 
 [Service]
 Type=oneshot

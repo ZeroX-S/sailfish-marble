@@ -17,7 +17,9 @@ cp "$v/install-capture.sh" "$v/rollback-capture.sh" "$p/"
 for file in dispatch-camera camera-frame-probe check-camera-grant; do
     limactl copy "marble-hadk:$w/$file" "$p/camera/"
 done
-limactl copy "marble-hadk:$w/libgstmarblecamera.so" "$p/integration/"
+for name in libgstmarblecamera.so libgstmarblevideobackend.so; do
+    limactl copy "marble-hadk:$w/$name" "$p/integration/"
+done
 for file in libgstmarbleh264.so libopenh264.so.7 openh264-copyright.txt gstreamer-encoder-license.txt; do
     limactl copy "marble-hadk:$w/openh264/$file" "$p/camera/openh264/"
 done

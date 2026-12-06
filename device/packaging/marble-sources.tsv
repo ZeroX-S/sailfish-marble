@@ -5,8 +5,11 @@ f330875389062d8ee4ee858fb6a65cbce42bf2ab2907569a56c182c8a88d47a3	device/packagin
 13edee6cccb42ea6f08998eb931707db2d376b76c4f23d7ba434a234795f83e1	device/packaging/assets/droid-config-marble/etc/resolv.conf
 e74bf49dfde28e5a96f86baf8f31faf8977eaf59e5980447965f081be3bd77c8	device/packaging/assets/droid-config-marble/usr/lib/systemd/system-preset/80-marble.preset
 0fe16bb70ce04a11c7786364bffa6f11499c7fc9c824f63ef626504994f16548	device/packaging/assets/droid-config-marble/usr/lib/tmpfiles.d/80-marble.conf
+43da3bd4cb87cba8646aa72e81faab6c42e1cca8ff889f45157b5d67d6dd2ca3	device/packaging/assets/droid-config-marble/usr/share/csd/settings.d/hw-settings.ini
 7379dc35dab933c47671e46badcd429f8e3726adad1610c62a54c920f73c3368	device/packaging/assets/droid-config-marble/usr/share/marble-config/defaultuser-groups.conf
+a54affa01f32fe28d176ca821bb95db2c953911b5236e3c95c243b6a668bb55e	device/peripherals/fingerprint/v3/run-hal
 e3742b4c7644fd96ad429f7d09469854d89dadcbbe91f0cbf600f67bd0174b16	device/peripherals/modem/efs-shadow
+a164ef7baa639904eded9759b222d8fa628cafe32308f18d4b79092b71f67e2a	device/peripherals/modem/ofono-cn-provisioning
 9da672f30c6123674845d82b4890c3f60fa7deca3cefbf27be86d0158b318de6	systemd/marble-fingerprint/marble-fingerprint-ready.path
 8951ced47618c30e5b8aa786e13c93e9201487dfd73290207979c1f04ef68d4e	systemd/marble-fingerprint/sailfish-fpd.service.d/80-marble-fingerprint.conf
 6b2c021c5afdb88f0b71920d8b6fb47f878e9b0c03383aaa6cd228c3b833a23c	systemd/marble-modem/marble-netd-hal.service
@@ -23,7 +26,7 @@ ffcfdbeac867473c518529d8d0b93a0be2a52c42e51b2ecb2b18868d46f053c0	work/builds/aud
 6a240a164d1256c5260cd69a5e97a284ca25c7c83227e9ffb02357a1e905f244	work/builds/audio-wired-v1/payload/usr/share/alsa/ucm2/Marble/HiFi.conf
 fe20da1308eae64260af736e2dae386b408e62742bc16d78c1661cdf20bd0782	work/builds/audio-wired-v1/payload/usr/share/alsa/ucm2/Marble/Marble.conf
 fe20da1308eae64260af736e2dae386b408e62742bc16d78c1661cdf20bd0782	work/builds/audio-wired-v1/payload/usr/share/alsa/ucm2/conf.d/ukee-mtp-snd-ca/ukee-mtp-snd-card.conf
-f5e4e73764b0b27569ac28f5e7e98efbcb17eaeb8679cd690ee95fe1f59b2ae5	work/builds/camera-capture-v3/camera/camera-frame-probe
+a3b4193a69afc03993bf7c5a9d96c9ac1e4e3dd3f6b939fffcd1ba00878e8221	work/builds/camera-capture-v3/camera/camera-frame-probe
 62153da072be9debe273e23d85dc3de2e6abdd1e76f1cf032d4c9701fa67f4da	work/builds/camera-capture-v3/camera/check-camera-grant
 946ab2bb4d32364560989db83be82bf44a171142cb4c6101e568a0a74cb66cc4	work/builds/camera-capture-v3/camera/check-capture.sh
 9e1bd7a46f61a202043fa06bb55ccd060a68d34157d1a31c9852a7d94ace3b1e	work/builds/camera-capture-v3/camera/dispatch-camera
@@ -53,7 +56,8 @@ e22536cb1d9f9e50b0bd7f443d8507a7fb94fa447b46146df5f25c29c2f50f8a	work/builds/cam
 7251108f717e32294d6c8508421a07a36fb6851504c55cedce13f913a36f51cd	work/builds/camera-capture-v3/camera/vendor.sha256
 a7e6e2cb372a5ad01ccd22b4b301cddc876228fae98e765d104c7a894c3374d7	work/builds/camera-capture-v3/camera/viewfinder.release
 2e4058259aa656fa2c45bdad18ad81d5b71b2f4deee242e107681fc9f0f6be3b	work/builds/camera-capture-v3/integration/80-marble-camera.conf
-f20153b78c284324dd3ba22ba919bb2e6355fa99ae414ef30ec47a90caa0bd78	work/builds/camera-capture-v3/integration/libgstmarblecamera.so
+4154b5194e6fe568f6510737ed2fcdfdab16eb34da4cfae45acdd54f959fdbc5	work/builds/camera-capture-v3/integration/libgstmarblecamera.so
+16111ba037887d1c97af769eb38ffd52d95c5c010f8b97131085658a15e1b9f8	work/builds/camera-capture-v3/integration/libgstmarblevideobackend.so
 e39d6fbe9c4e2908224caff16d2f8bea038dfb3791669e17170c1cd7d21a042e	work/builds/camera-capture-v3/integration/marble-camera-hal.service
 95663bd213fa8bc5808f0752697d0c7576f695f45c4ecb2222f831d5f3fb6eec	work/builds/camera-capture-v3/integration/marble-camera-hal.socket
 78a9bf5645b05e32b217f55ba9f2e0d708d55bf17d5bd70beacb6d6542cc4d59	work/builds/camera-suspend-v1/camera/modules.load
@@ -84,6 +88,8 @@ b228f45dc5458d3522fef10ab47a741a583a83f2883a3b3cc2849b1b43618635	work/builds/fin
 35755673980cf384dbdfbca96b8fa01981c60f9b0445e7ac821b57d09f4ab804	work/builds/fingerprint-v2/payload/usr/libexec/marble-fingerprint/start-trial
 c738dd3f7324d56c9b479021f15e57e1d529976df847ca0a3de9a5b87273914d	work/builds/fingerprint-v2/payload/usr/libexec/marble-fingerprint/startup-log
 600a5047ed4c61ecc0feafaad62f1edc62b7a41fbd12958d430c1cf16795b010	work/builds/fingerprint-v2/payload/usr/libexec/marble-fingerprint/stop-trial
+ba776a942687d2009a855ec7d6922091efd6b0f1936c2472310a340c2f0703b8	work/builds/fingerprint-v3-enroll-fix/payload/hal.properties
+203b0ff15b3d8c3e625a933b2fb6172289f8df597c4f1e55110d108ad53ad1d4	work/builds/fingerprint-v3-enroll-fix/payload/startup-log
 402016de2235270147363da43756a473554dd3304bf96fdc9aece7d863d4a9a3	work/builds/fingerprint-v3-fix2/payload/FW-SHA256SUMS
 f94aeee2dce2e80de228a5f42c2b9a85ba68de0e614f8d6290f0c7e2c5aaf51c	work/builds/fingerprint-v3-fix2/payload/GK-PROBE-SHA256SUMS
 7e1d23437472680a59bb3165a7eaa47fe04848d3ffe2d2e1df7ad16679044859	work/builds/fingerprint-v3-fix2/payload/OTA-BASE-SHA256SUMS
@@ -1020,6 +1026,7 @@ bca723779ec7b363cfa60cba61f6df23bc0a0d8ee9b1835eb5c48028cb3626f3	work/builds/pro
 9bb91f26b05129cd3de12ae924c4d7002abaf1bb037f93ec46f0336d6d63e14a	work/builds/proper-v1/marble-std-v1/payload/usr/local/libexec/marble-dt2w-daemon
 074d3b3d404018771b4f48f5d9c67148b6676b29b2b7752da7e678947a7bda1b	work/builds/proper-v1/marble-std-v1/payload/usr/local/libexec/marble-hw-prep
 af0f01b621e13f1b543e2099babfb460f21513ef66f68d22f8d763b0ffcbd760	work/builds/proper-v1/marble-std-v1/payload/usr/local/libexec/marble-usb-ecm-setup
+456e96cbb7a33dceecefe28e07f976afc9cef22189fe68af83f013e8f8cd294f	work/builds/qtwayland-shm-premul/libQt5Compositor.so.5.6.3
 84c663fa54732106570eb71b41d5a57944f4c81c924f2d525ea3c88590486cc7	work/builds/standalone-v1/hardening/etc/systemd/journald.conf.d/99-marble-idle-reboot.conf
 38ab27449b26750096c0e95a689081a7dfbffcf2b4b4d57a11e97c741919c603	work/builds/standalone-v1/hardening/etc/systemd/system/dsme.service.d/99-marble-idle-reboot.conf
 9e148de59d62bc9d3544429781e0438a9bd5b5321e1624806fc75ab62861c21e	work/builds/standalone-v1/marble-bootctrl
@@ -1068,7 +1075,7 @@ f6e712223433ed315151d2ad8df1c81910a2b38c7c3a6e34b61888b8422f868f	work/builds/vol
 388f6bd5d9e6ad8c1d07b77d7d144eba9dada3fa9ed19e77794782a69a783f8f	work/builds/volte-data-v1/payload/etc/systemd/system/marble-radio-properties.service.d/99-marble-volte-v1.conf
 a579ce7bd2023ccbfdc05e9e3afd7ed7840b8176b4869b5ef685dc705686ee7f	work/builds/volte-data-v1/payload/etc/systemd/system/marble-volte-trial.service
 56d48257c53966af9a78f0f692a806598debdcbd1a18578541668928dfb02212	work/builds/volte-data-v1/payload/etc/systemd/system/ofono.service.d/99-marble-volte-v1.conf
-799bb1a365caa7b44b63ee18188b80abae7d11472e0c6f2633a9b495cb62a50b	work/builds/volte-data-v1/payload/usr/lib64/ofono/plugins/binder-ext-qti.so
 29d32b0140f75442fe3ac3bd05c7e77419a4bbd5fbba5140200c396550e8cc13	work/builds/volte-data-v1/payload/usr/libexec/marble-volte-v1/enter-ims
 a69007dda7af281ad7e01a90e6b2768d3fe7b400ebb2c6ff5ec2a0318c5c4eeb	work/builds/volte-data-v1/payload/usr/libexec/marble-volte-v1/run-ims-trial
 2c047f9e20cb245fdb4d708aaae54596f80fdb117fd3f59e1b3043ac111e17b8	work/builds/volte-data-v1/payload/usr/libexec/marble-volte-v1/start-trial
+55bf1fe276d60a1630d37f2b06e0fb3ef967729e5d3f2cd5d09b277822b53f66	work/builds/volte-sms-v2/binder-ext-qti.so

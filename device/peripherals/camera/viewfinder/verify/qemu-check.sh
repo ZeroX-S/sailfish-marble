@@ -15,6 +15,8 @@ finish() {
         tail -60 /tmp/overlap.log || :
         tail -100 /tmp/video-app.log || :
         tail -85 /tmp/video-fallback.log || :
+        tail -50 /tmp/orientation-playback.log || :
+        tail -30 /tmp/orientation-tags.log || :
         for geometry_log in /tmp/geometry-*.log /tmp/landscape-*.log; do
             if [ -e "$geometry_log" ]; then tail -40 "$geometry_log"; fi
         done
@@ -29,20 +31,35 @@ finish() {
 trap finish 0
 set -x
 pack=/opt/camera-capture-v3
+backend=libgstmarblevideobackend.so
+backend_link=/usr/lib64/qt5/plugins/video/declarativevideobackend/$backend
+installed=/usr/libexec/marble-camera-capture-v3
 step=install
 cat /etc/sailfish-release
+grep -qx 'VERSION_ID=5.3.0.22' /etc/sailfish-release
 uname -a
 cat /proc/sys/kernel/random/boot_id
 if grep -qw marble.seed /proc/cmdline; then
     step=seed
-    sha256sum /usr/lib64/libEGL* /usr/lib64/libGLESv2* > /etc/marble-qemu-graphics.sha256
     /opt/camera-viewfinder-v2/install-viewfinder.sh --install
+    {
+        sha256sum /usr/lib64/libEGL* /usr/lib64/libGLESv2* "${backend_link%/*}/libgstnemovideotexturebackend.so"
+        sha256sum /usr/lib64/gstreamer-1.0/libgstcamerabin.so /usr/lib64/libgstbasecamerabinsrc-1.0.so.0 \
+            /usr/lib64/qt5/plugins/mediaservice/libgstcamerabin.so
+        find /usr/share/jolla-camera /usr/lib64/qt5/qml/com/jolla/camera -type f -exec sha256sum {} +
+    } > /etc/marble-qemu-graphics.sha256
     /bin/busybox ash "$pack/install-capture.sh" --dry-run
     "$pack/install-capture.sh" --install
-    (cd /usr/libexec/marble-camera-capture-v3 && sha256sum -c SHA256SUMS)
-    sha256sum /usr/libexec/marble-camera-capture-v3/camera/dispatch-camera \
-        /usr/libexec/marble-camera-capture-v3/camera/camera-frame-probe \
-        /usr/lib64/gstreamer-1.0/libgstmarblecamera.so
+    test "$(readlink "$backend_link")" = "$installed/integration/$backend"
+    # Exercise an installed v3 predating the optional video backend.
+    rm "$backend_link" "$installed/integration/$backend"
+    sed -i "\|  integration/$backend\$|d" "$installed/SHA256SUMS"
+    "$pack/install-capture.sh" --upgrade
+    test "$(readlink "$backend_link")" = "$installed/integration/$backend"
+    (cd "$installed" && sha256sum -c SHA256SUMS)
+    sha256sum "$installed/camera/dispatch-camera" "$installed/camera/camera-frame-probe" \
+        /usr/lib64/gstreamer-1.0/libgstmarblecamera.so "$backend_link"
+    printf 'qemu_v3_upgrade=passed|from=legacy-v3\n'
     rpm -Uvh /opt/capture-codecs/*.rpm
     systemctl enable marble-droidmedia-codec.socket
     # The next boot uses the actual installed enable link. Exclude unrelated
@@ -80,7 +97,7 @@ systemctl is-active --quiet marble-camera-hal.socket
 test ! -e /run/marble-camera-frame-0.ready
 test ! -e /run/marble-camera-frame-1.ready
 rpm -q jolla-camera sailjail qt5-qtmultimedia-plugin-mediaservice-gstcamerabin
-sha256sum -c /etc/marble-qemu-graphics.sha256
+sha256sum -c -s /etc/marble-qemu-graphics.sha256
 . /var/lib/environment/nemo/80-marble-camera.conf
 export QT_GSTREAMER_CAMERABIN_SRC QT_GSTREAMER_CAMERABIN_VIDEOSRC
 gst-inspect-1.0 marblecamsrc | head -55
@@ -93,7 +110,8 @@ camera_environment() {
     as_user env LIBGL_ALWAYS_SOFTWARE=true GALLIUM_DRIVER=zink MESA_LOADER_DRIVER_OVERRIDE=zink MESA_VK_WSI_DEBUG=sw \
         VK_DRIVER_FILES=/opt/qemu-cpu-vulkan/lvp.json VK_ICD_FILENAMES=/opt/qemu-cpu-vulkan/lvp.json LP_NUM_THREADS=2 \
         QT_QPA_PLATFORM=wayland WAYLAND_DISPLAY=../../display/wayland-0 QT_WAYLAND_DISABLE_WINDOWDECORATION=1 \
-        CAMERA_STARTUP_LOG=1 GST_DEBUG=2,marblecamera:4,camerabin:5,multifilesink:6,filesink:6,encodebin:4,droid*:4,qtmux:5 QT_LOGGING_TO_CONSOLE=1 \
+        CAMERA_STARTUP_LOG=1 GST_DEBUG=2,marblecamera:4,camerabin:5,digitalzoom:4,multifilesink:6,filesink:6,encodebin:4,droid*:4,qtmux:5 \
+        QT_LOGGING_TO_CONSOLE=1 QT_LOGGING_RULES=org.sailfishos.multimedia.marblevideo.info=true \
         "$@"
 }
 start_camera() {
@@ -124,25 +142,35 @@ wait_for() {
     return 1
 }
 capture_screen() {
-    image_name=$1 colour=$2
+    image_name=$1 corners=$2 aspect=$3 screen_zoom=${4:-}
     capture_dir=/tmp/screen-$image_name
     mkdir -p "$capture_dir"
     env XDG_RUNTIME_DIR=/run/display WAYLAND_DISPLAY=wayland-0 XDG_PICTURES_DIR="$capture_dir" \
         LD_LIBRARY_PATH=/marble-native-weston/lib /marble-native-weston/bin/weston-screenshooter
     set -- "$capture_dir"/*.png
-    /check-display "$colour" "$1"
     emit "$image_name.png" "$1"
+    /check-display "$image_name" "$corners" "$aspect" "$1" ${screen_zoom:+"$screen_zoom"}
 }
 emit() {
     set +x
+    printf 'evidence_sha256=%s|%s\n' "$1" "$(sha256sum "$2" | awk '{print $1}')"
     printf 'evidence_begin=%s\n' "$1"
     base64 "$2"
     printf 'evidence_end=%s\n' "$1"
     set -x
 }
 
+check_backend() {
+    awk -v name="/$backend" -v label="$1" -v pid="$2" '
+        $2 ~ /^r.x/ && $NF ~ (name "$") {
+            printf "qemu_video_backend=%s|pid=%s|map=%s\n", label, pid, $NF
+            found=1
+        } END { exit !found }' "/proc/$2/maps"
+    grep -F 'Marble video sink selected' "$3"
+}
+
 new_photo() {
-    colour=$1 name=$2 dims=$3
+    name=$1 dims=$2 photo_zoom=${3:-}
     find /home/defaultuser/Pictures -type f -name '*.jpg' | sort > /tmp/before-shutter
     /focus-fixture --snap
     photo=
@@ -159,7 +187,7 @@ new_photo() {
     test "$(od -An -tx1 -N 2 "$photo" | tr -d '[:space:]')" = ffd8
     test "$(tail -c 2 "$photo" | od -An -tx1 | tr -d '[:space:]')" = ffd9
     test "$(ffprobe -v error -select_streams v -show_entries stream=width,height -of csv=p=0:s=x "$photo")" = "$dims"
-    /check-display "$colour" "$photo"
+    /check-display "$name" RGBY 1.333333 "$photo" ${photo_zoom:+"$photo_zoom"}
     printf 'jolla_camera_still=%s|size=%s|bytes=%s\n' "$name" "$dims" "$(wc -c < "$photo")"
     emit "$name.jpg" "$photo"
 }
@@ -216,6 +244,15 @@ awk -v start="$idle_start" -v end="$idle_end" -v pid="$worker_pid" -v duration="
 
 step=direct-preview
 as_user sailjail -v --dry-run -p jolla-camera -- /usr/bin/jolla-camera
+# Instrument only the guest's app page. The stock executable, QML module,
+# Qt Multimedia, GStreamer and camera authorization remain the real stack.
+zoom_page=/usr/share/jolla-camera/pages/MainCameraPage.qml
+awk '
+    {print}
+    /^import Nemo.DBus / {print "import Nemo.Configuration 1.0"}
+    /^    id: page$/ {while ((getline line < "/qemu-zoom-controls.qml.inc") > 0) print line}
+' "$zoom_page" > /tmp/zoom-page.qml
+mount --bind /tmp/zoom-page.qml "$zoom_page"
 start_display() {
     as_user env MARBLE_PREVIEW_TOUCH=1 LD_LIBRARY_PATH=/marble-native-weston/lib XDG_RUNTIME_DIR=/run/display \
         /marble-native-weston/bin/weston --debug --backend=headless-backend.so --width="$1" --height="$2" --use-pixman \
@@ -235,9 +272,108 @@ grep 'NV12 frame 3' /tmp/app.log
 camera_log | grep 'marble_camera_grant=Camera|.*launch=direct'
 direct_pid=$(pidof jolla-camera)
 test "$(basename "$(readlink "/proc/$direct_pid/exe")")" = jolla-camera
+grep -q '^NoNewPrivs:[[:space:]]*1$' "/proc/$direct_pid/status"
+grep -q '^Seccomp:[[:space:]]*2$' "/proc/$direct_pid/status"
+test "$(readlink "/proc/$direct_pid/ns/mnt")" != "$(readlink /proc/self/ns/mnt)"
 /focus-fixture
 sleep 0.75
-capture_screen direct-red red
+check_backend direct "$direct_pid" /tmp/app.log
+capture_screen direct-rear BRYG .75
+step=direct-perf
+grep -F 'Camera3 transport=shm|slots=4' /tmp/app.log
+grep -F 'marble_camera_gl=ready|format=R8/RG8|texture_slots=2' /tmp/app.log
+camera_log > /tmp/direct-perf.log
+grep -Fx 'marble_camera_stream=ready|id=0|transport=shm|slots=4|seals=ok|pipeline_depth=4' /tmp/direct-perf.log
+grep -Fx 'marble_camera_tuning=ready|id=0|fps=24,30|ois=1' /tmp/direct-perf.log
+grep -Fx 'fixture_pipeline=primed|id=0|queued=4' /tmp/direct-perf.log
+grep -E '^marble_camera_pack=ready\|id=0\|frame=1\|pack_us=[0-9]+$' /tmp/direct-perf.log
+wait_for 'marble_camera_src_step=streaming' /tmp/app.log 1 50
+awk -F'|' '/marble_camera_src_step=streaming/ {
+    for (i=1; i<=NF; ++i) {
+        if ($i ~ /^fps=/) fps=substr($i,5)+0
+        if ($i ~ /^frames=/) frames=substr($i,8)+0
+        if ($i ~ /^ms=/) elapsed=substr($i,4)+0
+    }
+    if (fps>=24 && frames>=120 && elapsed>=3000) {
+        printf "qemu_sailjail_perf=passed|fps=%.1f|frames=%d|ms=%d|transport=shm|gl=R8/RG8\n",fps,frames,elapsed
+        passed=1
+    }
+} END {exit !passed}' /tmp/app.log
+
+zoom_to() (
+    level=$1 app_log=$2 crop=$3
+    expected="marble_camera_zoom=applied|id=0|zoom=$level.00|crop=$crop"
+    prior=$(camera_log | grep -Fxc "$expected" || :)
+    as_user dconf write /apps/jolla-camera/verification/zoom "$level"
+    wait_for "qemu_qt_zoom=set|id=0|requested=$level|current=$level" "$app_log" 1 40
+    for tick in $(seq 28); do
+        current=$(camera_log | grep -Fxc "$expected" || :)
+        if [ "$current" -gt "$prior" ]; then
+            echo "$expected"
+            sleep 0.25
+            exit 0
+        fi
+        sleep 0.25
+    done
+    exit 1
+)
+zoom_perf() (
+    level=$1
+    count=$(grep -c 'marble_camera_src_step=streaming' /tmp/app.log || :)
+    wait_for 'marble_camera_src_step=streaming' /tmp/app.log "$((count + 2))" 55
+    awk -F'|' -v zoom="$level" '/marble_camera_src_step=streaming/ {
+        prev_frames=frames; prev_ms=ms
+        for (i=1; i<=NF; ++i) {
+            if ($i ~ /^frames=/) frames=substr($i,8)+0
+            if ($i ~ /^ms=/) ms=substr($i,4)+0
+        }
+    } END {
+        frames-=prev_frames; ms-=prev_ms
+        if (frames<120 || ms<=0 || frames*1000/ms<26) exit 1
+        printf "qemu_zoom_perf=passed|zoom=%d|fps=%.1f|frames=%d|ms=%d\n",zoom,frames*1000/ms,frames,ms
+    }' /tmp/app.log
+    camera_log | awk -F'|' -v zoom="$level" '
+        /^fixture_device=open/ {metric=""}
+        /^marble_camera_frame_step=streaming\|id=0\|/ {metric=$0}
+        END {
+            if (metric !~ /\|dropped=0$/) exit 1
+            printf "qemu_zoom_hal=passed|zoom=%d|%s\n",zoom,metric
+        }'
+)
+step=direct-zoom-and-shutter
+grep 'qemu_qt_zoom=max|id=0|maximum=8|current=1' /tmp/app.log
+for level in 2 4 1; do
+    case "$level" in
+        2) crop=1000,750,2000,1500 ;;
+        4) crop=1500,1125,1000,750 ;;
+        1) crop=0,0,4000,3000 ;;
+    esac
+    zoom_to "$level" /tmp/app.log "$crop"
+    if [ "$level" != 1 ]; then zoom_perf "$level"; fi
+    capture_screen "zoom-$level-preview" BRYG .75 "$level"
+    new_photo "zoom-$level-still" 1920x1440 "$level"
+    wait_for "qemu_qt_shutter=saved|request=.*|zoom=$level" /tmp/app.log 1 20
+    awk -v zoom="$level" '
+        /qemu_qt_shutter=/ && $0 ~ ("\\|zoom=" zoom "$") {
+            sub(/^.*qemu_qt_shutter=/,"qemu_qt_shutter=")
+            print
+            if (/=exposed\|/) { exposed=NR; e=$0; sub(/^[^|]+\|/,"",e); n++ }
+            if (/=saved\|/) { s=$0; sub(/^[^|]+\|/,"",s); good=(exposed>0 && exposed<NR && e==s); m++ }
+        }
+        END {exit !(good && n==1 && m==1)}' /tmp/app.log
+done
+# Switch away while zoomed, exercising Qt's selected video-source device path.
+zoom_to 2 /tmp/app.log 1000,750,2000,1500
+as_user dconf write /apps/jolla-camera/deviceId "'1'"
+wait_for 'qemu_qt_zoom=max|id=1|maximum=4|current=1' /tmp/app.log 1 46
+rear_limits=$(grep -c 'qemu_qt_zoom=max|id=0|maximum=8|current=1' /tmp/app.log)
+as_user dconf write /apps/jolla-camera/deviceId "'0'"
+wait_for 'qemu_qt_zoom=max|id=0|maximum=8|current=1' /tmp/app.log "$((rear_limits + 1))" 46
+as_user dconf write /apps/jolla-camera/verification/zoom 1
+grep 'qemu_qt_zoom=max|id=[01]|maximum=[48]|current=1' /tmp/app.log
+grep 'sw cropping: left:0, right:0, top:0, bottom:0' /tmp/app.log | head -4
+if grep 'sw cropping:' /tmp/app.log | grep -v 'sw cropping: left:0, right:0, top:0, bottom:0'; then exit 1; fi
+printf 'qemu_zoom_software=passthrough\n'
 kill -TERM "$direct_pid"
 for tick in $(seq 24); do
     camera_log | grep -q 'fixture_device=close|id=0|' && break
@@ -273,10 +409,11 @@ if ! grep -q 'NV12 frame 3 bytes=' "$app_output"; then app_output=/tmp/booster.l
 app_identity=$(awk '{print $22}' "/proc/$app_pid/stat")
 grep -E '^(Name|Uid|NoNewPrivs|Seccomp):' "/proc/$app_pid/status"
 grep -q '^Seccomp:[[:space:]]*2' "/proc/$app_pid/status"
-grep -E '/(libgstmarblecamera|libgstcamerabin|libgstvideotexturebackend|libvulkan_lvp|libgallium)' "/proc/$app_pid/maps" | awk '{print $NF}' | sort -u
+grep -E '/(libgstmarblecamera|libgstcamerabin|libgstnemovideotexturebackend|libvulkan_lvp|libgallium)' "/proc/$app_pid/maps" | awk '{print $NF}' | sort -u
+check_backend boosted "$app_pid" "$app_output"
 /focus-fixture
 sleep 1
-capture_screen rear-red red
+capture_screen rear-4x3 BRYG .75
 
 step=front-switch
 printf 'camera_ui_action=switch|from=0|to=1\n'
@@ -295,22 +432,22 @@ journalctl -u marble-camera-hal.service --no-pager -o short-monotonic | awk -v s
     }
 '
 sleep 0.75
-capture_screen front-blue blue
+capture_screen front-4x3 YGBR .75
 step=front-still
 printf 'camera_ui_action=shutter|id=1\n'
-new_photo blue front-still 1920x1440
+new_photo front-still 1920x1440
 test "$(led_state)" = 0
 step=rear-switch
 printf 'camera_ui_action=switch|from=1|to=0\n'
 /focus-fixture 414 554
 wait_for 'NV12 frame 1 bytes=' "$app_output" 3 25
 sleep 0.75
-capture_screen rear-return-red red
+capture_screen rear-return BRYG .75
 test "$(awk '{print $22}' "/proc/$app_pid/stat")" = "$app_identity"
 
 step=shutter
 printf 'camera_ui_action=shutter|id=0\n'
-new_photo red rear-still 1920x1440
+new_photo rear-still 1920x1440
 test "$(led_state)" = 0
 if camera_log | grep -q 'marble_camera_led=on'; then exit 1; fi
 printf 'qemu_still_flash_off=passed\n'
@@ -318,10 +455,11 @@ printf 'qemu_still_flash_off=passed\n'
 step=still-flash
 as_user dconf write /apps/jolla-camera/back/image/flash 4
 sleep 0.75
-new_photo red rear-flash 1920x1440
+new_photo rear-flash 1920x1440
 wait_led 0
 camera_log | grep 'marble_camera_led=on|mode=F'
 camera_log | grep 'marble_camera_led=off|mode=F'
+grep -F 'Flash capture exposure at 1920x1440' "$app_output"
 as_user dconf write /apps/jolla-camera/back/image/flash 2
 printf 'qemu_still_flash_pulse=passed\n'
 
@@ -442,9 +580,14 @@ check_movie() {
             awk '!/^[0-9.-]+$/{bad=1}
                 NR>1 && ($1+0)<=last {bad=1} {last=$1+0} END {exit (bad || NR<=60)}'
     done
-    # A decoded frame with red fixture pixels and a non-silent decoded tone.
-    ffmpeg -v error -i "$video" -frames:v 1 -threads 1 -y /tmp/video-first.png
-    /check-display red /tmp/video-first.png
+    # The decoded sensor quadrants and a non-silent decoded tone.
+    ffmpeg -v error -noautorotate -i "$video" -frames:v 1 -threads 1 -y /tmp/video-first.png
+    if [ "$#" = 2 ]; then
+        /check-display zoom-2-video RGBY 1.777778 /tmp/video-first.png "$2"
+        emit zoom-2-video.png /tmp/video-first.png
+    else
+        /check-display recording-sensor RGBY 1.777778 /tmp/video-first.png
+    fi
     ffmpeg -v info -i "$video" -map 0:a -af volumedetect -f null - > /tmp/video-audio 2>&1
     grep -E 'max_volume: -([0-4]?[0-9])\.[0-9]+ dB' /tmp/video-audio
 }
@@ -471,6 +614,7 @@ start_camera /tmp/video-app.log &
 wait_for 'NV12 frame 3 bytes=' /tmp/video-app.log 1 60
 vidpid=$(pidof jolla-camera)
 test -n "$vidpid"
+zoom_to 2 /tmp/video-app.log 1000,750,2000,1500
 as_user dconf write /apps/jolla-camera/back/video/flash 32
 sleep 0.75
 /focus-fixture
@@ -490,8 +634,9 @@ wait_led 0
 wait_for 'Resetting video elements state' /tmp/video-app.log 1 80
 video=$(find /home/defaultuser/Videos -type f -name '*.mp4' | head -1)
 test -s "$video"
-check_movie "$video"
-capture_screen video-return-red red
+check_movie "$video" 2
+zoom_to 1 /tmp/video-app.log 0,0,4000,3000
+capture_screen video-return BRYG .5625
 grep -E 'video-done|droidvenc|droidaenc|mp4mux|pulsesrc' /tmp/video-app.log | tail -35
 journalctl -b -u 'marble-droidmedia-codec@*.service' -n 30 --no-pager
 emit recording.mp4 "$video"
@@ -568,7 +713,13 @@ if grep -qw marble.geometry /proc/cmdline; then
         sleep 0.1
     done
     test ! -d "/proc/$overlap_pid"
-    for shape in 960x1280 720x1280; do
+    for config in 960x1280:0:1280x960 720x1280:1:1280x720 1080x2400:0:1920x1440 1080x2400:1:1920x1080; do
+        shape=${config%%:*}
+        rest=${config#*:}
+        ratio=${rest%:*}
+        negotiated=${rest#*:}
+        case "$ratio" in 0) aspect=.75; format=4x3 ;; 1) aspect=.5625; format=16x9 ;; esac
+        shot=$shape-$format
         display_pid=$(pidof weston)
         test -n "$display_pid"
         kill -TERM "$display_pid"
@@ -578,24 +729,54 @@ if grep -qw marble.geometry /proc/cmdline; then
         done
         test ! -S /run/display/wayland-0
         start_display "${shape%x*}" "${shape#*x}"
-        case "$shape" in
-            960x1280) ratio=0; negotiated=1280x960 ;;
-            720x1280) ratio=1; negotiated=1280x720 ;;
-        esac
         for facing in back front; do
             as_user dconf write "/apps/jolla-camera/$facing/image/aspectRatio" "$ratio"
         done
         as_user dconf write /apps/jolla-camera/deviceId "'0'"
-        start_camera "/tmp/geometry-$shape.log" &
-        wait_for "NV12 frame 3 bytes=.*size=$negotiated" "/tmp/geometry-$shape.log" 1 70
+        geometry_log="/tmp/geometry-$shot.log"
+        start_camera "$geometry_log" &
+        wait_for "NV12 frame 3 bytes=.*size=$negotiated" "$geometry_log" 1 70
         display_camera=$(pidof jolla-camera)
+        check_backend "geometry-$shot" "$display_camera" "$geometry_log"
+        /focus-fixture
+        sleep 0.5
+        capture_screen "rear-$shot" BRYG "$aspect"
         as_user dconf write /apps/jolla-camera/deviceId "'1'"
-        wait_for "NV12 frame 3 bytes=.*size=$negotiated" "/tmp/geometry-$shape.log" 2 28
-        grep -E 'NV12 frame [13] bytes=' "/tmp/geometry-$shape.log"
+        wait_for "NV12 frame 3 bytes=.*size=$negotiated" "$geometry_log" 2 28
+        grep -E 'NV12 frame [13] bytes=|Marble video geometry|Marble VideoOutput contentRect' "$geometry_log"
         test "$(pidof jolla-camera)" = "$display_camera"
+        sleep 0.5
+        capture_screen "front-$shot" YGBR "$aspect"
+        case "$shot" in
+            1080x2400-4x3) grep -F 'Marble VideoOutput contentRect QRectF(0,480 1080x1440)' "$geometry_log" ;;
+            1080x2400-16x9) grep -F 'Marble VideoOutput contentRect QRectF(0,240 1080x1920)' "$geometry_log" ;;
+        esac
         kill -TERM "$display_camera"
+        for tick in $(seq 30); do
+            [ ! -d "/proc/$display_camera" ] && break
+            sleep 0.1
+        done
+        test ! -d "/proc/$display_camera"
         printf 'qemu_stock_viewfinder=passed|geometry=%s|caps=%s|ids=0,1\n' "$shape" "$negotiated"
     done
+
+    step=tagged-qt-playback
+    gst-launch-1.0 -m filesrc location="$fallback_file" ! qtdemux name=demux \
+        demux.video_0 ! fakesink > /tmp/orientation-tags.log
+    grep -F 'image-orientation\=\(string\)rotate-90' /tmp/orientation-tags.log
+    printf 'qemu_playback_tag=rotate-90|file=recording-openh264.mp4\n'
+    camera_environment /usr/bin/marble-playback-check "$fallback_file" > /tmp/orientation-playback.log 2>&1 &
+    wait_for 'orientation_playback=playing' /tmp/orientation-playback.log 1 40
+    playback_pid=$(pgrep -f '^/usr/bin/marble-playback-check ')
+    check_backend playback "$playback_pid" /tmp/orientation-playback.log
+    /focus-fixture
+    sleep 0.75
+    capture_screen playback-rotate-90 BRYG .5625
+    wait_for 'orientation_filter=passed|format=RGB32|samples=2' /tmp/orientation-playback.log 1 8
+    grep 'orientation_filter=passed|format=RGB32|samples=2' /tmp/orientation-playback.log
+    if grep -q 'orientation_playback_error' /tmp/orientation-playback.log; then exit 1; fi
+    kill -TERM "$playback_pid"
+
     step=stock-landscape
     kill -TERM "$(pidof weston)"
     for tick in $(seq 30); do
@@ -615,8 +796,8 @@ if grep -qw marble.geometry /proc/cmdline; then
         landscape_pid=$(pidof jolla-camera)
         /focus-fixture
         case "$id" in
-            0) new_photo red rear-landscape 1920x1440 ;;
-            1) new_photo blue front-landscape 1920x1440 ;;
+            0) new_photo rear-landscape 1920x1440 ;;
+            1) new_photo front-landscape 1920x1440 ;;
         esac
         kill -TERM "$landscape_pid"
         for tick in $(seq 30); do
@@ -631,6 +812,9 @@ rm /fixture-android/cold-start
 /probe-modes native > /tmp/native-modes
 /probe-modes fallback > /tmp/fallback-modes
 grep '^fixture_mode_check=passed' /tmp/native-modes /tmp/fallback-modes
+grep '^fixture_shm=passed' /tmp/native-modes
+grep '^fixture_shm=passed' /tmp/fallback-modes
+grep '^fixture_zoom_wire=passed' /tmp/native-modes
 step=restart-burst
 for cycle in $(seq 10); do
     systemctl restart marble-camera-hal.service
@@ -641,10 +825,15 @@ done
 if camera_log | grep -Ei 'start-limit-hit|start request repeated too quickly'; then exit 1; fi
 
 step=rollback
+camera_log | grep -m1 'marble_camera_info=ready|id=0|facing=0|orientation=90'
+camera_log | grep -m1 'marble_camera_info=ready|id=1|facing=1|orientation=270'
 "$pack/rollback-capture.sh"
 test ! -e /usr/libexec/marble-camera-capture-v3
+test ! -e "$backend_link" && test ! -L "$backend_link"
 test "$(readlink /usr/lib64/gstreamer-1.0/libgstmarblecamera.so)" = /usr/libexec/marble-camera-viewfinder-v2/integration/libgstmarblecamera.so
 systemctl is-enabled --quiet marble-camera-hal.service
 systemctl is-active --quiet marble-camera-hal.service
+umount "$zoom_page"
+sha256sum -c -s /etc/marble-qemu-graphics.sha256
 printf 'qemu_v3_rollback=passed\n'
 printf 'qemu_capture_v3=passed\n'

@@ -1,0 +1,20 @@
+Backport the two 32-bit alpha mappings from Qt commit
+2838c7f33a0b2f40b026d00b3e00139f94c358e7 (Johan Klokkhammer Helsing).
+https://github.com/qt/qtwayland/commit/2838c7f33a0b2f40b026d00b3e00139f94c358e7
+
+diff --git a/src/shared/qwaylandshmformathelper.h b/src/shared/qwaylandshmformathelper.h
+--- a/src/shared/qwaylandshmformathelper.h
++++ b/src/shared/qwaylandshmformathelper.h
+@@ -104,6 +104,12 @@ wl_shm_format QWaylandShmFormatHelper::fromQImageFormat(QImage::Format format)
+ 
+ QImage::Format QWaylandShmFormatHelper::fromWaylandShmFormat(wl_shm_format format)
+ {
++    // Wayland SHM alpha pixels are already premultiplied.
++    if (format == WL_SHM_FORMAT_ARGB8888)
++        return QImage::Format_ARGB32_Premultiplied;
++    if (format == WL_SHM_FORMAT_ABGR8888)
++        return QImage::Format_RGBA8888_Premultiplied;
++
+     Array array = getData();
+     for (size_t i = 0; i < array.size; i++) {
+         if (array.data[i] == format)

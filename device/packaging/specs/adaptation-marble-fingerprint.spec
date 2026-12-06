@@ -1,6 +1,6 @@
 Name: adaptation-marble-fingerprint
 Version: 1.0
-Release: 1.marble1
+Release: 2.marble1
 Summary: Marble Goodix Gatekeeper and KeyMint runtime
 License: MIT
 AutoReqProv: no

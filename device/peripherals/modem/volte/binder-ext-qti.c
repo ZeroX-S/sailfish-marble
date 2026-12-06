@@ -2,6 +2,7 @@
 #include "qti-ims-v7.h"
 
 #include <errno.h>
+#include <string.h>
 #include <gbinder.h>
 #include <ofono/plugin.h>
 #include <radio_instance.h>
@@ -9,9 +10,10 @@
 #include <binder_ext_ims_impl.h>
 #include <binder_ext_plugin_impl.h>
 #include <binder_ext_slot_impl.h>
+#include <binder_ext_sms_impl.h>
 
-enum { IMS_STATE, CALLS_CHANGED, DISCONNECTED, SIGNAL_COUNT };
-enum { MAX_CALLS = 32, MAX_SERVICES = 64, RECONNECT_SECS = 3, REQUEST_SECS = 25 };
+enum { IMS_STATE, CALLS_CHANGED, DISCONNECTED, SMS_REPORT, SMS_INCOMING, SIGNAL_COUNT };
+enum { MAX_CALLS = 32, MAX_SERVICES = 64, MAX_SMS_PDU = 4096, RECONNECT_SECS = 3, REQUEST_SECS = 25 };
 #define REGISTRATION_QUERY G_MAXINT
 #define SERVICE_QUERY (G_MAXINT - 1)
 
@@ -21,6 +23,7 @@ typedef struct {
     guint serial, response, timer;
     BinderExtImsResultFunc ims;
     BinderExtCallResultFunc call;
+    BinderExtSmsSendFunc sms;
     GDestroyNotify destroy;
     gpointer data;
 } Pending;
@@ -48,11 +51,13 @@ typedef BinderExtPluginClass QtiPluginClass;
 static guint signals[SIGNAL_COUNT];
 static void ims_interface_init(BinderExtImsInterface *iface);
 static void call_interface_init(BinderExtCallInterface *iface);
+static void sms_interface_init(BinderExtSmsInterface *iface);
 static gboolean connect_slot(gpointer data);
 
 G_DEFINE_TYPE_WITH_CODE(QtiSlot, qti_slot, BINDER_EXT_TYPE_SLOT,
     G_IMPLEMENT_INTERFACE(BINDER_EXT_TYPE_IMS, ims_interface_init)
-    G_IMPLEMENT_INTERFACE(BINDER_EXT_TYPE_CALL, call_interface_init))
+    G_IMPLEMENT_INTERFACE(BINDER_EXT_TYPE_CALL, call_interface_init)
+    G_IMPLEMENT_INTERFACE(BINDER_EXT_TYPE_SMS, sms_interface_init))
 G_DEFINE_TYPE(QtiPlugin, qti_plugin, BINDER_EXT_TYPE_PLUGIN)
 
 static void pending_free(gpointer data)
@@ -63,6 +68,22 @@ static void pending_free(gpointer data)
     if (request->destroy)
         request->destroy(request->data);
     g_free(request);
+}
+
+static void complete_sms_request(QtiSlot *slot, guint serial,
+    BINDER_EXT_SMS_SEND_RESULT result, guint msg_ref)
+{
+    gpointer key = GUINT_TO_POINTER(serial);
+    Pending *request = g_hash_table_lookup(slot->pending, key);
+    if (!request || request->response != QTI_RESPONSE_SEND_SMS)
+        return;
+
+    g_object_ref(slot);
+    g_hash_table_steal(slot->pending, key);
+    if (request->sms)
+        request->sms(BINDER_EXT_SMS(slot), result, msg_ref, request->data);
+    pending_free(request);
+    g_object_unref(slot);
 }
 
 static void complete_request(QtiSlot *slot, guint serial, guint response, gboolean ok)
@@ -80,6 +101,10 @@ static void complete_request(QtiSlot *slot, guint serial, guint response, gboole
     if (request->call)
         request->call(BINDER_EXT_CALL(slot),
             ok ? BINDER_EXT_CALL_RESULT_OK : BINDER_EXT_CALL_RESULT_ERROR, request->data);
+    if (request->sms)
+        request->sms(BINDER_EXT_SMS(slot),
+            ok ? BINDER_EXT_SMS_SEND_RESULT_OK : BINDER_EXT_SMS_SEND_RESULT_ERROR_NETWORK_TIMEOUT,
+            0, request->data);
     pending_free(request);
     g_object_unref(slot);
 }
@@ -248,6 +273,135 @@ static gboolean read_calls(QtiSlot *slot, GBinderReader *reader)
     return TRUE;
 }
 
+static gboolean read_sms_send_response(QtiSlot *slot, guint serial, GBinderReader *reader)
+{
+    GBinderReader parcel;
+    gboolean present;
+    gint32 msg_ref = 0, status = 0, reason = 0, net_err = 0, transport_err = 0;
+    if (!gbinder_reader_start_parcelable(reader, &parcel, &present) || !present)
+        return FALSE;
+    const gboolean ok = gbinder_reader_read_int32(&parcel, &msg_ref) &&
+        gbinder_reader_read_int32(&parcel, &status) &&
+        gbinder_reader_read_int32(&parcel, &reason) &&
+        gbinder_reader_read_int32(&parcel, &net_err) &&
+        gbinder_reader_read_int32(&parcel, &transport_err);
+    gbinder_reader_finish_parcelable(&parcel);
+    if (!ok)
+        return FALSE;
+
+    BINDER_EXT_SMS_SEND_RESULT result;
+    switch (status) {
+    case QTI_SMS_SEND_OK:
+        result = BINDER_EXT_SMS_SEND_RESULT_OK;
+        break;
+    case QTI_SMS_SEND_ERROR_RETRY:
+    case QTI_SMS_SEND_ERROR_FALLBACK:
+        result = BINDER_EXT_SMS_SEND_RESULT_RETRY;
+        break;
+    default:
+        if (reason == QTI_SMS_REASON_RADIO_OFF)
+            result = BINDER_EXT_SMS_SEND_RESULT_ERROR_RADIO_OFF;
+        else if (reason == QTI_SMS_REASON_NO_SERVICE)
+            result = BINDER_EXT_SMS_SEND_RESULT_ERROR_NO_SERVICE;
+        else if (reason == QTI_SMS_REASON_NETWORK_TIMEOUT)
+            result = BINDER_EXT_SMS_SEND_RESULT_ERROR_NETWORK_TIMEOUT;
+        else
+            result = BINDER_EXT_SMS_SEND_RESULT_ERROR;
+        break;
+    }
+    g_message("qti: ims sms send response serial=%u ref=%d status=%d reason=%d net=%d tr=%d -> res=%d",
+        serial, msg_ref, status, reason, net_err, transport_err, result);
+    complete_sms_request(slot, serial, result, msg_ref > 0 ? (guint)msg_ref : 0);
+    return TRUE;
+}
+
+/* QTI QCRIL's 3GPP IMS incoming/report PDU already carries the SMSC address
+ * prefix ([smsc_len][ton_npi][bcd...][tpdu...]), matching IRadio newSms.
+ * Detect bare TPDU (no SMSC prefix) defensively and prepend 0x00 only then. */
+static gboolean has_smsc_prefix(const guint8 *pdu, gsize len)
+{
+    if (!pdu || len < 2)
+        return FALSE;
+    const gsize smsc_len = pdu[0];
+    if (smsc_len == 0)
+        return TRUE;
+    return smsc_len >= 2 && smsc_len <= 12 && (smsc_len + 1) < len &&
+        (pdu[1] & 0x80) != 0;
+}
+
+static void emit_sms_pdu(QtiSlot *slot, guint sig,
+    const guint8 *pdu, gsize pdu_len, guint msg_ref, gboolean with_ref)
+{
+    if (!pdu || !pdu_len || pdu_len > MAX_SMS_PDU)
+        return;
+    if (has_smsc_prefix(pdu, pdu_len)) {
+        if (with_ref)
+            g_signal_emit(slot, signals[sig], 0, pdu, (guint)pdu_len, msg_ref);
+        else
+            g_signal_emit(slot, signals[sig], 0, pdu, (guint)pdu_len);
+        return;
+    }
+    guint8 *buf = g_malloc(pdu_len + 1);
+    buf[0] = 0;
+    memcpy(buf + 1, pdu, pdu_len);
+    if (with_ref)
+        g_signal_emit(slot, signals[sig], 0, buf, (guint)(pdu_len + 1), msg_ref);
+    else
+        g_signal_emit(slot, signals[sig], 0, buf, (guint)(pdu_len + 1));
+    g_free(buf);
+}
+
+static gboolean read_incoming_sms(QtiSlot *slot, GBinderReader *reader)
+{
+    GBinderReader parcel;
+    gboolean present;
+    char *format = NULL;
+    gsize pdu_len = 0;
+    const guint8 *pdu = NULL;
+    gint32 verstat = 0;
+    if (!gbinder_reader_start_parcelable(reader, &parcel, &present) || !present)
+        return FALSE;
+    const gboolean ok = gbinder_reader_read_nullable_string16(&parcel, &format) &&
+        (pdu = gbinder_reader_read_byte_array(&parcel, &pdu_len)) != NULL &&
+        gbinder_reader_read_int32(&parcel, &verstat);
+    gbinder_reader_finish_parcelable(&parcel);
+    if (ok && pdu_len > 0 && pdu_len <= MAX_SMS_PDU && !g_strcmp0(format, "3gpp")) {
+        g_message("qti: ims incoming sms format=%s len=%zu hdr=%02x:%02x smsc=%d verstat=%d",
+            format, pdu_len, pdu[0], pdu_len > 1 ? pdu[1] : 0,
+            has_smsc_prefix(pdu, pdu_len), verstat);
+        emit_sms_pdu(slot, SMS_INCOMING, pdu, pdu_len, 0, FALSE);
+    } else if (ok) {
+        g_message("qti: ignoring ims incoming sms format=%s len=%zu",
+            format ? format : "(null)", pdu_len);
+    }
+    g_free(format);
+    return ok;
+}
+
+static gboolean read_sms_status_report(QtiSlot *slot, GBinderReader *reader)
+{
+    GBinderReader parcel;
+    gboolean present;
+    gint32 msg_ref = 0;
+    char *format = NULL;
+    gsize pdu_len = 0;
+    const guint8 *pdu = NULL;
+    if (!gbinder_reader_start_parcelable(reader, &parcel, &present) || !present)
+        return FALSE;
+    const gboolean ok = gbinder_reader_read_int32(&parcel, &msg_ref) &&
+        gbinder_reader_read_nullable_string16(&parcel, &format) &&
+        (pdu = gbinder_reader_read_byte_array(&parcel, &pdu_len)) != NULL;
+    gbinder_reader_finish_parcelable(&parcel);
+    if (ok && pdu_len > 0 && pdu_len <= MAX_SMS_PDU && !g_strcmp0(format, "3gpp")) {
+        g_message("qti: ims sms status report ref=%d format=%s len=%zu smsc=%d",
+            msg_ref, format, pdu_len, has_smsc_prefix(pdu, pdu_len));
+        emit_sms_pdu(slot, SMS_REPORT, pdu, pdu_len,
+            msg_ref > 0 ? (guint)msg_ref : 0, TRUE);
+    }
+    g_free(format);
+    return ok;
+}
+
 static GBinderLocalReply *handle_callback(GBinderLocalObject *object,
     GBinderRemoteRequest *request, guint code, guint flags, int *status, gpointer data)
 {
@@ -281,16 +435,22 @@ static GBinderLocalReply *handle_callback(GBinderLocalObject *object,
     gbinder_remote_request_init_reader(request, &reader);
     gboolean ok = TRUE;
     if (response) {
-        gint32 serial, error;
-        ok = gbinder_reader_read_int32(&reader, &serial) &&
-            gbinder_reader_read_int32(&reader, &error);
-        if (ok) {
-            if (code == QTI_RESPONSE_GET_REGISTRATION && serial == REGISTRATION_QUERY)
-                ok = error || read_registration(slot, &reader);
-            else if (code == QTI_RESPONSE_QUERY_SERVICE && serial == SERVICE_QUERY)
-                ok = error || read_service_status(slot, &reader);
-            else
-                complete_request(slot, serial, code, error == 0);
+        if (code == QTI_RESPONSE_SEND_SMS) {
+            gint32 serial;
+            ok = gbinder_reader_read_int32(&reader, &serial) &&
+                read_sms_send_response(slot, (guint)serial, &reader);
+        } else {
+            gint32 serial, error;
+            ok = gbinder_reader_read_int32(&reader, &serial) &&
+                gbinder_reader_read_int32(&reader, &error);
+            if (ok) {
+                if (code == QTI_RESPONSE_GET_REGISTRATION && serial == REGISTRATION_QUERY)
+                    ok = error || read_registration(slot, &reader);
+                else if (code == QTI_RESPONSE_QUERY_SERVICE && serial == SERVICE_QUERY)
+                    ok = error || read_service_status(slot, &reader);
+                else
+                    complete_request(slot, serial, code, error == 0);
+            }
         }
     } else {
         switch (code) {
@@ -302,6 +462,12 @@ static GBinderLocalReply *handle_callback(GBinderLocalObject *object,
             break;
         case QTI_INDICATION_SERVICE:
             ok = read_service_status(slot, &reader);
+            break;
+        case QTI_INDICATION_SMS_REPORT:
+            ok = read_sms_status_report(slot, &reader);
+            break;
+        case QTI_INDICATION_INCOMING_SMS:
+            ok = read_incoming_sms(slot, &reader);
             break;
         }
     }
@@ -452,7 +618,8 @@ static guint next_serial(QtiSlot *slot)
 
 static guint submit(QtiSlot *slot, guint serial, guint code, guint response,
     GBinderLocalRequest *request, BinderExtImsResultFunc ims,
-    BinderExtCallResultFunc call, GDestroyNotify destroy, gpointer data)
+    BinderExtCallResultFunc call, BinderExtSmsSendFunc sms,
+    GDestroyNotify destroy, gpointer data)
 {
     const int status = gbinder_client_transact_sync_oneway(slot->client, code, request);
     gbinder_local_request_unref(request);
@@ -460,7 +627,7 @@ static guint submit(QtiSlot *slot, guint serial, guint code, guint response,
         return 0;
 
     Pending *pending = g_new0(Pending, 1);
-    *pending = (Pending){ slot, serial, response, 0, ims, call, destroy, data };
+    *pending = (Pending){ slot, serial, response, 0, ims, call, sms, destroy, data };
     pending->timer = g_timeout_add_seconds(REQUEST_SECS, request_expired, pending);
     g_hash_table_insert(slot->pending, GUINT_TO_POINTER(serial), pending);
     return serial;
@@ -483,7 +650,7 @@ static guint ims_set_registration(BinderExtIms *ext, BINDER_EXT_IMS_REGISTRATION
     gbinder_writer_append_int32(&writer, state == BINDER_EXT_IMS_REGISTRATION_ON ?
         QTI_REGISTERED : QTI_NOT_REGISTERED);
     return submit(slot, serial, QTI_SET_REGISTRATION, QTI_RESPONSE_SET_REGISTRATION,
-        request, complete, NULL, destroy, data);
+        request, complete, NULL, NULL, destroy, data);
 }
 
 static const BinderExtCallInfo *const *get_calls(BinderExtCall *ext)
@@ -514,7 +681,7 @@ static guint dial(BinderExtCall *ext, const char *number, BINDER_EXT_TOA toa,
     /* The remaining fields are default-initialized by the V7 parcel reader. */
     gbinder_writer_finish_parcelable(&dial_request);
     return submit(slot, serial, QTI_DIAL, QTI_RESPONSE_DIAL,
-        request, NULL, complete, destroy, data);
+        request, NULL, complete, NULL, destroy, data);
 }
 
 static guint answer(BinderExtCall *ext, BINDER_EXT_CALL_ANSWER_FLAGS flags,
@@ -532,7 +699,7 @@ static guint answer(BinderExtCall *ext, BINDER_EXT_CALL_ANSWER_FLAGS flags,
     gbinder_writer_append_int32(&parcel, QTI_RTT_DISABLED);
     gbinder_writer_finish_parcelable(&parcel);
     return submit(slot, serial, QTI_ANSWER, QTI_RESPONSE_ANSWER,
-        request, NULL, complete, destroy, data);
+        request, NULL, complete, NULL, destroy, data);
 }
 
 static guint hangup(BinderExtCall *ext, guint id, BINDER_EXT_CALL_HANGUP_REASON reason,
@@ -559,12 +726,104 @@ static guint hangup(BinderExtCall *ext, guint id, BINDER_EXT_CALL_HANGUP_REASON 
     }
     gbinder_writer_finish_parcelable(&parcel);
     return submit(slot, serial, QTI_HANGUP, QTI_RESPONSE_HANGUP,
-        request, NULL, complete, destroy, data);
+        request, NULL, complete, NULL, destroy, data);
+}
+
+static gboolean is_ascii_smsc(const char *s)
+{
+    if (!s || !*s)
+        return FALSE;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        if (*p < 0x20 || *p > 0x7e)
+            return FALSE;
+    }
+    return TRUE;
+}
+
+static guint sms_send(BinderExtSms *ext, const char *smsc, const void *pdu,
+    gsize pdu_len, guint msg_ref, BINDER_EXT_SMS_SEND_FLAGS flags,
+    BinderExtSmsSendFunc complete, GDestroyNotify destroy, void *data)
+{
+    QtiSlot *slot = (QtiSlot *)ext;
+    if (!slot->client || !pdu || !pdu_len || pdu_len > MAX_SMS_PDU)
+        return 0;
+    GBinderWriter writer, req;
+    guint serial = next_serial(slot);
+    /* ofono-binder-plugin 1.1.41 passes raw binary BCD SMSC bytes via g_strndup,
+     * which is not valid UTF-8 and truncates on 0x00 octets. Pass "" unless
+     * smsc is clean ASCII so QCRIL uses the SIM's configured EF_SMSP SMSC. */
+    const char *smsc_str = is_ascii_smsc(smsc) ? smsc : "";
+    GBinderLocalRequest *request = serial_request(slot, serial, &writer);
+    gbinder_writer_start_parcelable(&writer, &req);
+    gbinder_writer_append_int32(&req, (gint32)msg_ref);
+    gbinder_writer_append_string16(&req, "3gpp");
+    gbinder_writer_append_string16(&req, smsc_str);
+    gbinder_writer_append_bool(&req, (flags & BINDER_EXT_SMS_SEND_RETRY) != 0);
+    gbinder_writer_append_byte_array(&req, pdu, pdu_len);
+    gbinder_writer_finish_parcelable(&req);
+    g_message("qti: ims sms send serial=%u ref=%u len=%zu retry=%d",
+        serial, msg_ref, pdu_len, (flags & BINDER_EXT_SMS_SEND_RETRY) != 0);
+    return submit(slot, serial, QTI_SEND_SMS, QTI_RESPONSE_SEND_SMS,
+        request, NULL, NULL, complete, destroy, data);
 }
 
 static void cancel_request(QtiSlot *slot, guint id)
 {
     g_hash_table_remove(slot->pending, GUINT_TO_POINTER(id));
+}
+
+static void sms_cancel(BinderExtSms *ext, guint id)
+{
+    cancel_request((QtiSlot *)ext, id);
+}
+
+static void sms_ack_incoming(BinderExtSms *ext, gboolean ok)
+{
+    QtiSlot *slot = (QtiSlot *)ext;
+    if (!slot->client)
+        return;
+    GBinderWriter writer, info;
+    guint serial = next_serial(slot);
+    GBinderLocalRequest *request = serial_request(slot, serial, &writer);
+    gbinder_writer_start_parcelable(&writer, &info);
+    gbinder_writer_append_int32(&info, 0); /* messageRef */
+    gbinder_writer_append_int32(&info, ok ? QTI_SMS_DELIVER_OK : QTI_SMS_DELIVER_ERROR);
+    gbinder_writer_finish_parcelable(&info);
+    gbinder_client_transact_sync_oneway(slot->client, QTI_ACK_SMS, request);
+    gbinder_local_request_unref(request);
+}
+
+static void sms_ack_report(BinderExtSms *ext, guint msg_ref, gboolean ok)
+{
+    QtiSlot *slot = (QtiSlot *)ext;
+    if (!slot->client)
+        return;
+    GBinderWriter writer, info;
+    guint serial = next_serial(slot);
+    GBinderLocalRequest *request = serial_request(slot, serial, &writer);
+    gbinder_writer_start_parcelable(&writer, &info);
+    gbinder_writer_append_int32(&info, (gint32)msg_ref);
+    gbinder_writer_append_int32(&info, ok ? QTI_SMS_REPORT_OK : QTI_SMS_REPORT_ERROR);
+    gbinder_writer_finish_parcelable(&info);
+    gbinder_client_transact_sync_oneway(slot->client, QTI_ACK_SMS_REPORT, request);
+    gbinder_local_request_unref(request);
+}
+
+static gulong sms_add_report_handler(BinderExtSms *ext,
+    BinderExtSmsReportFunc handler, void *data)
+{
+    return g_signal_connect(ext, "sms-report", G_CALLBACK(handler), data);
+}
+
+static gulong sms_add_incoming_handler(BinderExtSms *ext,
+    BinderExtSmsIncomingFunc handler, void *data)
+{
+    return g_signal_connect(ext, "sms-incoming", G_CALLBACK(handler), data);
+}
+
+static void sms_remove_handler(BinderExtSms *ext, gulong id)
+{
+    g_signal_handler_disconnect(ext, id);
 }
 
 static void ims_cancel(BinderExtIms *ext, guint id)
@@ -606,7 +865,8 @@ static void call_remove_handler(BinderExtCall *ext, gulong id)
 static void ims_interface_init(BinderExtImsInterface *iface)
 {
     iface->version = BINDER_EXT_IMS_INTERFACE_VERSION;
-    iface->flags = BINDER_EXT_IMS_INTERFACE_FLAG_VOICE_SUPPORT;
+    iface->flags = BINDER_EXT_IMS_INTERFACE_FLAG_VOICE_SUPPORT |
+        BINDER_EXT_IMS_INTERFACE_FLAG_SMS_SUPPORT;
     iface->get_state = ims_state;
     iface->set_registration = ims_set_registration;
     iface->cancel = ims_cancel;
@@ -629,9 +889,25 @@ static void call_interface_init(BinderExtCallInterface *iface)
     iface->remove_handler = call_remove_handler;
 }
 
+static void sms_interface_init(BinderExtSmsInterface *iface)
+{
+    iface->version = BINDER_EXT_SMS_INTERFACE_VERSION;
+    iface->flags = BINDER_EXT_SMS_INTERFACE_FLAG_IMS_SUPPORT |
+        BINDER_EXT_SMS_INTERFACE_FLAG_IMS_REQUIRED;
+    iface->send = sms_send;
+    iface->cancel = sms_cancel;
+    iface->ack_report = sms_ack_report;
+    iface->ack_incoming = sms_ack_incoming;
+    iface->add_report_handler = sms_add_report_handler;
+    iface->add_incoming_handler = sms_add_incoming_handler;
+    iface->remove_handler = sms_remove_handler;
+}
+
 static gpointer get_interface(BinderExtSlot *ext, GType iface)
 {
-    return iface == BINDER_EXT_TYPE_IMS || iface == BINDER_EXT_TYPE_CALL ? ext : NULL;
+    return iface == BINDER_EXT_TYPE_IMS ||
+        iface == BINDER_EXT_TYPE_CALL ||
+        iface == BINDER_EXT_TYPE_SMS ? ext : NULL;
 }
 
 static void stop_slot(BinderExtSlot *ext)
@@ -675,6 +951,12 @@ static void qti_slot_class_init(QtiSlotClass *klass)
         G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
     signals[DISCONNECTED] = g_signal_new("call-disconnected", type,
         G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2, G_TYPE_UINT, G_TYPE_UINT);
+    signals[SMS_REPORT] = g_signal_new("sms-report", type,
+        G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 3,
+        G_TYPE_POINTER, G_TYPE_UINT, G_TYPE_UINT);
+    signals[SMS_INCOMING] = g_signal_new("sms-incoming", type,
+        G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2,
+        G_TYPE_POINTER, G_TYPE_UINT);
 }
 
 static BinderExtSlot *new_slot(BinderExtPlugin *plugin, RadioInstance *radio,

@@ -1,6 +1,6 @@
 Name: adaptation-marble-modem
 Version: 1.0
-Release: 1.marble1
+Release: 3.marble1
 Summary: Marble isolated modem TEE RFS radio and IMS runtime
 License: LicenseRef-Marble-Modem
 AutoReqProv: no

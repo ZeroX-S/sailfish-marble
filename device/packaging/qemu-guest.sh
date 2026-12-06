@@ -40,6 +40,9 @@ while read -r path target; do
     [ "$(readlink "$path")" = "$target" ]
 done < "$check/graphics-links.txt"
 systemctl is-active marble-droidmedia-codec.socket marble-camera-hal.socket
+systemctl is-active usb-moded.service
+[ "$(systemctl show policies-setup.service -p Result --value)" = success ]
+echo 'marble_guest_usb_policy=pass|udc=dummy_udc.0'
 systemctl show marble-cpu-governor.service -p ActiveState -p Result -p ConditionResult --no-pager
 [ "$(systemctl show marble-cpu-governor.service -p Result --value)" = success ]
 modinfo ir_spi | grep '^filename:'

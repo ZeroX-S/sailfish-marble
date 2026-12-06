@@ -1,6 +1,6 @@
 Name: droid-config-marble
 Version: 1.0
-Release: 2.marble1
+Release: 3.marble1
 Summary: Sailfish device configuration for the Xiaomi Redmi Note 12 Turbo
 License: LicenseRef-Marble-Device-Configuration
 AutoReqProv: no

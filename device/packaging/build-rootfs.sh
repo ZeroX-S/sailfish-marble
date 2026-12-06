@@ -7,11 +7,12 @@ scripts=$(cd -- "$(dirname -- "$0")" && pwd)
 base_sha=1b85c696ec359f756502d442bfe660c2a3c5f8f715c8d3079252fc8388389db6
 base_db_sha=c269de18b6316e897ed9a7f5391fa0eb612c0c0dad3dd4f67abbc64c573f6ffe
 release=5.10.245-gki-g992742f9cdcc
-archive=sailfish-marble-5.3.0.22-v2-rootfs.tar.zst
 if [[ ${1:-} != --lima ]]; then
     project=$(cd "$scripts/../.." && pwd)
-    output=$project/work/builds/marble-rootfs-v2
-    repo=$project/work/builds/marble-rpms-v2
+    revision=${MARBLE_PACKAGING_REVISION:-v2}
+    [[ $revision =~ ^v[0-9]+$ ]]
+    output=$project/work/builds/marble-rootfs-$revision
+    repo=$project/work/builds/marble-rpms-$revision
     input=${1:-/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble/sfos-5.3.0.22-inputs/final/rootfs.tar.gz}
     mkdir -p "$output/evidence"
     work=/var/lib/marble-hadk/build-p11-packaging
@@ -45,12 +46,13 @@ if [[ ${1:-} != --lima ]]; then
         fi
     done < "$scripts/stock-rpms.list" | limactl shell marble-hadk -- bash -c 'cat > "$1/stock-sources.tsv"' _ "$job"
     rc=0
-    limactl shell marble-hadk -- sudo bash "$job/build-rootfs.sh" --lima 2>&1 | tee "$output/evidence/build-rootfs.log" || rc=$?
+    limactl shell marble-hadk -- sudo bash "$job/build-rootfs.sh" --lima "$revision" 2>&1 | tee "$output/evidence/build-rootfs.log" || rc=$?
     limactl shell marble-hadk -- tar -C "$job/output" -cf - . | tar -xf - -C "$output"
     exit "$rc"
 fi
 
 [[ $EUID == 0 && $(uname -m) == aarch64 ]]
+archive=sailfish-marble-5.3.0.22-${2:?missing packaging revision}-rootfs.tar.zst
 cd "$scripts"
 root=$PWD/rootfs
 input=$PWD/base-runtime
@@ -284,6 +286,71 @@ while IFS= read -r -d "" path; do
     unlink "$path"
 done < <(find "$root/home" "$root/root" -xdev -type f -print0) > "$evidence/scrubbed-home-state.txt"
 [[ -z $(find "$root/home" -xdev -type f -print -quit) ]]
+{
+    backend=/usr/lib64/qt5/plugins/video/declarativevideobackend/libgstmarblevideobackend.so
+    compositor=/marble-direct-qt/lib/libQt5Compositor.so.5.6.3
+    lipstick=/etc/systemd/user/lipstick.service.d/90-marble.conf
+    connman_conf=/etc/connman/main.conf.d/90-marble.conf
+    hw_settings=/usr/share/csd/settings.d/hw-settings.ini
+    ofono_conf=/etc/ofono/main.conf
+    ofono_prov=/var/lib/ofono/provisioning
+    ims_ext=/usr/lib64/ofono/plugins/binder-ext-qti.so
+    fp_run_hal=/usr/libexec/marble-fingerprint/run-hal
+    fp_props=/usr/libexec/marble-fingerprint/hal.properties
+    fp_log=/usr/libexec/marble-fingerprint/startup-log
+    for entry in \
+        "$backend:adaptation-marble-camera" \
+        "$compositor:adaptation-marble-graphics" \
+        "$lipstick:adaptation-marble-graphics" \
+        "$connman_conf:droid-config-marble" \
+        "$hw_settings:droid-config-marble" \
+        "$ofono_conf:adaptation-marble-modem" \
+        "$ofono_prov:adaptation-marble-modem" \
+        "$ims_ext:adaptation-marble-modem" \
+        "$fp_run_hal:adaptation-marble-fingerprint" \
+        "$fp_props:adaptation-marble-fingerprint" \
+        "$fp_log:adaptation-marble-fingerprint"; do
+        path=${entry%:*}
+        [[ -f "$root$path" ]]
+        owner=$(chroot "$root" rpm -qf --qf '%{NAME}\n' "$path")
+        [[ $owner == "${entry##*:}" ]]
+        printf '%s owner=%s\n' "$path" "$owner"
+    done
+    grep -Fq 'OnlineCheckInitialInterval = 1' "$root$connman_conf"
+    grep -Fq 'OnlineCheckMaxInterval = 12' "$root$connman_conf"
+    grep -Fq 'Ipv4StatusUrl = http://connect.rom.miui.com/generate_204' "$root$connman_conf"
+    grep -Fq 'Ipv6StatusUrl = http://connectivitycheck.platform.hicloud.com/generate_204' "$root$connman_conf"
+    grep -Fq 'DefaultAutoConnectTechnologies = wifi,ethernet,cellular' "$root$connman_conf"
+    chroot "$root" /usr/bin/ssu-sysinfo --has-hw-feature=Feature_Battery
+    chroot "$root" /usr/bin/ssu-sysinfo --has-hw-feature=Feature_USBCharging
+    chroot "$root" /usr/bin/ssu-sysinfo --has-hw-feature=Feature_FingerprintSensor
+    printf 'ssu-sysinfo features=battery,usb_charging,fingerprint_sensor\n'
+    grep -Fq 'AutoSelectDataSim=always' "$root$ofono_conf"
+    grep -Fq '[operator:460,09]' "$root$ofono_prov"
+    grep -Fq 'internet.AccessPointName=3gnet' "$root$ofono_prov"
+    grep -aFq 'binder_ext_sms_get_type' "$root$ims_ext"
+    grep -Fq 'ufs-bsg0' "$root$fp_run_hal"
+    grep -Fq '0:0:0:49476' "$root$fp_run_hal"
+    grep -Fq 'chown 0:1000' "$root$fp_run_hal"
+    grep -Fq 'fingerprint child exited wait_status=' "$root$fp_run_hal"
+    grep -aFq 'ro.vendor.extension_library' "$root$fp_props"
+    grep -aFq 'libqti-perfd-client.so' "$root$fp_props"
+    grep -aFq 'goodix_perf_callbacks_ready' "$root$fp_log"
+    if grep -nE '(^|[[:space:]"=])MESA_VK_WSI_DEBUG=([[:space:]"]|$)' "$root$lipstick"; then
+        printf 'Empty MESA_VK_WSI_DEBUG in %s\n' "$lipstick" >&2
+        exit 1
+    fi
+    printf '%s empty_mesa_vk_wsi_debug=absent\n' "$lipstick"
+    connman=/home/.system/var/lib/connman
+    if [[ -d "$root$connman" ]]; then
+        profiles=$(find "$root$connman/" -type d -name 'wifi_*' -print -quit)
+        if [[ -n $profiles ]]; then
+            printf 'Unexpected ConnMan Wi-Fi profile: %s\n' "${profiles#"$root"}" >&2
+            exit 1
+        fi
+    fi
+    printf '%s wifi_profile_directories=absent\n' "$connman"
+} > "$evidence/packaging-regressions.txt"
 [[ -z $(find "$root/usr/share/marble-hal" -mindepth 1 -print -quit) ]]
 grep -Fx 'VERSION_ID=5.3.0.22' "$root/etc/sailfish-release"
 grep -Fx 'ID=marble' "$root/etc/hw-release"

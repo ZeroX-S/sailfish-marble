@@ -2,6 +2,7 @@
 set -eu
 cd /var/lib/marble-hadk/build-p10-camera-capture
 install -m 755 verify/qemu-check.sh root/qemu-check
+install -m 644 verify/zoom-controls.qml.inc root/qemu-zoom-controls.qml.inc
 # The fixture boots with the app RPM database in its baseline state.
 # Let the installer supply the real plugin, units and session environment.
 rm -f root/usr/lib64/gstreamer-1.0/libgstmarblecamera.so root/var/lib/environment/nemo/80-marble-camera.conf
@@ -12,6 +13,13 @@ ExecStart=
 ExecStart=/fixture-dispatch
 Environment=MARBLE_CAMERA_LED_ROOT=/fixture-leds
 UNIT
+# Keep every session marker during bursts of fixture camera switches.
+mkdir -p root/etc/systemd/journald.conf.d
+cat > root/etc/systemd/journald.conf.d/90-camera-fixture.conf <<'CONF'
+[Journal]
+RateLimitBurst=2000
+RuntimeMaxUse=8M
+CONF
 cat > root/fixture-dispatch <<'SCRIPT'
 #!/bin/sh
 prefix=/usr/libexec/marble-camera-viewfinder-v2

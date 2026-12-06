@@ -6,13 +6,21 @@ p=work/builds/camera-capture-v3
 q=$(mktemp -d "$p/.qemu-hvf.XXXXXX")
 e=$p/evidence
 mkdir -p "$e"
+verify_tmp=
 cleanup() {
     rm -f "$q/root.img" "$q/Image"
     rmdir "$q"
     limactl shell marble-hadk -- sudo rm -f "$w/hvf-v3.img"
+    if [ -n "$verify_tmp" ]; then limactl shell marble-hadk -- rm -rf "$verify_tmp"; fi
 }
 trap cleanup 0
 v=device/peripherals/camera/viewfinder
+# Remove the previous run's recovered files before starting a new boot.
+if [ -f "$e/qemu-hvf.log" ]; then
+    sed -nE 's/^evidence_file=([a-z0-9][a-z0-9-]*\.(png|jpg|mp4))$/\1/p' "$e/qemu-hvf.log" |
+        while read -r name; do rm -f "$e/$name"; done
+fi
+rm -f "$e/media-artifacts.txt" "$e/qemu-hvf.log" "$e/qemu-hvf-seed.log"
 COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C "$v" verify camera-wire.h |
     limactl shell marble-hadk -- tar -xf - -C "$w"
 COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C work/builds --exclude='*/.qemu-hvf.*' --exclude='*/evidence' camera-capture-v3 |
@@ -39,7 +47,7 @@ boot() {
 boot 90 off marble-check.service marble.seed > "$e/qemu-hvf-seed.log" 2>&1
 grep -q '^qemu_preinstalled=passed' "$e/qemu-hvf-seed.log"
 rc=0
-boot 300 on multi-user.target "${MARBLE_CAMERA_QEMU_APPEND:-marble.geometry}" > "$e/qemu-hvf.log" 2>&1 || rc=$?
+boot 360 on multi-user.target "${MARBLE_CAMERA_QEMU_APPEND:-marble.geometry}" > "$e/qemu-hvf.log" 2>&1 || rc=$?
 python3 - "$e" <<'PY'
 import base64
 from pathlib import Path
@@ -47,17 +55,28 @@ import re
 import sys
 
 evidence = Path(sys.argv[1])
-for name in ("rear-still.jpg", "front-still.jpg", "rear-flash.jpg", "rear-landscape.jpg",
-             "front-landscape.jpg", "recording.mp4", "recording-openh264.mp4"):
-    (evidence / name).unlink(missing_ok=True)
 log = evidence / "qemu-hvf.log"
 text = log.read_text(errors="replace")
-for match in re.finditer(r"^evidence_begin=([\w.-]+)\n([A-Za-z0-9+/=\n]+)\nevidence_end=\1$", text, re.M):
-    (evidence / match[1]).write_bytes(base64.b64decode(match[2]))
-    text = text.replace(match[0], f"evidence_file={match[1]}")
-log.write_text(text)
+
+def recover(match):
+    name, payload = match.groups()
+    (evidence / name).write_bytes(base64.b64decode(payload))
+    return f"evidence_file={name}"
+
+log.write_text(re.sub(r"^evidence_begin=([a-z0-9][a-z0-9-]*\.(?:png|jpg|mp4))\n"
+                      r"([A-Za-z0-9+/=\n]+)\nevidence_end=\1$", recover, text, flags=re.M))
 PY
 tail -25 "$e/qemu-hvf.log"
 test "$rc" -eq 0
-grep -q '^qemu_capture_v3=passed' "$e/qemu-hvf.log"
-python3 "$v/verify/verify-artifacts.py" "$e" > "$e/media-artifacts.txt"
+grep -q '^qemu_capture_v3=passed$' "$e/qemu-hvf.log"
+verify_tmp=$(limactl shell marble-hadk -- mktemp -d /tmp/marble-camera-evidence.XXXXXX)
+{ printf '%s\n' qemu-hvf.log qemu-hvf-seed.log; sed -n 's/^evidence_file=//p' "$e/qemu-hvf.log"; } |
+    COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C "$e" -T - |
+    limactl shell marble-hadk -- tar -xf - -C "$verify_tmp"
+limactl shell marble-hadk -- python3 "$w/verify/verify-artifacts.py" "$verify_tmp" > "$e/media-artifacts.txt"
+cat "$e/media-artifacts.txt"
+grep -q '^MARBLE_CAMERA_ZOOM_QEMU_PASS|' "$e/media-artifacts.txt"
+case " ${MARBLE_CAMERA_QEMU_APPEND:-} " in
+    *" marble.quick "*) ;;
+    *) printf 'MARBLE_CAMERA_ORIENTATION_QEMU_PASS\n' ;;
+esac

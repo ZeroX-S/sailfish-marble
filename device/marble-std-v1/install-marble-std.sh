@@ -155,6 +155,13 @@ user_storage=$prefix/home/defaultuser/.local/share/system/privileged/connman
 if [ -d "$prefix/home/defaultuser/.local/share/system/privileged" ] && [ ! -L "$user_storage" ]; then
     mkdir -p -m 0700 "$user_storage"
     migrate "$storage" "$user_storage"
+    # With EnableLoginManager=true, keeping the same wifi_* profile in both system
+    # StorageRoot and UserStorage causes ConnMan to collide at the same D-Bus path
+    # and report State="idle" to Qt's ConnMan bearer plugin after login.
+    for dup in "$user_storage"/wifi_*; do
+        [ -d "$dup" ] || continue
+        rm -rf "$storage/${dup##*/}"
+    done
 fi
 # The clock policy is persisted by ConnMan at [global]/TimeUpdates.
 # Copy any other saved global and per-technology settings first.

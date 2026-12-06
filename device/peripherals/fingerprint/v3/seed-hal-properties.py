@@ -22,6 +22,9 @@ def main():
     vendor = read_properties(args.vendor_build_prop)
     system = read_properties(args.system_build_prop)
     properties = load_properties(args.vendor_build_prop)
+    # The Milan finger-down path calls perf_hint through a pointer initialized
+    # from this property. The pinned library handles an absent Perf HAL.
+    properties["ro.vendor.extension_library"] = vendor["ro.vendor.extension_library"]
     for source, keys in (
         (system, ("ro.build.version.release", "ro.build.version.sdk",
                   "ro.build.version.sdk_minor", "ro.build.version.codename",

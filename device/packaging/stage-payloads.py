@@ -39,6 +39,9 @@ def adapt(name):
 
 
 def vendor_path(path):
+    if path == "etc/systemd/user/lipstick.service.d/90-marble.conf":
+        # This board-specific drop-in belongs in the local systemd override path.
+        return path
     if path.startswith("etc/modprobe.d/"):
         # Sailfish kmod 29 uses /lib/modprobe.d on this non-usrmerged root.
         return "lib/" + path.removeprefix("etc/")
@@ -154,6 +157,27 @@ for path in sorted(bundle(std).rglob("*")):
     if relative.endswith("marble-wayland-client.inc"):
         edit(destination, "# The main-thread Qt Quick loop pairs rendering and Wayland dispatch.\n", "")
         edit(destination, "QSG_RENDER_LOOP=basic", "QSG_RENDER_LOOP=threaded")
+    if relative == "etc/systemd/user/lipstick.service.d/90-marble.conf":
+        # Preserve MESA_VK_WSI_DEBUG=sw so unsandboxed Wayland apps (Sandboxing=Disabled,
+        # e.g. SiliSili) launched by Lipstick do not inherit an empty value and fail Zink WSI.
+        edit(destination, "MESA_VK_WSI_DEBUG= ", "")
+    if relative == "etc/connman/main.conf.d/90-marble.conf":
+        # Use low-latency domestic HTTP 204 endpoints so ConnMan online checks do not
+        # time out on overseas jolla.com probes and spuriously trigger captive-portal login,
+        # configure fast online-check retry intervals, and allow cellular auto-connect.
+        edit(
+            destination,
+            "OnlineCheckMode = one-shot\n",
+            "OnlineCheckInitialInterval = 1\n"
+            "OnlineCheckMaxInterval = 12\n"
+            "Ipv4StatusUrl = http://connect.rom.miui.com/generate_204\n"
+            "Ipv6StatusUrl = http://connectivitycheck.platform.hicloud.com/generate_204\n",
+        )
+        edit(
+            destination,
+            "DefaultAutoConnectTechnologies = wifi,ethernet\n",
+            "DefaultAutoConnectTechnologies = wifi,ethernet,cellular\n",
+        )
 
 p1 = bundle("peripherals-p1p2-v1")
 for path in sorted(p1.rglob("*")):
@@ -274,8 +298,12 @@ for path in sorted(polish.rglob("*")):
         package = kmods
     else:
         package = modem
-    add(package, path, relative, replace=True)
+    destination = add(package, path, relative, replace=True)
+    if relative == "etc/ofono/main.conf":
+        # Allow oFono to auto-select a newly inserted data SIM across SIM swaps.
+        edit(destination, "AutoSelectDataSim=once", "AutoSelectDataSim=always")
 
+add(modem, src("device/peripherals/modem/ofono-cn-provisioning"), "var/lib/ofono/provisioning")
 add(modem, src("device/peripherals/modem/efs-shadow"), "usr/libexec/marble-modem/efs-shadow", replace=True)
 # Stage 1B ships the atomic RENAME_EXCHANGE helper beside efs-shadow.
 add(modem, bundle("cross-device-core-v1", "") / "marble-efs-exchange", "usr/libexec/marble-modem/marble-efs-exchange")
@@ -291,6 +319,8 @@ for path in sorted(volte.rglob("*")):
         path = bundle("volte-data-v1", "netd-trial") / "radio-properties-ims"
     if relative.endswith("/hidl-services"):
         path = bundle("volte-data-v1", "netd-trial") / "hidl-services-ims"
+    if relative.endswith("/binder-ext-qti.so"):
+        path = bundle("volte-sms-v2", "") / "binder-ext-qti.so"
     destination = add(modem, path, target)
     if destination.name in {"marble-ims.service", "start-ims", "run-ims"} or destination.suffix == ".conf":
         data = destination.read_bytes()
@@ -327,6 +357,8 @@ camera_root = "usr/libexec/marble-camera-capture-v3/camera"
 tree(camera, capture / "camera", camera_root, lambda path: not path.endswith("SHA256SUMS"))
 integration = capture / "integration"
 add(camera, integration / "libgstmarblecamera.so", "usr/lib64/gstreamer-1.0/libgstmarblecamera.so")
+add(camera, integration / "libgstmarblevideobackend.so",
+    "usr/lib64/qt5/plugins/video/declarativevideobackend/libgstmarblevideobackend.so")
 add(camera, integration / "80-marble-camera.conf", "var/lib/environment/nemo/80-marble-camera.conf")
 add(camera, bundle("camera-viewfinder-v2", "integration") / "90-marble-ohm-policy.conf",
     "etc/dbus-1/system.d/90-marble-ohm-policy.conf")
@@ -359,6 +391,8 @@ fp_dir = "usr/libexec/marble-fingerprint"
 tree(fp, bundle("fingerprint-v2") / fp_dir, fp_dir, lambda p: not p.startswith("probe-"))
 tree(fp, bundle("fingerprint-v3") / fp_dir, fp_dir, lambda p: not p.startswith("probe-"), replace=True)
 tree(fp, bundle("fingerprint-v3-fix2"), fp_dir, lambda p: not p.endswith(".service"), replace=True)
+tree(fp, bundle("fingerprint-v3-enroll-fix"), fp_dir, lambda p: p != "run-hal", replace=True)
+add(fp, src("device/peripherals/fingerprint/v3/run-hal"), f"{fp_dir}/run-hal", replace=True)
 fp_unit = add(fp, bundle("fingerprint-v3-fix2") / "marble-fp-hal.service", f"{units}/marble-fp-hal.service")
 edit(fp_unit, "[Unit]\n", "[Unit]\nConditionPathExists=/run/marble-hardware\n")
 add(fp, bundle("fingerprint-v2") / "etc/udev/rules.d/80-marble-goodix-fingerprint.rules", "usr/lib/udev/rules.d/80-marble-goodix-fingerprint.rules")
@@ -376,6 +410,10 @@ with dsme.open("a") as stream:
     stream.write("iphb.so\n")
 graphics = adapt("graphics")
 add(graphics, bundle("cover-alpha-fix-v1") / "libmarblecoveralpha.so", "usr/lib64/qt5/plugins/generic/libmarblecoveralpha.so")
+add(graphics, bundle("qtwayland-shm-premul", "") / "libQt5Compositor.so.5.6.3", "marble-direct-qt/lib/libQt5Compositor.so.5.6.3")
+add(graphics, "libQt5Compositor.so.5.6.3", "marble-direct-qt/lib/libQt5Compositor.so.5.6")
+add(graphics, "libQt5Compositor.so.5.6.3", "marble-direct-qt/lib/libQt5Compositor.so.5")
+add(graphics, "libQt5Compositor.so.5.6.3", "marble-direct-qt/lib/libQt5Compositor.so")
 for name in ("jolla-calculator", "jolla-clock", "jolla-notes",
              "jolla-weather", "sailfish-weather", "jolla-filemanager", "sailfish-filemanager"):
     add(graphics, None, f"etc/sailjail/permissions/{name}.profile",

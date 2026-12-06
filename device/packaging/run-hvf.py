@@ -39,7 +39,7 @@ cmd = [
     "-device", "usb-storage,bus=xhci.0,drive=fixture",
 ]
 with args.log.open("w") as output:
-    image_dir = project / "work/builds/marble-rootfs-v2"
+    image_dir = args.scratch.parent
     receipt = (image_dir / "SHA256SUMS").read_text().splitlines()[0]
     print(f"rootfs_sha256={receipt.split()[0]}", file=output)
     print(f"boot_v5_sha256={expected}\nkernel_sha256={kernel_hash}", file=output)
@@ -55,6 +55,7 @@ for marker in (
     "marble_switch_root=exec|mode=userdata|init=/usr/lib/systemd/systemd",
     "marble_guest_hal=pass|source=standalone|super=absent",
     "marble_guest_rpm_verify=pass|scope=marble,sailjail,firejail,mesa-llvmpipe",
+    "marble_guest_usb_policy=pass|udc=dummy_udc.0",
     "marble_sailjail=uid=100000|seccomp=2|no_new_privs=1",
     "MARBLE_RPMS_ROOTFS_QEMU_PASS", "marble_qemu_exit=0", "reboot: Power down",
 ):

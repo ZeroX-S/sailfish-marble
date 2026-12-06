@@ -76,9 +76,77 @@ static void vendor_code(const char *tag, const char *message)
     }
 }
 
+static void fingerprint_log(const char *tag, const char *message)
+{
+    static const struct { const char *tag, *message, *label; } phases[] = {
+        {"[GF_HAL][gf_hal_device]", "[gf_hal_netlink_recv] bind done", "goodix_netlink_bound"},
+        {"[GF_HAL][gf_hal_device]", "[gf_hal_netlink_recv] send init msg to kernel", "goodix_netlink_init_sent"},
+        {"[GF_HAL][gf_hal]", "[gf_hal_enroll] enter", "goodix_enroll_enter"},
+        {"[GF_HAL][gf_hal]", "[gf_hal_enroll] exit", "goodix_enroll_exit"},
+        {"[GF_HAL][gf_hal]", "[gf_hal_irq] enter", "goodix_irq_enter"},
+        {"[GF_HAL][gf_hal]", "[gf_hal_irq] exit", "goodix_irq_exit"},
+        {"[GF_HAL][gf_hal_common]", "[hal_enroll_timer_thread] enter", "goodix_enroll_timeout"},
+        {"[GF_HAL][gf_hal_milan]", "goodix_perf_lock_init: get Perf lock callback Success ", "goodix_perf_callbacks_ready"},
+        {"[GF_HAL][gf_hal_milan]", "goodix_perf_lock_init: Failed getting perf property ", "goodix_perf_property_missing"},
+        {"[GF_HAL][gf_hal_milan]", "[irq_down_enroll_or_authenticate] enter", "goodix_milan_finger_down"},
+        {"[gf_ca_entry]", "[gf_ca_invoke_command] exit", "goodix_tee_exit"}
+    };
+    static const struct {
+        const char *tag, *prefix, *separator, *label;
+    } fields[] = {
+        {"[GF_HAL][gf_hal_device]", "[gf_hal_device_enable] g_netlink_route=", NULL, "goodix_netlink_protocol"},
+        {"[GF_HAL][gf_hal_device]", "[gf_hal_netlink_recv] send message value=", NULL, "goodix_netlink_event"},
+        {"[GF_HAL][gf_hal_device]", "[gf_hal_netlink_recv] socket failed. err=", ", errno=", "goodix_netlink_socket_errno"},
+        {"[GF_HAL][gf_hal_device]", "[gf_hal_netlink_recv] bind failed. err=", ", errno=", "goodix_netlink_bind_errno"},
+        {"[GF_HAL][gf_hal_device]", "[gf_hal_netlink_recv] sendmsg failed. err=", ", erron=", "goodix_netlink_send_errno"},
+        {"[GF_HAL][gf_hal_device]", "[gf_hal_netlink_recv] recvmsg failed, ret=", NULL, "goodix_netlink_recv"},
+        {"[GF_HAL][gf_hal]", "[gf_hal_enroll] exit. err=", ", errno=", "goodix_enroll_status"},
+        {"[GF_HAL][gf_hal]", "[gf_hal_irq] exit. err=", ", errno=", "goodix_irq_status"},
+        {"[GF_HAL][gf_hal_common]", "[gf_hal_notify_error_info] err code : ", NULL, "goodix_notify_error"},
+        {"[gf_ca_entry]", "[gf_ta_send_modified_cmd_req] begin token ", ", cmd_id=", "goodix_tee_command"},
+        {"[gf_ca_entry]", "[gf_ta_send_modified_cmd_req] QSEECom_send_modified_cmd failed with retval = ", NULL, "goodix_tee_transport"},
+        {"[gf_ca_entry]", "[gf_ca_invoke_command] ta execution failed, errno=", NULL, "goodix_tee_status"},
+        {"android.hardware.biometrics.fingerprint-service.xiaomi", "enroll failed: ", NULL, "fingerprint_enroll_status"}
+    };
+    for (size_t i = 0; i < sizeof(phases) / sizeof(phases[0]); i++) {
+        if (!strcmp(tag, phases[i].tag) && !strcmp(message, phases[i].message)) {
+            emit("%s", phases[i].label);
+            return;
+        }
+    }
+    for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
+        size_t len = strlen(fields[i].prefix);
+        if (strcmp(tag, fields[i].tag) || strncmp(message, fields[i].prefix, len)) continue;
+        const char *value = message + len;
+        if (fields[i].separator) {
+            value = strstr(value, fields[i].separator);
+            if (!value) return;
+            value += strlen(fields[i].separator);
+        }
+        numeric(fields[i].label, value);
+        return;
+    }
+
+    if (strcmp(tag, "android.hardware.biometrics.fingerprint-service.xiaomi")) return;
+    long code, vendor, ignored, remaining;
+    const char *end;
+    if (!strncmp(message, "onAcquired(", 11) || !strncmp(message, "onError(", 8)) {
+        int acquired = message[2] == 'A';
+        if (integer(message + (acquired ? 11 : 8), &end, &code) &&
+            !strncmp(end, ", ", 2) && integer(end + 2, &end, &vendor) && !strcmp(end, ")"))
+            emit("%s=%ld vendor=%ld", acquired ? "fingerprint_acquired" : "fingerprint_error", code, vendor);
+    } else if (!strncmp(message, "onEnrollResult(fid=", 19) &&
+               integer(message + 19, &end, &ignored) &&
+               !strncmp(end, ", gid=", 6) && integer(end + 6, &end, &ignored) &&
+               !strncmp(end, ", rem=", 6) && integer(end + 6, &end, &remaining) && !strcmp(end, ")")) {
+        emit("fingerprint_enroll_remaining=%ld", remaining);
+    }
+}
+
 static void record(const char *tag, const char *m)
 {
     vendor_code(tag, m);
+    if (tag) fingerprint_log(tag, m);
     static const char open_error[] = "[gf_hal_open] exit. err=";
     static const char *const firmware[] = {
         "[gf_ca_open_session] Loading /vendor/firmware_mnt/image/gfmar failed: ret=",
@@ -156,14 +224,19 @@ int main(int argc, char **argv)
         char buf[4096];
         ssize_t n = recv(fd, buf, sizeof(buf)-1, MSG_TRUNC);
         if (n < 0) { if (errno == EINTR) continue; return 1; }
-        if (n <= 13 || (size_t)n >= sizeof(buf)) continue;
-        buf[n] = 0;
-        const char *tag_end = memchr(buf+12, 0, n-12);
-        if (tag_end && tag_end+1 < buf+n) {
-            char *message = buf + (tag_end-buf) + 1;
-            size_t len = strnlen(message, (size_t)(buf+n-message));
-            while (len && (message[len-1] == '\n' || message[len-1] == '\r')) message[--len] = 0;
-            record(buf+12, message);
+        /* Main, radio, system and crash use text parcels. Events and stats
+         * have a binary payload at the same offset. */
+        if (n > 13 && (size_t)n < sizeof(buf) &&
+            (buf[0] == 0 || buf[0] == 1 || buf[0] == 3 || buf[0] == 4)) {
+            char *tag_end = memchr(buf + 12, 0, (size_t)n - 12);
+            if (tag_end && tag_end + 1 < buf + n) {
+                char *message = tag_end + 1;
+                char *end = memchr(message, 0, (size_t)(buf + n - message));
+                if (end == buf + n - 1) {
+                    while (end > message && (end[-1] == '\n' || end[-1] == '\r')) *--end = 0;
+                    record(buf + 12, message);
+                }
+            }
         }
         explicit_bzero(buf, sizeof(buf));
     }

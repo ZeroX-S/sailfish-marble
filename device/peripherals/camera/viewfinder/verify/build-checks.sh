@@ -18,5 +18,11 @@ c++ --sysroot="$r" -B"$r/usr/lib64/" -fPIC -std=c++11 -I"$r/usr/include/qt5" \
     -I"$r/usr/include/qt5/QtCore" -I"$r/usr/include/qt5/QtGui" -L"$r/usr/lib64" \
     -Wl,-rpath-link,"$r/usr/lib64:$r/lib64:$r/marble-gpu/lib" \
     verify/check-display.cpp -lQt5Core -lQt5Gui -o root/check-display
+/var/lib/marble-hadk/sfos-5322/rootfs/usr/lib64/qt5/bin/moc verify/playback-check.cpp -o playback-check.moc
+c++ --sysroot="$r" -B"$r/usr/lib64/" -fPIC -std=c++11 -I. -I"$r/usr/include/qt5" \
+    -I"$r/usr/include/qt5/QtCore" -I"$r/usr/include/qt5/QtGui" -I"$r/usr/include/qt5/QtQml" \
+    -I"$r/usr/include/qt5/QtMultimedia" \
+    -L"$r/usr/lib64" -Wl,-rpath-link,"$r/usr/lib64:$r/lib64:$r/marble-gpu/lib" \
+    verify/playback-check.cpp -lQt5Core -lQt5Gui -lQt5Qml -lQt5Multimedia -o root/usr/bin/marble-playback-check
 cc --sysroot="$r" -B"$r/usr/lib64/" -O2 -Wall -Wextra -Werror \
     verify/probe-modes.c -o root/probe-modes

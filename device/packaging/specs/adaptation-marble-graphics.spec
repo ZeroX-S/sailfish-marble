@@ -1,6 +1,6 @@
 Name: adaptation-marble-graphics
 Version: 1.0
-Release: 1.marble1
+Release: 3.marble1
 Summary: Marble native Mesa Turnip and Qt display integration
 License: MIT AND LGPL-2.1-or-later
 AutoReqProv: no
