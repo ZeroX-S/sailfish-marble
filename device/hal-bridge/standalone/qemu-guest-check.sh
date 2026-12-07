@@ -8,6 +8,7 @@ image=/hal-image
 views=/mnt/marble-hal
 jail=/android
 fp=/fingerprint
+camera_stagefright=lib64/libstagefright_foundation.so
 partitions='system vendor system_ext'
 data_loop=
 hash_loop=
@@ -20,7 +21,8 @@ cleanup()
 {
     # umount only explicit mountpoints and unwind in reverse order.
     result=0
-    for point in "$fp/proc" "$jail/proc" "$jail/system_ext" "$jail/vendor" "$jail/system" \
+    for point in "$jail/vendor/$camera_stagefright" \
+        "$fp/proc" "$jail/proc" "$jail/system_ext" "$jail/vendor" "$jail/system" \
         "$views/system_ext" "$views/vendor" "$views/system" "$image"; do
         if mountpoint -q "$point"; then umount "$point" || result=1; fi
     done
@@ -202,6 +204,35 @@ done < /plugin-roots
 test "$count" -gt 0
 printf 'bionic_plugin_loads=%s\n' "$count"
 
+step=camera_plugins
+cp /check-camera-loader "$jail/check-camera-loader"
+camera_load()
+{
+    env -i PATH=/system/bin:/vendor/bin ANDROID_I18N_ROOT=/system LD_LIBRARY_PATH="$wide" \
+        LD_PRELOAD="${camera_preload:-}" \
+        /bin/chroot "$jail" "$ld" /check-camera-loader "$@"
+}
+# Match the hardware camera namespace, including its unmodified vendor Binder.
+mount --bind "$jail/system/$camera_stagefright" "$jail/vendor/$camera_stagefright"
+if mountpoint -q "$jail/vendor/lib64/libbinder.so"; then
+    echo 'bionic_camera_failed=vendor-binder-overmounted'
+    exit 1
+fi
+for soc in sm8450 fillmore; do
+    settings=vendor/lib64/com.qti.settings.$soc.so
+    test -s "$views/$settings"
+    sha256sum "$views/$settings"
+    camera_load "/$settings" CamxSettingsOpsEntry
+done
+# The standalone media probes exercise the framework Binder ABI in their own processes.
+(
+    camera_preload=/system/lib64/libbinder.so
+    camera_load /system/lib64/libmedia.so
+    camera_load /vendor/lib64/libmis_plugin_morpho.so
+)
+umount "$jail/vendor/$camera_stagefright"
+
+step=fingerprint
 # The fingerprint v3 runner copies only the pinned subset and supplies its own namespace config.
 mkdir -p "$fp/linkerconfig" "$fp/proc"
 cp "$fixture/fingerprint-ld.config" "$fp/linkerconfig/ld.config.txt"

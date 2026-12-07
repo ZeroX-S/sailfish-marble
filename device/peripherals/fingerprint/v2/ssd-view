@@ -8,8 +8,29 @@ name=marble-fingerprint-ssd
 uuid=MARBLE-FINGERPRINT-SSD-V2
 state=/var/lib/marble-fingerprint
 store=$state/ssd-view
+run=/run/marble-fingerprint
 umask 077
+
+write_device() {
+    info=$(dmsetup info -c --noheadings --separator : -o uuid,major,minor "$name")
+    info=$(printf '%s' "$info" | tr -d ' ')
+    case $info in
+        "$uuid":*) numbers=${info#*:} ;;
+        *) echo 'Unexpected fingerprint SSD mapping UUID' >&2; return 1 ;;
+    esac
+    printf '%s %s\n' "${numbers%:*}" "${numbers#*:}" >"$run/.ssd-device"
+    mv -f "$run/.ssd-device" "$run/ssd-device"
+}
+
 case ${1:-} in
+    open|close) ;;
+    *) exit 2 ;;
+esac
+mkdir -p "$run"
+exec 9<"$run"
+flock -x 9
+
+case $1 in
 close)
     if dmsetup info "$name" >/dev/null 2>&1; then
         id=$(dmsetup info -c --noheadings -o uuid "$name" | tr -d ' ')
@@ -17,7 +38,7 @@ close)
         # An exiting listener can still hold an open file description.
         # Ask the kernel to remove this mapping when its final opener closes.
         dmsetup --noudevsync remove --deferred "$name"
-        rm -f /run/marble-fingerprint/ssd-device
+        rm -f "$run/ssd-device"
         for attempt in 1 2 3 4 5 6 7 8 9 10; do
             if ! dmsetup info "$name" >/dev/null 2>&1; then exit 0; fi
             sleep 1
@@ -27,10 +48,13 @@ close)
             exit 1
         fi
     fi
-    rm -f /run/marble-fingerprint/ssd-device
+    rm -f "$run/ssd-device"
     exit 0 ;;
-open) ;;
-*) exit 2 ;;
+open)
+    if dmsetup info "$name" >/dev/null 2>&1; then
+        write_device
+        exit 0
+    fi ;;
 esac
 origin=
 for entry in /sys/class/block/*; do
@@ -79,6 +103,5 @@ dmsetup --noudevrules --noudevsync create "$name" --uuid "$uuid" --mode 0600 \
 # dm holds the reference. The loop device detaches when the snapshot closes.
 /usr/sbin/losetup -d "$loop"
 loop=
-numbers=$(dmsetup info -c --noheadings --separator : -o major,minor "$name" | tr -d ' ')
-printf '%s %s\n' "${numbers%:*}" "${numbers#*:}" >/run/marble-fingerprint/ssd-device
-echo 'SSD listener copy-on-write view ready' 
+write_device
+echo 'SSD listener copy-on-write view ready'

@@ -11,7 +11,33 @@ run=/run/marble-p3
 . "$libexec/modem-slot"
 name() { [ "$(cat "$mss/name")" = 4080000.remoteproc-mss ] && [ "$(tr -d '\000' < "$mss/device/of_node/compatible")" = qcom,cape-modem-pas ]; }
 lookup() { run_timeout 5 "$base/jail/lib/ld-linux-aarch64.so.1" --library-path "$base/jail/lib" "$base/jail/bin/qrtr-lookup"; }
+check_hal_mounts()
+(
+    state=/run/marble-hal-mounts
+    [ -f "$state/ready" ] || exit 1
+    for p in system vendor system_ext firmware_mnt dsp; do
+        mount_id= mount_root=
+        if [ -e "$state/mount-$p" ]; then
+            read -r mount_id expected mount_root extra < "$state/mount-$p" || exit 1
+            [ -n "$mount_id" ] && [ -n "$mount_root" ] && [ -z "$extra" ] || exit 1
+        else
+            expected=$(cat "$state/$p") || exit 1
+        fi
+        [ -n "$expected" ] &&
+            awk -v target="$hal/$p" -v id="$mount_id" -v dev="$expected" -v fsroot="$mount_root" '
+                $5 == target {
+                    count++
+                    if ($3 == dev && $6 ~ /(^|,)ro(,|$)/ && (id == "" || ($1 == id && $4 == fsroot)))
+                        valid = 1
+                }
+                END {exit !(count == 1 && valid)}
+            ' /proc/self/mountinfo || { echo "Unexpected HAL mount at $hal/$p" >&2; exit 1; }
+    done
+)
 case "${1:-}" in
+    check-hal-mounts)
+        check_hal_mounts
+        ;;
     prepare)
         [ "$(cat /run/marble-p3-efs/boot-id)" = "$(cat /proc/sys/kernel/random/boot_id)" ]
         [ -d /run/marble-p3-efs/rfs/rfs/msm/mpss ]
@@ -25,13 +51,7 @@ case "${1:-}" in
         done
         [ -n "$adsp" ] && [ "$(cat "$adsp/state")" = running ] && [ "$(cat "$adsp/firmware")" = adsp2.mdt ] || exit 1
         name && [ "$(cat "$mss/state")" = offline ] && [ "$(cat "$mss/firmware")" = modem.mdt ] || exit 1
-        [ -f /run/marble-hal-mounts/ready ]
-        for p in system vendor system_ext firmware_mnt dsp; do
-            expected=$(cat "/run/marble-hal-mounts/$p")
-            actual=$(findmnt -nr -M "$hal/$p" -o MAJ:MIN)
-            [ -n "$expected" ] && [ "$actual" = "$expected" ] || exit 1
-            awk -v p="$hal/$p" '$5 == p && $6 ~ /(^|,)ro(,|$)/ {ok=1} END {exit !ok}' /proc/self/mountinfo
-        done
+        check_hal_mounts
         for p in rmtfs rmt_storage tftp_server qcrilNrd; do
             if pgrep -x "$p" >/dev/null; then echo "active $p" >&2; exit 1; fi
         done
@@ -106,5 +126,5 @@ case "${1:-}" in
             rm -f "$run/reply"
         done
         ;;
-    *) echo "usage: modem-control prepare|start|stop|unstage|status" >&2; exit 2;;
+    *) echo "usage: modem-control check-hal-mounts|prepare|start|stop|unstage|status" >&2; exit 2;;
 esac

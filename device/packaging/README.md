@@ -3,27 +3,19 @@
 Run from a macOS host with the existing AArch64 `marble-hadk` Lima builder and Apple HVF QEMU.
 
 ```sh
-device/packaging/build-rpms.sh
-device/packaging/build-rootfs.sh
-device/packaging/verify-reproducible.sh
-device/packaging/verify-hvf.sh
+MARBLE_PACKAGING_REVISION=v7 device/packaging/build-rpms.sh
+MARBLE_PACKAGING_REVISION=v7 device/packaging/build-rootfs.sh
 ```
 
-The first command reads the production bundle payloads, checks `marble-sources.tsv`, and builds native RPMs in Lima. `inventory.tsv` records source-to-destination decisions, including earlier source layers superseded by later fixes. `rpm-files.tsv` describes the actual package payloads. The index and package checksums are in `work/builds/marble-rpms-v2/repo`.
+The first command reads the production bundle payloads, checks `marble-sources.tsv`, and builds native RPMs in Lima. `inventory.tsv` records source-to-destination decisions, including earlier source layers superseded by later fixes. `rpm-files.tsv` describes the actual package payloads. The index and package checksums are in `work/builds/marble-rpms-v7/repo`.
 
-The rootfs builder accepts the verified base runtime tarball as its optional first argument. The archive has the Sailfish RPM and systemd binaries but contains only a subset of the stock installation and omits its RPM database. The builder checks its release and protected EGL/GLES files against the original 466-package Sailfish installation in Lima and verifies the original package manifest and RPM database digest. The latter tree supplies the complete stock installation. Additional RPMs come from the sources in `stock-rpms.list`. The per-file stock provenance and the offline Device Lock solver plan are written under `work/builds/marble-rootfs-v2/evidence`.
+The rootfs builder accepts the verified base runtime tarball as its optional first argument. The archive has the Sailfish RPM and systemd binaries and the original 466-package installation in Lima supplies the remaining stock files and complete RPM database. The builder pins the base package manifest and database and compares protected EGL/GLES files before and after building. Additional RPMs come from `stock-rpms.list` and are pinned by SHA-256 in `stock-rpms.lock`. The consumer request set is in `official-ux-packages.txt`. Its resolved RPMs are cached in `work/builds/sfos-5.3.0.22-official-ux-rpms`. The rootfs build records stock package provenance, the Device Lock solver plan, and the individual verification gates under `work/builds/marble-rootfs-v7/evidence`.
 
-The boot verifier unpacks the released tarball into a fresh ext4 image and attaches only a synthetic GPT disk to the Apple HVF guest. Stage 1A HAL artifacts, synthetic slot-A firmware partitions, and the guest evidence runner exist only in that disk fixture. Stage 1B supplies the exact Android boot v4 image components and kernel command line. The output serial log includes the kernel and boot-image digests.
+The two-boot runner under `work/builds/release-v7/evidence` installs each Recovery ZIP on a synthetic GPT disk in Apple HVF QEMU, then cold-boots the bytes read back from `boot_a`. The system-only test checks that the seeded firmware partitions retain their original hashes. Recovery checks for a pristine wizard state before applying the QEMU-only audit overlay, which supplies completion markers for the headless guest. The release rootfs leaves the official setup wizard enabled for first boot.
 
-The v2 build reads the five pinned P1 payloads via the source lock. The
-USB adaptation owns the standard controller, MDM policy and ECM rescue files.
-It replaces the stock developer-mode RPM and supplies the boot v5
-`/usr/sbin/usb-moded` link to Sailfish's `usb_moded` executable. Keep the rescue
-link enabled for v5 validation and fallback. USB Dropbear generates its host
-key when the gadget starts, and a user must enroll a login public key for
-key-only authentication.
-
-The rootfs builder checks 234 module vermagic strings and runs the separate
-symbol and CRC depmod gates with the pinned kernel build inputs. The recovered
-full ZIP is exercised by the two-boot runner under
-`work/builds/release-v2/evidence/`.
+The USB adaptation owns the production confirmation file, MDM policy, and ECM
+rescue files. USB Dropbear generates its host key when the gadget starts and
+uses public-key authentication. Stock OpenSSH starts with the Remote Connection
+listener and generates its keys on demand. The rootfs builder checks all 235 kernel module
+vermagic strings, including `goodix_tee`, and runs separate depmod symbol and
+CRC checks against the pinned kernel inputs.

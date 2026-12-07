@@ -1,0 +1,1 @@
+export SOUP_FORCE_HTTP1=1

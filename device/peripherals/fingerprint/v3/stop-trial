@@ -2,10 +2,14 @@
 set -eu
 run=/run/marble-fingerprint
 status=0
-# ExecStopPost runs after systemd terminates the HAL cgroup, including qseecomd.
-/usr/libexec/marble-fingerprint/ssd-view close || status=1
+# Standalone runs own the SSD snapshot. During system service shutdown, the
+# ordered SSD unit closes it after this HAL and qseecomd have stopped.
+if ! systemctl is-active --quiet marble-fingerprint-ssd.service; then
+    /usr/libexec/marble-fingerprint/ssd-view close || status=1
+fi
 if awk -v p="$run/binderfs" '$5 == p && / - binder / {seen=1} END {exit !seen}' /proc/self/mountinfo; then
     umount "$run/binderfs" || status=1
 fi
-rm -f "$run/backend-goodix" "$run/gatekeeper-ready" "$run/listeners-ready"
+rm -f "$run/backend-goodix" "$run/gatekeeper-ready" "$run/listeners-ready" "$run/passwd" "$run/group"
+rm -rf "$run"/streams.*
 exit "$status"

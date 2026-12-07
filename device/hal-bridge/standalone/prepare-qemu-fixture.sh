@@ -24,6 +24,11 @@ for name in dmsetup losetup mountpoint; do
     while IFS= read -r lib; do install -D -m755 "$lib" "$root$lib"; done
 done
 cc -O2 -Wall -Wextra -Werror -static "$source_dir/check-xattrs.c" -o "$root/bin/check-xattrs"
+android_runtime=${MARBLE_ANDROID_RUNTIME_LIB:-/var/lib/marble-hadk/android-source/prebuilts/runtime/mainline/runtime/sdk/android/arm64/lib}
+cc -O2 -Wall -Wextra -Werror -fPIE -pie -nostdlib -U_FORTIFY_SOURCE -fno-stack-protector \
+    -Wl,--dynamic-linker,/system/bin/bootstrap/linker64 \
+    "$android_runtime/crtbegin_dynamic.o" "$source_dir/check-camera-loader.c" \
+    -L"$android_runtime" -lc -ldl "$android_runtime/crtend_android.o" -o "$root/check-camera-loader"
 python3 - "$output/closure-audit.json" "$root" <<'PYTHON'
 import base64
 import json

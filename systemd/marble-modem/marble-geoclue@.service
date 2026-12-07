@@ -1,0 +1,23 @@
+[Unit]
+Description=Sailfish GeoClue provider on the private GNSS binder for UID %i
+BindsTo=marble-radio-hal.service user@%i.service
+After=marble-radio-hal.service user@%i.service
+ConditionPathExists=/run/marble-hardware
+# A normal 30-second idle cycle must never accumulate toward the start limit.
+StartLimitIntervalSec=20s
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=%i
+Environment=XDG_RUNTIME_DIR=/run/user/%i
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/%i/dbus/user_bus_socket
+BindPaths=/run/marble-p3-hal/binderfs/hwbinder:/dev/hwbinder
+BindPaths=/run/marble-p3-hal/binderfs/binder:/dev/binder
+BindReadOnlyPaths=/usr/libexec/marble-modem/gbinder.conf:/etc/gbinder.conf
+ExecStartPre=/bin/sh -ec 'attempt=0; while ! test -S /run/user/%i/dbus/user_bus_socket; do test "$attempt" -lt 30; sleep 1; attempt=$((attempt + 1)); done'
+ExecStart=/usr/libexec/geoclue-hybris
+NoNewPrivileges=yes
+ProtectSystem=full
+PrivateTmp=yes
+Restart=no

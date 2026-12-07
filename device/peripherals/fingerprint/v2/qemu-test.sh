@@ -59,9 +59,9 @@ if [ "${1:-}" = ota ] || [ "${1:-}" = qti-protocol ]; then
     # Only namespace and path operations. Never capture read, write or ioctl payloads.
     sed 's@^"\$p/fp-runtime" enter "\$root" gatekeeper @/strace -f -e trace=openat,access -o /gk.trace "$p/fp-runtime" enter "$root" gatekeeper @' bin/run-hal >"$p/run-hal"
 fi
-for tool in /usr/sbin/dmsetup /usr/sbin/losetup /usr/sbin/blockdev; do
-    mkdir -p "$g/usr/sbin"
-    cp "$tool" "$g/usr/sbin/"
+for tool in /usr/sbin/dmsetup /usr/sbin/losetup /usr/sbin/blockdev /usr/bin/flock; do
+    mkdir -p "$g${tool%/*}"
+    cp "$tool" "$g$tool"
     ldd "$tool" | awk '/=> \// {print $3} /^[[:space:]]*\/lib\// {print $1}' |
     while read -r lib; do mkdir -p "$g${lib%/*}"; cp -L "$lib" "$g$lib"; done
 done

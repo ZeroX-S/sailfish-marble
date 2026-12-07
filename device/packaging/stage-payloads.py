@@ -42,13 +42,10 @@ def vendor_path(path):
     if path == "etc/systemd/user/lipstick.service.d/90-marble.conf":
         # This board-specific drop-in belongs in the local systemd override path.
         return path
-    if path.startswith("etc/modprobe.d/"):
-        # Sailfish kmod 29 uses /lib/modprobe.d on this non-usrmerged root.
+    if path.startswith(("etc/modprobe.d/", "etc/udev/rules.d/")):
+        # Sailfish's kmod and udev use /lib on this non-usrmerged root.
         return "lib/" + path.removeprefix("etc/")
-    if path in ("etc/udev/rules.d/96-marble-jack.rules", "etc/udev/rules.d/99-marble-haptics-fifo.rules"):
-        # Sailfish uses /lib/udev for stock rules and /etc/udev for local overrides.
-        return path
-    for prefix in ("systemd/", "udev/rules.d/", "modules-load.d/", "sysctl.d/"):
+    for prefix in ("systemd/", "modules-load.d/", "sysctl.d/"):
         if path.startswith(f"etc/{prefix}"):
             return "usr/lib/" + path.removeprefix("etc/")
     return path
@@ -148,18 +145,30 @@ for path in sorted(bundle(std).rglob("*")):
         package = config
     if relative == "usr/lib64/ngf/libngfd_ffmemless.so":
         relative = "usr/lib64/marble-ngf/libngfd_ffmemless.so"
+    if relative == "usr/local/libexec/marble-busybox":
+        add(usb, path, "usr/local/libexec/marble-busybox.d/busybox").chmod(0o755)
+        add(usb, None, relative,
+            content='#!/bin/sh\nexec /usr/local/libexec/marble-busybox.d/busybox "$@"\n').chmod(0o755)
+        continue
+    if relative == "marble-direct-qt/plugins/egldeviceintegrations/libqeglfs-kms-integration.so":
+        path = bundle("native-qt-kms-v7") / relative
+    if relative in {"etc/dconf/db/vendor.d/90-marble-screen", "etc/mce/90-marble.ini"}:
+        path = src(f"device/marble-std-v1/{relative}")
     destination = add(package, path, relative)
-    if relative == "etc/dconf/db/vendor.d/90-marble-screen":
-        # The pinned stock installation has only the z1.0 icon directory.
-        edit(destination, "theme_icon_subdir='z1.75'", "theme_icon_subdir='z1.0'")
     if relative == "etc/sysconfig/ngfd":
         edit(destination, "NGF_PLUGIN_PATH=/usr/lib64/ngf", "NGF_PLUGIN_PATH=/usr/lib64/marble-ngf")
     if relative.endswith("marble-wayland-client.inc"):
         edit(destination, "# The main-thread Qt Quick loop pairs rendering and Wayland dispatch.\n", "")
         edit(destination, "QSG_RENDER_LOOP=basic", "QSG_RENDER_LOOP=threaded")
+        with destination.open("a") as stream:
+            stream.write("env QT_QPA_GENERIC_PLUGINS=marblecoveralpha\n"
+                         "env SOUP_FORCE_HTTP1=1\n")
+    if relative == "etc/sysconfig/nemo-mobile-hw":
+        with destination.open("a") as stream:
+            stream.write("QSG_RENDER_LOOP=threaded\n"
+                         "QT_QPA_GENERIC_PLUGINS=marblecoveralpha\n")
     if relative == "etc/systemd/user/lipstick.service.d/90-marble.conf":
-        # Preserve MESA_VK_WSI_DEBUG=sw so unsandboxed Wayland apps (Sandboxing=Disabled,
-        # e.g. SiliSili) launched by Lipstick do not inherit an empty value and fail Zink WSI.
+        # Keep the v7 drop-in byte-identical. The KMS-only override is staged separately.
         edit(destination, "MESA_VK_WSI_DEBUG= ", "")
     if relative == "etc/connman/main.conf.d/90-marble.conf":
         # Use low-latency domestic HTTP 204 endpoints so ConnMan online checks do not
@@ -176,8 +185,13 @@ for path in sorted(bundle(std).rglob("*")):
         edit(
             destination,
             "DefaultAutoConnectTechnologies = wifi,ethernet\n",
-            "DefaultAutoConnectTechnologies = wifi,ethernet,cellular\n",
+            "DefaultAutoConnectTechnologies = wifi,ethernet,cellular\n"
+            "SingleConnectedTechnology = false\n"
+            "PreferredTechnologies = wifi,ethernet,cellular,bluetooth\n",
         )
+
+add(config, src("device/marble-std-v1/usr/local/libexec/marble-dt2w-bridge"),
+    "usr/local/libexec/marble-dt2w-bridge").chmod(0o755)
 
 p1 = bundle("peripherals-p1p2-v1")
 for path in sorted(p1.rglob("*")):
@@ -206,19 +220,16 @@ add(audio, "../../algs/mainvolume/ihf", "var/lib/nemo-pulseaudio-parameters/mode
 add(audio, p1 / "usr/share/marble-peripherals/96-ukee.conf", f"{units}/marble-hw-prep.service.d/96-ukee.conf")
 listed_payload(audio, "audio-wired-v1", "FILES", replace=True)
 
-listed_payload(usb, "usb-moded-v1", "payload.list")
+tree(usb, src("device/peripherals/usb-moded/payload"), "")
+tree(usb, src("device/peripherals/policy/payload"), "")
 # The v5 initramfs probes the hyphenated spelling; Sailfish ships usb_moded.
 add(usb, "usb_moded", "usr/sbin/usb-moded")
 add(usb, None, "etc/marble-usb-moded/enabled", content="")
+add(usb, None, "etc/marble-usb-moded/confirmed", content="")
 controller = out / "payload" / usb / "usr/local/libexec/marble-usb-controller"
 # Provision the host key on first use even before a user enrolls a login key.
 # Both Dropbear services still require public-key authentication.
 edit(controller, '    [ -s /root/.ssh/authorized_keys ] || die "root USB SSH key is missing"\n', "")
-camera_policy = out / "payload" / usb / "usr/share/sailfish-policy/camera_devices.conf"
-# The control file tracks group read across socket recreation. The helper
-# translates that bit to the read/write permission required by AF_UNIX.
-edit(camera_policy, "/run/marble-camera-mdm/camera-access\n",
-     "/usr/share/jolla-camera/marble.sock\n/run/marble-camera-mdm/camera-access\n")
 
 haptics = adapt("haptics")
 haptics_fix = bundle("haptics-fix-v1")
@@ -253,6 +264,9 @@ for unit in sorted((hal_bundle / "etc/systemd/system").rglob("*")):
         edit(destination, "[Unit]\n", "[Unit]\nConditionPathExists=/run/marble-hardware\n")
     if name == "marble-hal-mounts.service":
         edit(destination, "Mount the read-only Marble slot-B Android HAL filesystems", "Mount the verified Marble Android HAL filesystems")
+        edit(destination, "After=local-fs.target systemd-udev-trigger.service\n",
+             "Wants=marble-fingerprint-ssd.service\n"
+             "After=local-fs.target systemd-udev-trigger.service marble-fingerprint-ssd.service\n")
         with destination.open("a") as stream:
             stream.write("\n[Install]\nWantedBy=multi-user.target\n")
 for path in sorted((hal_bundle / "usr/libexec/marble-hal").iterdir()):
@@ -270,13 +284,11 @@ for version in range(1, 6):
         if path.is_dir() and not path.is_symlink():
             continue
         relative = path.relative_to(base).as_posix()
-        if any(key in relative for key in ("probe-geoclue", "/qmicli", "diagnose-dms-online", "dms-offline-reason")):
+        if any(key in relative for key in ("probe-geoclue", "/qmicli", "diagnose-dms-online",
+                                             "dms-offline-reason", "marble-geoclue-trial@")):
             continue
         if relative.startswith(("lib/modules/", "etc/modprobe.d/")):
             package = kmods
-        elif "marble-geoclue-trial@" in relative:
-            package = gnss
-            relative = relative.replace("marble-geoclue-trial@", "marble-geoclue@")
         else:
             package = modem
         add(package, path, relative, replace=True)
@@ -304,6 +316,9 @@ for path in sorted(polish.rglob("*")):
         edit(destination, "AutoSelectDataSim=once", "AutoSelectDataSim=always")
 
 add(modem, src("device/peripherals/modem/ofono-cn-provisioning"), "var/lib/ofono/provisioning")
+add(modem, src("device/peripherals/modem/binder.conf"), "etc/ofono/binder.d/90-marble-binder.conf")
+for script in ("modem-control", "run-hal"):
+    add(modem, src(f"device/peripherals/modem/{script}"), f"usr/libexec/marble-modem/{script}", replace=True)
 add(modem, src("device/peripherals/modem/efs-shadow"), "usr/libexec/marble-modem/efs-shadow", replace=True)
 # Stage 1B ships the atomic RENAME_EXCHANGE helper beside efs-shadow.
 add(modem, bundle("cross-device-core-v1", "") / "marble-efs-exchange", "usr/libexec/marble-modem/marble-efs-exchange")
@@ -348,13 +363,20 @@ for name in ("marble-radio-hal.service", "marble-ims.service"):
     if "[Install]" not in unit.read_text() and name == "marble-ims.service":
         with unit.open("a") as stream:
             stream.write("\n[Install]\nWantedBy=marble-radio-hal.service\n")
-with (out / "payload" / gnss / units / "marble-geoclue@.service").open("a") as stream:
-    stream.write("\n[Install]\nWantedBy=marble-radio-hal.service\nDefaultInstance=100000\n")
+geoclue_units = "marble-geoclue@.service marble-geoclue-bridge.socket marble-geoclue-bridge@.service"
+files(gnss, src("systemd/marble-modem"), geoclue_units, units)
+# Keep the build input pinned without installing the C source in the RPM.
+bridge_source = src("device/packaging/marble-geoclue-bridge.c")
+sources[str(bridge_source.relative_to(project))] = digest(bridge_source)
+shutil.copy2(bridge_source, out / bridge_source.name)
 
 camera = adapt("camera")
 capture = bundle("camera-capture-v3", "")
 camera_root = "usr/libexec/marble-camera-capture-v3/camera"
 tree(camera, capture / "camera", camera_root, lambda path: not path.endswith("SHA256SUMS"))
+for name in ("probe-camera-frames.sh", "check-capture.sh"):
+    add(camera, src(f"device/peripherals/camera/viewfinder/{name}"),
+        f"{camera_root}/{name}", replace=True).chmod(0o755)
 integration = capture / "integration"
 add(camera, integration / "libgstmarblecamera.so", "usr/lib64/gstreamer-1.0/libgstmarblecamera.so")
 add(camera, integration / "libgstmarblevideobackend.so",
@@ -383,8 +405,9 @@ for path in sorted(bundle("camera-suspend-v1", "camera").rglob("*.ko")):
     target = matches[0] if matches else f"lib/modules/{kernel}/extra/marble-camera/{path.name}"
     if not matches or digest(path) != digest(out / "payload" / kmods / target):
         add(kmods, path, target, replace=bool(matches))
-add(config, bundle("camera-suspend-v1", "wlan-pin") / "90-marble-wlan-name.link",
-    "usr/lib/systemd/network/90-marble-wlan-name.link")
+wlan_link = add(config, bundle("camera-suspend-v1", "wlan-pin") / "90-marble-wlan-name.link",
+                "usr/lib/systemd/network/90-marble-wlan-name.link")
+edit(wlan_link, "Path=pci-0000:01:00.0\n", "Path=*pci-0000:01:00.0\n")
 
 fp = adapt("fingerprint")
 fp_dir = "usr/libexec/marble-fingerprint"
@@ -393,10 +416,24 @@ tree(fp, bundle("fingerprint-v3") / fp_dir, fp_dir, lambda p: not p.startswith("
 tree(fp, bundle("fingerprint-v3-fix2"), fp_dir, lambda p: not p.endswith(".service"), replace=True)
 tree(fp, bundle("fingerprint-v3-enroll-fix"), fp_dir, lambda p: p != "run-hal", replace=True)
 add(fp, src("device/peripherals/fingerprint/v3/run-hal"), f"{fp_dir}/run-hal", replace=True)
+add(fp, src("device/peripherals/fingerprint/v2/ssd-view"), f"{fp_dir}/ssd-view", replace=True)
+add(fp, src("device/peripherals/fingerprint/v3/stop-trial"), f"{fp_dir}/stop-trial", replace=True)
 fp_unit = add(fp, bundle("fingerprint-v3-fix2") / "marble-fp-hal.service", f"{units}/marble-fp-hal.service")
 edit(fp_unit, "[Unit]\n", "[Unit]\nConditionPathExists=/run/marble-hardware\n")
-add(fp, bundle("fingerprint-v2") / "etc/udev/rules.d/80-marble-goodix-fingerprint.rules", "usr/lib/udev/rules.d/80-marble-goodix-fingerprint.rules")
-files(fp, src("systemd/marble-fingerprint"), "marble-fingerprint-ready.path sailfish-fpd.service.d/80-marble-fingerprint.conf", units)
+edit(fp_unit, "Requires=marble-hal-mounts.service\nAfter=marble-hal-mounts.service\n",
+     "Requires=marble-fingerprint-ssd.service marble-hal-mounts.service\n"
+     "After=marble-fingerprint-ssd.service marble-hal-mounts.service\n")
+edit(fp_unit, "RuntimeDirectoryMode=0700\n", "RuntimeDirectoryMode=0700\nRuntimeDirectoryPreserve=yes\n")
+edit(fp_unit, "# Drain the entire service cgroup before stop-trial closes the SSD snapshot.\n",
+     "# Drain the entire service cgroup before cleaning up the HAL runtime.\n")
+with fp_unit.open("a") as stream:
+    stream.write("\n[Install]\nWantedBy=multi-user.target\n")
+add(fp, bundle("fingerprint-v2") / "etc/udev/rules.d/80-marble-goodix-fingerprint.rules",
+    "lib/udev/rules.d/80-marble-goodix-fingerprint.rules")
+goodix_module = f"lib/modules/{kernel}/extra/marble/goodix_tee.ko"
+add(kmods, bundle("fingerprint-v2") / goodix_module, goodix_module)
+files(fp, src("systemd/marble-fingerprint"),
+      "marble-fingerprint-ssd.service marble-fingerprint-ready.path sailfish-fpd.service.d/80-marble-fingerprint.conf", units)
 
 bootctrl = adapt("bootctrl")
 add(bootctrl, bundle("standalone-v1", "") / "marble-bootctrl", "usr/local/libexec/marble-bootctrl")
@@ -406,9 +443,10 @@ add(config, bundle("proper-v1", "") / "marble-hw-release", "etc/hw-release")
 add(config, bundle("proper-v1", "") / "marble-ssu-board.ini", "usr/share/ssu/board-mappings.d/90-marble.ini")
 dsme = add(config, bundle("proper-v1", "") / "marble-dsme-modules.conf", "etc/dsme/modules.conf")
 edit(dsme, "state.so\n", "runlevel.so\nstate.so\n")
-with dsme.open("a") as stream:
-    stream.write("iphb.so\n")
+dsme.write_text("heartbeat.so\n" + dsme.read_text() + "iphb.so\n")
 graphics = adapt("graphics")
+add(graphics, "/marble-gpu/share/vulkan/icd.d/marble-freedreno.json",
+    "usr/share/vulkan/icd.d/marble-freedreno.json")
 add(graphics, bundle("cover-alpha-fix-v1") / "libmarblecoveralpha.so", "usr/lib64/qt5/plugins/generic/libmarblecoveralpha.so")
 add(graphics, bundle("qtwayland-shm-premul", "") / "libQt5Compositor.so.5.6.3", "marble-direct-qt/lib/libQt5Compositor.so.5.6.3")
 add(graphics, "libQt5Compositor.so.5.6.3", "marble-direct-qt/lib/libQt5Compositor.so.5.6")
@@ -419,11 +457,22 @@ for name in ("jolla-calculator", "jolla-clock", "jolla-notes",
     add(graphics, None, f"etc/sailjail/permissions/{name}.profile",
         content="include /etc/sailjail/permissions/marble-wayland-client.inc\n")
 
-for package in (config, graphics, adapt("nfc"), hal):
+for package in (config, graphics, gnss, adapt("nfc"), hal):
     for path in sorted(src(f"device/packaging/assets/{package}").rglob("*")):
         if path.is_file():
             relative = path.relative_to(src(f"device/packaging/assets/{package}"))
             add(package, path, relative.as_posix())
+
+add(config, "/var/lib/environment/nemo/90-marble-soup.conf", "usr/lib/environment.d/90-marble-soup.conf")
+add(config, "zh_cn_pinyin.qml",
+    "usr/share/maliit/plugins/com/jolla/layouts/marble_zh_cn_pinyin.qml")
+add(config, "MarblePinyinInputHandler.qml",
+    "usr/share/maliit/plugins/com/jolla/handlers/Xt9CpInputHandler.qml")
+# jolla-sessions-qt5 pulls OpenSSH into charging-only boot regardless of presets.
+# Keep the dependency masks ahead of the vendor directory and outside the
+# /etc tree traversed by systemctl disable when Remote Connection is turned off.
+for name in ("sshd-keys.service", "sshd.socket"):
+    add(config, "/dev/null", f"usr/local/lib/systemd/system/actdead-pre.target.wants/{name}")
 
 # Media and torch packages are retained byte-for-byte from their verified builds.
 external = out / "external"

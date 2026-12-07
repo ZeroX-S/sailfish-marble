@@ -4,3 +4,6 @@ After=systemd-tmpfiles-setup.service
 
 [Path]
 PathChanged=/run/marble-camera-mdm/camera-access
+
+[Install]
+WantedBy=multi-user.target

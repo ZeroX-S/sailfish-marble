@@ -1,6 +1,6 @@
 Name: adaptation-marble-camera
 Version: 1.0
-Release: 4.marble1
+Release: 6.marble1
 Summary: Marble Camera3 Capture v3 and socket activation
 License: MIT AND LGPL-2.1-or-later AND BSD-2-Clause
 AutoReqProv: no

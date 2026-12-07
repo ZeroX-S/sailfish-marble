@@ -6,7 +6,9 @@ umask 022
 scripts=$(cd -- "$(dirname -- "$0")" && pwd)
 if [[ ${1:-} != --lima ]]; then
     project=$(cd "$scripts/../.." && pwd)
-    output=${MARBLE_RPM_OUTPUT:-$project/work/builds/marble-rpms-v2}
+    revision=${MARBLE_PACKAGING_REVISION:-v2}
+    [[ $revision =~ ^v[0-9]+$ ]]
+    output=${MARBLE_RPM_OUTPUT:-$project/work/builds/marble-rpms-$revision}
     mkdir -p "$output"
     stage=$(mktemp -d "$output/.build.XXXXXX")
     trap 'rm -rf -- "$stage"' EXIT
@@ -24,7 +26,7 @@ if [[ ${1:-} != --lima ]]; then
         tar -xf - -C "$stage"
     if [[ -d "$output/repo" ]]; then mv "$output/repo" "$stage/previous-repo"; fi
     mv "$stage/repo" "$output/repo"
-    cp "$stage"/receipts/* "$stage/inventory.tsv" "$output/"
+    cp "$stage"/receipts/* "$stage/inventory.tsv" "$stage/source-lock.tsv" "$output/"
     exit
 fi
 
@@ -33,6 +35,11 @@ cd "$scripts"
 mkdir -p files rpmbuild repo receipts
 gcc -static -O2 -Wall -Wextra -Werror -s run-as-sailfish.c     -o payload/droid-config-marble/usr/local/libexec/run-as-sailfish
 printf '%s\n' 'droid-config-marble owns /usr/local/libexec/run-as-sailfish, compiled from run-as-sailfish.c'     >> receipts/build-provenance.txt
+bridge=payload/adaptation-marble-gnss/usr/libexec/marble-geoclue/bridge
+mkdir -p "$(dirname "$bridge")"
+gcc -static -O2 -Wall -Wextra -Werror -s marble-geoclue-bridge.c -o "$bridge"
+printf '%s\n' 'adaptation-marble-gnss owns /usr/libexec/marble-geoclue/bridge, compiled from marble-geoclue-bridge.c' \
+    >> receipts/build-provenance.txt
 
 # Register the public encoder name while keeping the verified v3 encoder and
 # its original marbleopenh264enc factory byte-for-byte.
@@ -97,8 +104,8 @@ awk -F '\t' '
     $2 == "" {next}
     $2 == previous {print "Overlapping RPM file: " $0 > "/dev/stderr"; invalid=1}
     {previous=$2}
-    $2 ~ /^\/usr\/lib64\/lib(EGL|GLESv2)/ ||
-    $2 ~ /silisili|marble-camera-viewfinder-v[12]|marble-volte-trial|wlan_mac[.]bin|marble-camera-hal@\.service|ssh_host_|^\/var\/lib\/marble-efs-approved-backup|\.erofs$/ {
+    $2 ~ /^\/usr\/lib64\/lib(EGL|GLESv2)/ || $2 ~ /^\/usr\/lib\/udev\/rules[.]d\// ||
+    $2 ~ /silisili|marble-camera-viewfinder-v[12]|marble-volte-trial|wlan_mac[.]bin|marble-camera-hal@\.service|ssh_host_|\/authorized_keys$|^\/var\/lib\/marble-efs-approved-backup|\.erofs$/ {
         print "Forbidden RPM path: " $0 > "/dev/stderr"; invalid=1
     }
     END {exit invalid}

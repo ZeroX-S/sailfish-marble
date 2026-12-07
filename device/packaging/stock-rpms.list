@@ -1,6 +1,7 @@
 # workspace paths and Lima cache locations, one verified SFOS RPM per line
 work/builds/modem-gnss-v5/rpms-binder/*.rpm
 work/builds/modem-gnss-v1/rpms/common/aarch64/libgbinder-radio-*.rpm
+work/builds/modem-gnss-v1/rpms/common/aarch64/libgbinder-tools-[0-9]*.rpm
 work/builds/modem-gnss-v1/rpms/common/aarch64/geoclue-provider-hybris-binder-*.rpm
 work/builds/modem-gnss-v1/rpms/jolla/oss/aarch64/geoclue-*.rpm
 work/builds/camera-viewfinder-v2/client-rpms/*.rpm
@@ -17,4 +18,31 @@ work/builds/fingerprint-v2/rpms/common/aarch64/sailfish-fpd-slave-binder-*.rpm
 /tmp/marble-nfc-rpms/nfcd-[0-9]*.rpm
 /tmp/marble-nfc-rpms/nfcd-mce-plugin-*.rpm
 /tmp/marble-nfc-rpms/nfcd-policy-plugin-*.rpm
+/tmp/marble-nfc-rpms/jolla-settings-system-nfc-[0-9]*.rpm
+/tmp/marble-nfc-rpms/sailfish-nfcshare-[0-9]*.rpm
+# Phone UI, dual-SIM Settings, contacts and Telepathy/SMS runtime.
+work/builds/modem-gnss-v1/rpms/jolla/non-oss/aarch64/jolla-settings-networking-multisim-[0-9]*.rpm
+work/builds/modem-gnss-v1/rpms/jolla/non-oss/aarch64/sailfish-components-contacts-qt5-[0-9]*.rpm
+work/builds/modem-gnss-v1/rpms/jolla/non-oss/aarch64/voicecall-ui-jolla-[0-9]*.rpm
+work/builds/modem-gnss-v1/rpms/jolla/oss/aarch64/buteo-syncfw-qt5-[0-9]*.rpm
+work/builds/modem-gnss-v1/rpms/jolla/oss/aarch64/commhistory-daemon-[0-9]*.rpm
+work/builds/modem-gnss-v1/rpms/jolla/oss/aarch64/contactsd-[0-9]*.rpm
+work/builds/modem-gnss-v1/rpms/jolla/oss/aarch64/kf5-calendarcore-[0-9]*.rpm
+work/builds/modem-gnss-v1/rpms/jolla/oss/aarch64/libcommhistory-qt5-declarative-[0-9]*.rpm
+work/builds/modem-gnss-v1/rpms/jolla/oss/aarch64/libcommhistory-qt5-tools-[0-9]*.rpm
+work/builds/modem-gnss-v1/rpms/jolla/oss/aarch64/libical-[0-9]*.rpm
+work/builds/modem-gnss-v1/rpms/jolla/oss/aarch64/libqmfclient1-qt5-[0-9]*.rpm
+work/builds/modem-gnss-v1/rpms/jolla/oss/aarch64/libwbxml2-[0-9]*.rpm
+work/builds/modem-gnss-v1/rpms/jolla/oss/aarch64/mkcal-qt5-[0-9]*.rpm
+work/builds/modem-gnss-v1/rpms/jolla/oss/aarch64/nemo-qml-plugin-messages-internal-qt5-[0-9]*.rpm
+work/builds/modem-gnss-v1/rpms/jolla/oss/aarch64/provisioning-service-[0-9]*.rpm
+work/builds/modem-gnss-v1/rpms/jolla/oss/aarch64/telepathy-mission-control-[0-9]*.rpm
+work/builds/modem-gnss-v1/rpms/jolla/oss/aarch64/telepathy-ring-[0-9]*.rpm
+work/builds/modem-gnss-v1/rpms/jolla/oss/aarch64/vault-[0-9]*.rpm
+work/builds/modem-gnss-v1/rpms/jolla/oss/aarch64/voicecall-qt5-plugin-voicecall-filter-[0-9]*.rpm
 work/builds/modem-gnss-v1/rpms/jolla/oss/noarch/ssu-vendor-data-jolla-*.rpm
+# Official 5.3.0.22 consumer closure, including offline developer mode and z2.0 resources.
+# Includes sailfish-content-ambiences-2026 and sailfish-content-ambiences-default-breeze.
+# The wildcard selects the closure whose filenames and digests are pinned in stock-rpms.lock.
+work/builds/sfos-5.3.0.22-official-ux-rpms/jolla-gallery-extensions-0.2.18-1.4.4.jolla.aarch64.rpm
+work/builds/sfos-5.3.0.22-official-ux-rpms/*.rpm

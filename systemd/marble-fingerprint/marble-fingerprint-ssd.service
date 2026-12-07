@@ -1,0 +1,20 @@
+[Unit]
+Description=Open the Marble fingerprint SSD copy-on-write view
+ConditionPathExists=/run/marble-hardware
+Wants=systemd-udev-settle.service
+After=local-fs.target systemd-udev-settle.service
+Before=marble-hal-mounts.service marble-fp-hal.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+StateDirectory=marble-fingerprint
+StateDirectoryMode=0700
+RuntimeDirectory=marble-fingerprint
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/libexec/marble-fingerprint/ssd-view open
+ExecStop=/usr/libexec/marble-fingerprint/ssd-view close
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,14 @@
+[Unit]
+Description=Marble GeoClue session activation socket
+
+[Socket]
+ListenStream=/run/marble-geoclue/bridge.sock
+SocketMode=0660
+SocketUser=root
+SocketGroup=users
+DirectoryMode=0755
+Accept=yes
+MaxConnections=8
+
+[Install]
+WantedBy=sockets.target

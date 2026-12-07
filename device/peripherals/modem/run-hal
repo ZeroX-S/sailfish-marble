@@ -8,15 +8,23 @@ root=$r/android
 mount --make-rprivate /
 mkdir -p "$root"
 mount -t tmpfs -o nosuid,mode=0755,size=12m tmpfs "$root"
-for d in system system_ext vendor proc sys dev/socket data mnt/vendor/persist apex/com.android.runtime/bin apex/com.android.runtime/lib64; do
+for d in system/bin system/etc system/lib64 system_ext vendor proc sys dev/socket data mnt/vendor/persist apex/com.android.runtime/bin apex/com.android.runtime/lib64; do
     mkdir -p "$root/$d"
 done
 bind() { mount --bind "$1" "$root/$2"; }
 sys=$hal/system/system
 [ -d "$sys/lib64" ] || sys=$hal/system
-bind "$sys" system
+for dir in bin etc lib64; do
+    bind "$sys/$dir" "system/$dir"
+done
+if [ -f "$sys/build.prop" ]; then
+    touch "$root/system/build.prop"
+    bind "$sys/build.prop" system/build.prop
+fi
 bind "$hal/system_ext" system_ext
 bind "$hal/vendor" vendor
+ln -s /vendor "$root/system/vendor"
+ln -s /system_ext "$root/system/system_ext"
 for n in firmware_mnt dsp; do
     [ -d "$root/vendor/$n" ] && [ ! -L "$root/vendor/$n" ] || exit 1
     bind "$hal/$n" "vendor/$n"

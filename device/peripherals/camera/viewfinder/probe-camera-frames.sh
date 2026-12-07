@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 export ANDROID_I18N_ROOT=/system
-hal=${MARBLE_HAL_ROOT:?use the verified slot-B HAL storage probe}
+hal=${MARBLE_HAL_ROOT:?use the verified Marble HAL mounts}
 camera=/vendor/bin/hw/vendor.qti.camera.provider@2.7-service_64
 allocator=/vendor/bin/hw/vendor.qti.hardware.display.allocator-service
 if [ "${1:-}" = --vendor ] || [ "${1:-}" = --allocator ] || [ "${1:-}" = --capture ]; then
@@ -16,7 +16,15 @@ if [ "${1:-}" = --vendor ] || [ "${1:-}" = --allocator ] || [ "${1:-}" = --captu
         mount --bind "$android/camxoverridesettings.txt" "$android/vendor/etc/camera/camxoverridesettings.txt"
     fi
     mount --bind "$hal/system_ext" "$android/system_ext"
-    mount --bind "$system" "$android/system"
+    # The standalone EROFS omits Android's root aliases. Keep its real
+    # payload read-only and provide /system/vendor and /system/system_ext
+    # in the private chroot (CamX searches /system/vendor for DSP libraries).
+    for dir in bin etc lib64; do
+        mount --bind "$system/$dir" "$android/system/$dir"
+    done
+    if [ -f "$system/build.prop" ]; then
+        mount --bind "$system/build.prop" "$android/system/build.prop"
+    fi
     mount -t proc -o ro,nosuid,nodev,noexec proc "$android/proc"
     mount --bind /sys "$android/sys"
     mount -o remount,bind,ro "$android/sys"
@@ -30,6 +38,12 @@ if [ "${1:-}" = --vendor ] || [ "${1:-}" = --allocator ] || [ "${1:-}" = --captu
         mount --bind "$path" "$android/dev/${path##*/}"
     done
     if [ -d /dev/dma_heap ]; then mount --bind /dev/dma_heap "$android/dev/dma_heap"; fi
+    # Morpho needs framework Stagefright. Keep vendor Binder for the camera service manager.
+    library=libstagefright_foundation.so
+    if [ "$1" != --allocator ] && [ -f "$android/system/lib64/$library" ] &&
+            [ -f "$android/vendor/lib64/$library" ]; then
+        mount --bind "$android/system/lib64/$library" "$android/vendor/lib64/$library"
+    fi
     if [ "$1" = --capture ]; then
         capture_id=$5
         capture_mode=$6
@@ -146,8 +160,13 @@ fds=$scope/binderfs
 firmware_added=$scope/firmware-added
 : > "$firmware_added"
 nodes=$(mktemp -d /dev/camera-hal.XXXXXX)
-mkdir -p "$fds" "$android/vendor" "$android/system" "$android/system_ext" "$android/proc" "$android/sys" \
+mkdir -p "$fds" "$android/vendor" "$android/system/bin" "$android/system/etc" \
+    "$android/system/lib64" "$android/system_ext" "$android/proc" "$android/sys" \
     "$android/dev/dma_heap" "$android/dev/socket" "$android/data/vendor/camera" "$android/mnt/vendor/persist/camera"
+: > "$android/system/build.prop"
+ln -s /vendor "$android/system/vendor"
+ln -s /system_ext "$android/system/system_ext"
+ln -s /system/etc "$android/etc"
 if [ -r "$hal/vendor/etc/camera/camxoverridesettings.txt" ]; then
     cat "$hal/vendor/etc/camera/camxoverridesettings.txt" > "$android/camxoverridesettings.txt"
     printf '\ndisableCVPDriver=1\n' >> "$android/camxoverridesettings.txt"
@@ -171,7 +190,7 @@ if [ -x "$runtime/receive-android-logdw" ]; then
         awk -v retained="${MARBLE_CAMERA_TRACE_DIR:-$scope}/vendor.log" '{
             low = tolower($0)
             if (low !~ /serial|fuseid|module.*info|otp|caldata|dump/) {
-                print > retained
+                print >> retained
                 close(retained)
                 if (low ~ /^(camx|chiusecase|gralloc)/ &&
                     low ~ /submitrequest|streamon|startpipeline|activatepipeline|processcapturerequest|cslhw|buffer.*request|signaling.*fence|\[error/) {
@@ -233,8 +252,17 @@ for firmware in "$firmware_dir/CAMERA_ICP.mdt" "$firmware_dir"/CAMERA_ICP.b[0-9]
         install -m 0644 "$firmware" "$target"
     fi
 done
-grep -Fqx PARTNAME=persist /sys/class/block/sdf7/uevent
-IFS=: read -r major minor < /sys/class/block/sdf7/dev
+persist=/sys/class/block/sdf7
+if ! grep -Fsqx PARTNAME=persist "$persist/uevent"; then
+    persist=
+    for block in /sys/class/block/*; do
+        grep -Fsqx PARTNAME=persist "$block/uevent" || continue
+        test -z "$persist" || { echo "Multiple persist partitions" >&2; exit 1; }
+        persist=$block
+    done
+    test -n "$persist" || { echo "Missing persist partition" >&2; exit 1; }
+fi
+IFS=: read -r major minor < "$persist/dev"
 mknod -m 0600 "$nodes/persist" b "$major" "$minor"
 mkdir "$scope/persist"
 mount -t ext4 -o ro,noload,nosuid,nodev,noexec "$nodes/persist" "$scope/persist"

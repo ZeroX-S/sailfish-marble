@@ -1,6 +1,6 @@
 Name: adaptation-marble-audio
 Version: 1.0
-Release: 2.marble1
+Release: 3.marble1
 Summary: Marble AudioReach UCM and PulseAudio call routing
 License: LicenseRef-Marble-AudioReach
 AutoReqProv: no

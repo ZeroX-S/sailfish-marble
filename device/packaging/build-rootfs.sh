@@ -13,19 +13,25 @@ if [[ ${1:-} != --lima ]]; then
     [[ $revision =~ ^v[0-9]+$ ]]
     output=$project/work/builds/marble-rootfs-$revision
     repo=$project/work/builds/marble-rpms-$revision
-    input=${1:-/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble/sfos-5.3.0.22-inputs/final/rootfs.tar.gz}
+    input=${1:-}
     mkdir -p "$output/evidence"
     work=/var/lib/marble-hadk/build-p11-packaging
     limactl shell marble-hadk -- sudo install -d -o 501 -g 1000 "$work"
     job=$(limactl shell marble-hadk -- mktemp -d "$work/root.XXXXXX")
     trap 'limactl shell marble-hadk -- sudo python3 -c "import shutil,sys; shutil.rmtree(sys.argv[1])" "$job"' EXIT
-    limactl shell marble-hadk -- bash -c 'cat > "$1/base.tar.gz"' _ "$job" < "$input"
+    if [[ -n $input ]]; then
+        limactl shell marble-hadk -- bash -c 'cat > "$1/base.tar.gz"' _ "$job" < "$input"
+    else
+        limactl shell marble-hadk -- cp --reflink=auto \
+            /var/lib/marble-hadk/sfos-5322/native-runtime-final/rootfs.tar.gz "$job/base.tar.gz"
+    fi
     COPYFILE_DISABLE=1 tar --no-xattrs --no-acls -C "$repo" -cf - repo marble-nevra.tsv rpm-files.tsv |
         limactl shell marble-hadk -- tar -xf - -C "$job"
-    COPYFILE_DISABLE=1 tar --no-xattrs --no-acls -C "$scripts" -cf - build-rootfs.sh sfos-5.3.0.22-nevra.txt stock-rpms.list stock-rpms.lock |
+    COPYFILE_DISABLE=1 tar --no-xattrs --no-acls -C "$scripts" -cf - build-rootfs.sh verify-clean-flash.sh sfos-5.3.0.22-nevra.txt stock-rpms.list stock-rpms.lock |
         limactl shell marble-hadk -- tar -xf - -C "$job"
     limactl shell marble-hadk -- mkdir -p "$job/stock-rpms" "$job/output/evidence"
     cd "$project"
+    stock_seen=()
     while IFS= read -r pattern; do
         [[ $pattern != '' && $pattern != \#* ]] || continue
         if [[ $pattern == /* ]]; then
@@ -38,8 +44,17 @@ if [[ ${1:-} != --lima ]]; then
             ' _ "$pattern" "$job" </dev/null
         else
             shopt -s nullglob
-            rpms=( $pattern )
-            (("${#rpms[@]}" > 0))
+            matches=( $pattern )
+            (("${#matches[@]}" > 0))
+            rpms=()
+            for rpm in "${matches[@]}"; do
+                for seen in "${stock_seen[@]+"${stock_seen[@]}"}"; do
+                    [[ $rpm != "$seen" ]] || continue 2
+                done
+                stock_seen+=("$rpm")
+                rpms+=("$rpm")
+            done
+            [[ ${rpms[0]+matched} ]] || continue
             COPYFILE_DISABLE=1 tar --no-xattrs --no-acls -cf - "${rpms[@]}" |
                 limactl shell marble-hadk -- tar -xf - --strip-components="$(awk -F / '{print NF-1}' <<< "$pattern")" -C "$job/stock-rpms"
             printf '%s\n' "${rpms[@]}" | awk -F / '{print $NF "\t" $0}'
@@ -95,11 +110,15 @@ done > "$evidence/graphics-links.txt"
 install -d -m 0755 "$root/var/tmp/marble-rpm-transaction"
 txn=/var/tmp/marble-rpm-transaction
 stock_txn=()
+official_ux=()
 install -d "$root$txn/device-lock" "$root$txn/repos"
 while IFS=$'\t' read -r filename source; do
     rpm_file=$PWD/stock-rpms/$filename
     rpm -K --nosignature "$rpm_file" >/dev/null
     name=$(rpm -qp --qf '%{NAME}' "$rpm_file")
+    case "$source" in
+        work/builds/sfos-5.3.0.22-official-ux-rpms/*) official_ux+=("$name") ;;
+    esac
     if chroot "$root" rpm -q "$name" >/dev/null; then
         action=base
     else
@@ -123,6 +142,7 @@ for rpm_file in repo/*.rpm; do
 done
 echo 'Checking dependency and file conflicts with Sailfish RPM' 
 chroot "$root" /bin/rpm -Uvh --test "${stock_txn[@]}" "${marble_txn[@]}"
+echo "marble_${2}_rpm_transaction_test=pass"
 # Install board accounts before official NFC/fingerprint RPM payload ownership
 # is resolved. Check the rest of the same, previously tested set normally.
 remaining=()
@@ -163,7 +183,56 @@ for action, names in expected.items():
     assert {item.get("name") for item in plan.findall(f"{action}/solvable")} == names
 PYXML
 "${zypp[@]}" --no-refresh install --download-in-advance --no-recommends -- "${packages[@]}"
+# The outgoing ENCSFA plugin's postun removes the shared encpartition link
+# after the solver installs its FPD replacement. Replay the original signed
+# FPD payload once the outgoing package and its scriptlet are gone.
+fpd=("$root$txn/device-lock"/sailfish-devicelock-fpd-*.rpm)
+[[ ${#fpd[@]} == 1 && -f "${fpd[0]}" ]]
+chroot "$root" /bin/rpm -Uvh --test --replacepkgs "${fpd[0]#"$root"}"
+chroot "$root" /bin/rpm -Uvh --replacepkgs "${fpd[0]#"$root"}"
+chroot "$root" /bin/rpm -V sailfish-devicelock-fpd sailfish-devicelock-libs
 python3 -c 'import shutil,sys; shutil.rmtree(sys.argv[1])' "$root$txn"
+
+# RPM leaves the base image's %config(noreplace) file in place. Seed an empty
+# SSU configuration with the Store enabled, then let SSU migrate its defaults
+# and generate the release repositories for the same version as the rootfs.
+ssu_config=$root/etc/ssu/ssu.ini
+rm -f -- "$ssu_config.rpmnew" "$root"/etc/zypp/repos.d/ssu_*.repo "$root/var/cache/ssu/repos.ini"
+printf '[General]\nenabled-repos=store\n' > "$ssu_config"
+chroot "$root" /usr/bin/ssu domain sales
+chroot "$root" /usr/bin/ssu re 5.3.0.22
+chroot "$root" /usr/bin/ssu ur
+chroot "$root" /bin/chown root:ssu /etc/ssu/ssu.ini
+chmod 0664 "$ssu_config"
+
+rm -f -- "$root/var/lib/zypp/AnonymousUniqueId"
+find "$root/var/cache/zypp" "$root/etc/zypp/credentials.d" -mindepth 1 -delete
+chroot "$root" /usr/bin/ssu-sysinfo --model > "$evidence/ssu-model.txt" 2> "$evidence/ssu-model.stderr.txt"
+if grep -Fq 'expected ssu config version 15' "$evidence/ssu-model.stderr.txt"; then
+    cat "$evidence/ssu-model.stderr.txt" >&2
+    exit 1
+fi
+# SSU touches the installed defaults during migration. Restore the RPM
+# timestamp before verifying the vendor package, including config mode/group.
+ssu_defaults=/usr/share/ssu/ssu-defaults.ini
+mtime=$(chroot "$root" rpm -q --qf '[%{FILENAMES} %{FILEMTIMES}\n]' ssu-vendor-data-jolla |
+    awk -v path="$ssu_defaults" '$1 == path {print $2}')
+[[ $mtime =~ ^[0-9]+$ ]]
+touch -d "@$mtime" "$root$ssu_defaults"
+if chroot "$root" rpm -V ssu-vendor-data-jolla > "$evidence/rpm-verify-ssu-vendor-data-jolla.txt"; then
+    test ! -s "$evidence/rpm-verify-ssu-vendor-data-jolla.txt"
+else
+    [[ $? == 1 ]]
+    # The pin and repository list may differ from the packaged config.
+    # Permit only size, digest or timestamp differences on that one file.
+    awk '
+        $1 !~ /^[.S]\.[.5]\.\.\.\.[.T]\.$/ || $2 != "c" || $3 != "/etc/ssu/ssu.ini" || NF != 3 { bad = 1 }
+        END { exit (NR != 1 || bad) }
+    ' "$evidence/rpm-verify-ssu-vendor-data-jolla.txt" || {
+        cat "$evidence/rpm-verify-ssu-vendor-data-jolla.txt" >&2
+        exit 1
+    }
+fi
 
 # Preset the board policy with the target systemctl and retain stock enables.
 while read -r action unit instance; do
@@ -172,7 +241,10 @@ while read -r action unit instance; do
     [[ -e "$root/usr/lib/systemd/system/$unit" || -n $instance ]] || continue
     chroot "$root" /usr/bin/systemctl --root=/ preset "$unit"
 done < "$root/usr/lib/systemd/system-preset/80-marble.preset"
-chroot "$root" /usr/bin/systemctl --root=/ is-enabled marble-hal-mounts.service marble-camera-hal.socket marble-droidmedia-codec.socket marble-cpu-governor.service marble-suspend-config.service
+chroot "$root" /usr/bin/systemctl --root=/ is-enabled \
+    marble-fingerprint-ssd.service marble-hal-mounts.service marble-camera-hal.socket \
+    marble-droidmedia-codec.socket marble-cpu-governor.service marble-suspend-config.service \
+    marble-geoclue-bridge.socket
 systemd-tmpfiles --root="$root" --create "$root/usr/lib/tmpfiles.d/80-marble.conf"
 # Mirror the boot v5 root check using the installed executable and rescue link.
 chroot "$root" /bin/sh -ec '
@@ -189,7 +261,7 @@ chroot "$root" test -x /usr/sbin/usb-moded
 chroot "$root" test -x /usr/local/libexec/marble-usb-ecm-setup
 chroot "$root" test -f /etc/systemd/system/sysinit.target.wants/marble-usb-ecm.service
 grep -Fx 'TimeUpdates=auto' "$root/var/lib/connman/settings"
-[[ -d "$root/usr/share/themes/sailfish-default/silica/z1.0/icons" ]]
+[[ -d "$root/usr/share/themes/sailfish-default/silica/z2.0/icons" ]]
 chroot "$root" /sbin/modprobe -c > "$evidence/modprobe-config.txt"
 grep -Fx 'options mtdoops mtddev=marble-unassigned' "$evidence/modprobe-config.txt"
 while IFS= read -r -d "" module; do
@@ -197,7 +269,7 @@ while IFS= read -r -d "" module; do
     [[ $vermagic == "$release "* ]]
     printf '%s\t%s\n' "${module#"$root"}" "$vermagic"
 done < <(find "$root/lib/modules/$release" -name '*.ko' -print0 | sort -z) > "$evidence/kernel-vermagic.tsv"
-[[ $(wc -l < "$evidence/kernel-vermagic.tsv") -eq 234 ]]
+[[ $(wc -l < "$evidence/kernel-vermagic.tsv") -eq 235 ]]
 system_map=/var/lib/marble-hadk/marble-core-pidns/System.map
 symvers=/var/lib/marble-hadk/build-camera-suspend/effective.symvers
 printf '%s  %s\n' \
@@ -213,6 +285,7 @@ chroot "$root" /usr/bin/dconf update
 chroot "$root" /sbin/ldconfig
 chroot "$root" /sbin/ldconfig -p > "$evidence/ldconfig.txt"
 chroot "$root" /sbin/modinfo -k "$release" ir_spi > "$evidence/modinfo-ir-spi.txt"
+chroot "$root" /sbin/modinfo -k "$release" goodix_tee > "$evidence/modinfo-goodix-tee.txt"
 chroot "$root" rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort > output/rpm-manifest.txt
 cut -f1 marble-nevra.tsv > "$evidence/marble-packages.txt"
 mapfile -t marble < "$evidence/marble-packages.txt"
@@ -225,21 +298,45 @@ mtime=$(chroot "$root" rpm -q --qf '[%{FILENAMES} %{FILEMTIMES}\n]' droid-config
 touch -d "@$mtime" "$root$board"
 chroot "$root" rpm -V "${marble[@]}" > "$evidence/rpm-verify-marble.txt"
 chroot "$root" rpm -Va 'sailjail*' 'firejail*' 'mesa-llvmpipe-*' 'ngfd' > "$evidence/rpm-verify-protected.txt"
+if [[ $2 == v6 || ${#official_ux[@]} -gt 0 ]]; then
+    ((${#official_ux[@]} > 0))
+    # Gallery's stock scriptlet alters only the sample media timestamps.
+    chroot "$root" rpm --restore sailfish-content-gallery-default
+    # SimKit's mutable launcher placeholder is created by marble-hw-prep.
+    # The stock scriptlet creates an empty ghost file at install time.
+    [[ ! -s "$root/usr/share/applications/simkit.desktop" ]]
+    unlink "$root/usr/share/applications/simkit.desktop"
+    printf '%s\n' "${official_ux[@]}" | sort > "$evidence/official-ux-package-names.txt"
+    chroot "$root" rpm -V "${official_ux[@]}" > "$evidence/rpm-verify-official-ux.txt"
+    test ! -s "$evidence/rpm-verify-official-ux.txt"
+    echo "marble_${2}_rpm_verify_official_ux=pass|packages=${#official_ux[@]}"
+fi
+chroot "$root" /bin/sh -s -- "$release" < verify-clean-flash.sh > "$evidence/clean-flash-gates.txt" 2>&1
 chroot "$root" rpm -Va > "$evidence/rpm-verify-all.txt" || :
-# Ignore shared directories and RPM ghosts. Concrete files and symlinks
-# must have exactly one owner across the complete installed package set.
-chroot "$root" rpm -qa --qf '[%{=NAME}\t%{FILEFLAGS}\t%{FILEMODES:perms}\t%{FILENAMES}\n]' |
+# Ignore shared directories and RPM ghosts. The official Calligra RPMs
+# co-own identical icons, which RPM accepts in the same transaction.
+chroot "$root" rpm -qa --qf '[%{=NAME}\t%{FILEFLAGS}\t%{FILEMODES:perms}\t%{FILENAMES}\t%{FILEDIGESTS}\t%{FILELINKTOS}\t%{FILEUSERNAME}\t%{FILEGROUPNAME}\t%{FILEMTIMES}\t%{FILESTATES}\n]' |
     awk -F '\t' '
-        $3 ~ /^[-l]/ && int($2/64)%2 == 0 && length($4)>0 {
+        $3 ~ /^[-l]/ && int($2/64)%2 == 0 && length($4)>0 && $10==0 {
             total++
+            payload = $3 FS $5 FS $6 FS $7 FS $8 FS $9
             if ($4 in owners && owners[$4] != $1) {
-                print $4, owners[$4], $1
-                conflicts++
+                owner_pair = owners[$4] " " $1
+                if ($4 ~ /^\/usr\/share\/icons\/hicolor\/[^/]+\/apps\/calligra(sheets|stage|words)[.](png|svgz)$/ &&
+                    owner_pair ~ /^calligra-(data (calligra-(sheets|stage|words)-core)|(sheets|stage|words)-core calligra-data)$/ &&
+                    payload == payloads[$4]) {
+                    print "identical_calligra_icon", $4, owner_pair
+                    shared++
+                } else {
+                    print "conflict", $4, owner_pair
+                    conflicts++
+                }
             }
             owners[$4]=$1
+            payloads[$4]=payload
         }
         END {
-            print "concrete_files=" total+0, "ownership_conflicts=" conflicts+0
+            print "concrete_files=" total+0, "identical_shared_icons=" shared+0, "ownership_conflicts=" conflicts+0
             exit (total == 0 || conflicts != 0)
         }
     ' > "$evidence/all-rpm-file-conflicts.txt"
@@ -257,17 +354,19 @@ chroot "$root" rpm -qf "${graphics[@]}" /etc/sailfish-release /etc/os-release \
 } > output/file-ownership-audit.txt
 
 find "$root" -xdev \( -iname '*silisili*' -o -name 'ssh_host_*' -o -name authorized_keys \
+    -o -name '.jolla-startupwizard*-done' -o -name 'jolla-startupwizard*-done' \
     -o -name marble-camera-hal@.service -o -iname '*marble-camera-viewfinder-v[12]*' \
     -o -iname '*marble-volte-trial*' -o -iname '*marble-geoclue-trial*' \
     -o -name marble-efs-approved-backup -o -name marble-hal.erofs \
-    -o -name wlan_mac.bin -o -path '*/marble-usb-ecm/*' \) -printf '%P\n' > "$evidence/forbidden-files.txt"
+    -o -name wlan_mac.bin -o -name AnonymousUniqueId -o -path '*/marble-usb-ecm/*' \) -printf '%P\n' > "$evidence/forbidden-files.txt"
 [[ ! -s "$evidence/forbidden-files.txt" ]]
 for dir in /usr/lib/modules-load.d /etc/modules-load.d /lib/modules-load.d /etc/modprobe.d /lib/modprobe.d; do
     if [[ -d "$root$dir" ]] && grep -iRE '^[[:space:]]*[^#[:space:]].*vpu[-_]?20|^[[:space:]]*vpu[-_]?20' "$root$dir"; then
         exit 1
     fi
 done
-[[ ! -e "$root/etc/zypp/credentials.d" || -z $(find "$root/etc/zypp/credentials.d" -type f -print -quit) ]]
+zypp_state=$(find "$root/var/cache/zypp" "$root/etc/zypp/credentials.d" -mindepth 1 -print -quit)
+[[ -z $zypp_state ]]
 # Remove temporary state written by package-manager scriptlets in the freshly
 # created home directories. A packaged home file requires explicit review.
 while IFS= read -r -d "" path; do

@@ -248,12 +248,12 @@ done
 link /etc/marble-ffmemless.ini "$prefix/usr/share/ngfd/plugins.d/90-marble-ffmemless.ini"
 
 # Align the icon setting with the installed stock asset package.
-if [ ! -d "$prefix/usr/share/themes/sailfish-default/silica/z1.75/icons" ]; then
+if [ ! -d "$prefix/usr/share/themes/sailfish-default/silica/z2.0/icons" ]; then
     theme=$etc/dconf/db/vendor.d/90-marble-screen
     stage "$theme"
     sed "s/^theme_icon_subdir=.*/theme_icon_subdir='z1.0'/" "$theme" > "$temp"
     publish 0644
-    printf '%s\n' 'marble-std: Using packaged z1.0 icons until the stock z1.75 package is installed.'
+    printf '%s\n' 'marble-std: Using packaged z1.0 icons until the stock z2.0 package is installed.'
 fi
 
 # Remove legacy launchers plus their activation paths. Keep prior packs and boot images.

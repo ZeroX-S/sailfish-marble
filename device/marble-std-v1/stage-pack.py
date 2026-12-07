@@ -124,8 +124,8 @@ def main():
         if not (source / "LC_CTYPE").is_file():
             raise ValueError(f"Missing target-built locale {language}")
         copy_tree(source, payload / "usr/lib/locale" / language)
-    if (linux / "z1.75/icons").is_dir():
-        copy_tree(linux / "z1.75", payload / "usr/share/themes/sailfish-default/silica/z1.75")
+    if (linux / "z2.0/icons").is_dir():
+        copy_tree(linux / "z2.0", payload / "usr/share/themes/sailfish-default/silica/z2.0")
     copy(device / "install-marble-std.sh", output / "install-marble-std.sh", 0o755)
     copy(device / "README.md", output / "README.md")
     (output / "SHA256SUMS").write_text(

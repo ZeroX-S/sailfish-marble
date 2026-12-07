@@ -15,9 +15,9 @@ Stock profiles keep precedence for already-saved credentials. The legacy
 credential store stays available for recovery. Restore a matching pre-install
 root backup with either rollback boot image.
 
-The installer selects the stock `z1.75` icon directory when the corresponding
+The installer selects the stock `z2.0` icon directory when the corresponding
 icon package is present. If it is absent, the installed `z1.0` icons remain
-available at the 1.75 interface ratio. The packaged Browser booster, the Jolla
+available at the 2.0 interface ratio. The packaged Browser booster, the Jolla
 applications and their Chinese UI catalogs are provided by their Sailfish RPMs
 when installed. The pack includes the target-generated UTF-8 locale data and
 preserves the language already selected in Settings.

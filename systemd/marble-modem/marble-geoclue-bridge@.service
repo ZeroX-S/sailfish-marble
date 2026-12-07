@@ -1,0 +1,10 @@
+[Unit]
+Description=Marble GeoClue session activation connection
+
+[Service]
+ExecStart=/usr/libexec/marble-geoclue/bridge --serve
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+NoNewPrivileges=yes
+ProtectSystem=full

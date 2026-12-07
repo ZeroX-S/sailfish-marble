@@ -1,6 +1,6 @@
 Name: adaptation-marble-hal-runtime
 Version: 1.0
-Release: 1.marble1
+Release: 2.marble1
 Summary: Marble Android HAL private mounts and binder runtime
 License: MIT
 AutoReqProv: no

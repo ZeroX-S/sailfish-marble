@@ -33,4 +33,4 @@ for rp in /sys/class/remoteproc/remoteproc*; do
 done
 test "$slpi" = yes
 test -e /sys/firmware/devicetree/base/soc/qcom,cam-icp/icp_use_pil
-printf 'marble_camera_preflight=ready|firmware=slot-b|allocator=slot-b|mmrm=loaded\n'
+printf 'marble_camera_preflight=ready|vendor=verified-ro-hal|mmrm=loaded\n'

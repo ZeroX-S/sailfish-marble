@@ -1,6 +1,6 @@
 Name: droid-config-marble
 Version: 1.0
-Release: 3.marble1
+Release: 8.marble1
 Summary: Sailfish device configuration for the Xiaomi Redmi Note 12 Turbo
 License: LicenseRef-Marble-Device-Configuration
 AutoReqProv: no
@@ -35,6 +35,12 @@ if ! getent passwd system >/dev/null; then
     /usr/sbin/useradd -r -u 1000 -g system -M -d / -s /sbin/nologin system || exit 1
 fi
 test "$(id -u system)" = 1000 && test "$(id -g system)" = 1000 || exit 1
+if ! getent passwd radio >/dev/null; then
+    /usr/sbin/useradd -r -U -M -d /var/empty -s /sbin/nologin radio || exit 1
+fi
+if getent group sailfish-radio >/dev/null; then
+    /usr/sbin/usermod -a -G sailfish-radio radio || exit 1
+fi
 if ! getent passwd defaultuser >/dev/null && ! getent group defaultuser >/dev/null; then
     /usr/sbin/groupadd -g 100000 defaultuser || exit 1
 fi

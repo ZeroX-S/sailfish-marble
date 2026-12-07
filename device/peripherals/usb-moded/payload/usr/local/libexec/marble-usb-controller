@@ -37,6 +37,15 @@ prepare() {
         sleep 1
     done
     [ -d "/sys/class/udc/$udc" ] || die "missing UDC $udc"
+    if [ "$udc" = a600000.dwc3 ]; then
+        usb_online=/sys/class/power_supply/usb/online
+        for second in 1 2 3 4 5 6 7 8 9 10; do
+            if [ -r "$usb_online" ] && read -r online < "$usb_online"; then break; fi
+            sleep 1
+        done
+        [ -r "$usb_online" ] && read -r online < "$usb_online" ||
+            die "USB charger state is unavailable"
+    fi
     check_free_udc
     install -d -m 0700 /var/lib/marble-usb-ecm
     host_key=/var/lib/marble-usb-ecm/host-key

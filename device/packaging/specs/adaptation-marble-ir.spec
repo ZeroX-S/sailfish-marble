@@ -1,6 +1,6 @@
 Name: adaptation-marble-ir
 Version: 1.0
-Release: 1.marble1
+Release: 2.marble1
 Summary: Marble SPI IR access policy
 License: MIT
 BuildArch: noarch

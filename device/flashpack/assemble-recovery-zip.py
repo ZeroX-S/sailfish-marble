@@ -264,7 +264,9 @@ def make_archive(args):
                 entry.create_system = 3
                 executable = name in TOOLS or name == f"{META}/update-binary"
                 entry.external_attr = (stat.S_IFREG | (0o755 if executable else 0o644)) << 16
-                entry.file_size = length
+                # With ZIP_STORED the source length is exact. Leaving the size
+                # unset avoids zipfile's speculative 5% ZIP64 headroom. The
+                # writer records the actual size when it closes the entry.
                 sha = hashlib.sha256()
                 with archive.open(entry, "w", force_zip64=length >= zipfile.ZIP64_LIMIT) as target:
                     with (io.BytesIO(source) if isinstance(source, bytes) else source.open("rb")) as body:
@@ -303,6 +305,11 @@ def main():
                         help="build a fixture accepted only with the synthetic QEMU DT marker")
     args = parser.parse_args()
     try:
+        # ZIP offsets use unsigned 32-bit fields. Python switches to ZIP64
+        # at 2 GiB by default, which the recovery fixture's unzip can't read.
+        # Reserve the all-ones ZIP64 sentinel and keep compatible ZIP records
+        # throughout the rest of the classic range.
+        zipfile.ZIP64_LIMIT = 0xFFFFFFFE
         make_archive(args)
     except (ValueError, OSError, tarfile.TarError) as exc:
         parser.exit(1, f"assemble-recovery-zip: {exc}\n")
