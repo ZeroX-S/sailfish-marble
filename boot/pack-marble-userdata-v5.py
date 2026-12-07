@@ -15,6 +15,7 @@ import tempfile
 # No Android mtdoops fingerprint or CPU governor is inherited from the header.
 CMDLINE = b"systemd.unified_cgroup_hierarchy=0 panic=3 oops=panic"
 OUTPUT_NAME = "boot-userdata-std-v5.img"
+STORAGE_OUTPUT_NAME = "boot-userdata-std-v6.img"
 SOURCE = Path(__file__).resolve().parent
 
 
@@ -34,11 +35,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", type=Path, help="verified boot-cust-std-v3.img")
     parser.add_argument("output", type=Path)
+    parser.add_argument("--storage-layout", action="store_true",
+                        help="build v6 with the single-count Marble storage mount layout")
     args = parser.parse_args()
     manifest = args.output.with_suffix(".img.sha256")
-    if (args.output.name != OUTPUT_NAME or args.output.is_symlink() or manifest.is_symlink()
+    output_name = STORAGE_OUTPUT_NAME if args.storage_layout else OUTPUT_NAME
+    if (args.output.name != output_name or args.output.is_symlink() or manifest.is_symlink()
             or args.baseline.resolve() in (args.output.resolve(), manifest.resolve())):
-        parser.error(f"Choose a separate, non-symlink output named {OUTPUT_NAME}")
+        parser.error(f"Choose a separate, non-symlink output named {output_name}")
 
     # Reuse the rollback packer's strict newc delta and Android header checks.
     sys.dont_write_bytecode = True
@@ -52,6 +56,17 @@ def main():
         raise ValueError("Unexpected Marble kernel")
 
     init = (SOURCE / "marble-userdata-init.sh").read_bytes()
+    if args.storage_layout:
+        mount_root = b'bb mount -t ext4 -o rw,noatime "$device" /sysroot || rescue userdata-ext4-rw-mount-failed\n'
+        if init.count(mount_root) != 1:
+            raise ValueError("Unexpected userdata init root mount")
+        layout = (SOURCE / "marble-userdata-storage.sh").read_bytes()
+        init = init.replace(mount_root, layout)
+        # With the bind mount in place, unwind child then parent on failure.
+        slot_failure = b'    bb umount /sysroot || :\n    rescue userdata-slot-export-failed'
+        if init.count(slot_failure) != 1:
+            raise ValueError("Unexpected userdata init slot failure handling")
+        init = init.replace(slot_failure, slot_failure.replace(b'umount /sysroot', b'umount /sysroot/home /sysroot'))
     subprocess.run(["sh", "-n"], input=init, check=True)
     archive = v4["replace_init"](v3.lz4(baseline_ramdisk, "-d"), init)
     ramdisk = v3.lz4(archive, "-l", "-3")

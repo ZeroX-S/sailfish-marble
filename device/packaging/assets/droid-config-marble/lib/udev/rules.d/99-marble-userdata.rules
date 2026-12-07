@@ -1,0 +1,2 @@
+# This ext4 backs the running system and /home. Keep it out of removable-media actions.
+SUBSYSTEM=="block", ENV{ID_PART_ENTRY_NAME}=="userdata", ENV{ID_FS_TYPE}=="ext4", ENV{ID_FS_LABEL}=="sailfish-root", ENV{UDISKS_SYSTEM}="1", ENV{UDISKS_AUTO}="0"

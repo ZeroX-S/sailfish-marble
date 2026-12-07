@@ -23,6 +23,7 @@ TOOLS = ("busybox", "e2fsck", "mke2fs", "tar")
 FIRMWARE = ("bluetooth", "dsp", "dtbo", "modem", "vbmeta", "vendor_boot")
 KERNEL = "da49d71e67f5545b70c68d5c4078e7ce674daed33c288e61209fa7f171643d67"
 BOOT_V5 = "bd74df608d421e2b66c02916273d4a957acf4b30521d796e8beb17fe2ac38a4c"
+BOOT_V6 = "b43e2c53d0b18c081ce46cffc3ab56409555556fd52265c3dbff995e45f2d34e"
 HAL_FIELDS = {
     "FORMAT_VERSION", "FSTYPE", "DATA_BLOCK_SIZE", "HASH_BLOCK_SIZE", "DATA_BLOCKS",
     "DATA_SECTORS", "HASH_ALG", "ROOT_HASH", "SALT", "EROFS_SHA256",
@@ -88,7 +89,7 @@ def verify_tools(directory):
 
 
 def validate_boot(path):
-    require(digest(path) == BOOT_V5, "boot image does not match the Stage 1B v5 boot image")
+    require(digest(path) in {BOOT_V5, BOOT_V6}, "boot image does not match a pinned Marble boot image")
     with path.open("rb") as stream:
         header = stream.read(4096)
         require(len(header) == 4096 and header[:8] == b"ANDROID!"

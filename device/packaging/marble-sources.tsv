@@ -10,6 +10,7 @@ ce82b13189d8d05ea12d4648012e2e157f9717d81965ac69bdd6f101543df254	device/packagin
 945742631b8d9cd1f7dabcbfecdd354a3a6fbf8ca79abcec8425b4c724dcf19f	device/packaging/assets/droid-config-marble/etc/marble-userdata-root
 8ef106a5aa6a4b5bafbee0c519440d96cb4dd78167cd994dafe2d91be3de9196	device/packaging/assets/droid-config-marble/etc/profile.d/90-marble-soup.sh
 13edee6cccb42ea6f08998eb931707db2d376b76c4f23d7ba434a234795f83e1	device/packaging/assets/droid-config-marble/etc/resolv.conf
+52aa3f167164b9c277cf6a22f08fadfa46434ab331942675ee5370d6e4c5ba5f	device/packaging/assets/droid-config-marble/lib/udev/rules.d/99-marble-userdata.rules
 521c6665065d268542dab78b2ab3ad4dfa899d3bbd5b3e64a2ff4b32ca75bbba	device/packaging/assets/droid-config-marble/usr/lib/systemd/system-preset/80-marble.preset
 e747d6c8a0d3e6512f7680fb56489fd57b3d7bdc63d93ed5f0b9ccdd7e371c7d	device/packaging/assets/droid-config-marble/usr/lib/systemd/system/marble-hw-prep.service.d/99-marble-simkit.conf
 80d27d01e74a41726c05c66b5c4f36dedb6c113b4f51657f42d8903ee26f4ee1	device/packaging/assets/droid-config-marble/usr/lib/systemd/system/sshd-keys.service.d/90-marble-on-demand.conf

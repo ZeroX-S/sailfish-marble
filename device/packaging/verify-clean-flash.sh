@@ -384,3 +384,30 @@ verification=$(rpm -V sailjail sailjail-permissions firejail $mesa \
     jolla-keyboard-layout-chinese lipstick-qt5 lipstick-jolla-home-qt5 jolla-settings-system) || { printf '%s\n' "$verification" >&2; exit 1; }
 test -z "$verification"
 echo 'marble_v7_stock_protected=pass|sailjail=02755,firejail=04755|mesa,devicelock,keyboard,lipstick,settings-system'
+
+owned_by /lib/udev/rules.d/99-marble-userdata.rules droid-config-marble
+owned_by /usr/share/jolla-settings/pages/about/components/MemInfoItem.qml jolla-settings-system
+owned_by /usr/share/jolla-settings/pages/storage/storage.qml jolla-settings-system
+owned_by /usr/lib64/libsystemsettings.so.0.11.3 nemo-qml-plugin-systemsettings
+owned_by /usr/lib64/qt5/qml/org/nemomobile/systemsettings/libnemosystemsettings.so nemo-qml-plugin-systemsettings
+owned_by /usr/libexec/udisks2/udisksd udisks2
+test "$(readlink /etc/mtab)" = ../proc/self/mounts
+verification=$(rpm -V nemo-qml-plugin-systemsettings udisks2 libudisks2) || {
+    printf '%s\n' "$verification" >&2
+    exit 1
+}
+test -z "$verification"
+echo 'marble_v9_storage_rpms=pass|Marble-udev-rule=owned|nemo-systemsettings,udisks2,libudisks2=rpm-verify-empty'
+
+if test -d /run/systemd/system; then
+    # Check the kernel layout before the user-session QML gate reads /etc/mtab.
+    root_dev=$(findmnt -nr -M / -o MAJ:MIN)
+    test -n "$root_dev"
+    test "$(findmnt -nr -M /home -o MAJ:MIN)" = "$root_dev"
+    awk -v dev="$root_dev" '
+        $5 == "/" { root += ($3 == dev && $4 == "/") }
+        $5 == "/home" { home += ($3 == dev && $4 == "/home") }
+        END { exit !(root == 1 && home == 1) }
+    ' /proc/self/mountinfo
+    echo 'marble_v9_storage_mounts=pass|root-home=same-ext4|home=bind'
+fi
