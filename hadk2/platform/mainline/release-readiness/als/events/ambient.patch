@@ -1,0 +1,46 @@
+--- a/sensorfwals.cpp
++++ b/sensorfwals.cpp
+@@ -53,11 +53,16 @@
+ {
+     if (reinitIsNeeded)
+         init();
++    m_firstEvent = true;
++    m_reading.setTimestamp(0);
+     if (m_sensorInterface) {
+         Unsigned data(((ALSSensorChannelInterface*)m_sensorInterface)->lux());
+-        m_reading.setLightLevel(getLightLevel(data.x()));
+-        m_reading.setTimestamp(data.UnsignedData().timestamp_);
+-        newReadingAvailable();
++        // An empty SensorFW snapshot carries (0, 0). Do not turn it into Dark.
++        if (data.UnsignedData().timestamp_) {
++            m_reading.setLightLevel(getLightLevel(data.x()));
++            m_reading.setTimestamp(data.UnsignedData().timestamp_);
++            newReadingAvailable();
++        }
+     }
+     SensorfwSensorBase::start();
+ }
+@@ -66,7 +71,12 @@
+ void Sensorfwals::slotDataAvailable(const Unsigned& data)
+ {
+     QAmbientLightReading::LightLevel level = getLightLevel(data.x());
+-    if (level != m_reading.lightLevel()) {
++    const quint64 stamp = data.UnsignedData().timestamp_;
++    if (!stamp || stamp <= m_reading.timestamp())
++        return;
++    // A retained snapshot must not consume the first live event after start.
++    if (m_firstEvent || level != m_reading.lightLevel()) {
++        m_firstEvent = false;
+         m_reading.setLightLevel(level);
+         m_reading.setTimestamp(data.UnsignedData().timestamp_);
+         newReadingAvailable();
+--- a/sensorfwals.h
++++ b/sensorfwals.h
+@@ -57,6 +57,7 @@
+ private:
+     QAmbientLightReading m_reading;
+     bool m_initDone;
++    bool m_firstEvent = true;
+ private slots:
+     void slotDataAvailable(const Unsigned& data);
+     static QAmbientLightReading::LightLevel getLightLevel(int lux);

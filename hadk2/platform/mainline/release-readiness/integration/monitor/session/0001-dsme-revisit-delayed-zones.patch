@@ -1,0 +1,77 @@
+--- a/thermal/marble-thermal.c
++++ b/thermal/marble-thermal.c
+@@ -7,6 +7,8 @@
+ #include <dsme/timers.h>
+ #include "thermalmanager.h"
+ #include "dbusproxy.h"
++#include "heartbeat.h"
++#include <time.h>
+ #include "marble-temps.h"
+ 
+ struct source {
+@@ -23,6 +25,11 @@
+ };
+ static dsme_timer_t discover_id;
+ static unsigned retries;
++/* Set only while connected and waiting for a missing input. The fast
++ * startup timer is bounded. After it expires, piggyback on a heartbeat
++ * from DSME instead of scheduling a periodic wakeup. */
++static bool waiting;
++static time_t next_check;
+ static struct source *data(const thermal_object_t *obj)
+ {
+     return thermal_object_get_sensor_data(obj);
+@@ -88,8 +95,11 @@
+     }
+     /* Bounded retries for remoteproc startup. Do not hold boot or request
+      * a wakeup merely to discover a missing device. */
+-    if (missing && retries++ < 30)
++    waiting = missing;
++    if (missing && retries < 30) {
++        ++retries;
+         discover_id=dsme_create_timer(2000,discover,NULL);
++    }
+     return 0;
+ }
+ static void clear_all(void)
+@@ -97,13 +107,31 @@
+     if (discover_id) dsme_destroy_timer(discover_id);
+     discover_id=0;
+     retries=0;
++    waiting=false;
++    next_check=0;
+     for (size_t i=0; i<sizeof sources/sizeof sources[0]; ++i)
+         if (sources[i].object) thermal_object_delete(sources[i].object);
+ }
+ DSME_HANDLER(DSM_MSGTYPE_DBUS_CONNECTED, from, msg)
+ {
+     (void)from; (void)msg;
+-    if (!discover_id) discover_id=dsme_create_timer(1,discover,NULL);
++    if (!discover_id) {
++        waiting=true;
++        discover_id=dsme_create_timer(1,discover,NULL);
++    }
++}
++DSME_HANDLER(DSM_MSGTYPE_HEARTBEAT, from, msg)
++{
++    struct timespec now;
++    (void)msg;
++    if (!waiting || discover_id || !endpoint_is_dsme(from))
++        return;
++    /* Bound the extra work even if the kicker is being resynchronized.
++     * A new discovery is asynchronous and never blocks a heartbeat reply. */
++    if (clock_gettime(CLOCK_MONOTONIC,&now) != 0 || now.tv_sec < next_check)
++        return;
++    next_check=now.tv_sec+10;
++    discover_id=dsme_create_timer(1,discover,NULL);
+ }
+ DSME_HANDLER(DSM_MSGTYPE_DBUS_DISCONNECT, from, msg)
+ {
+@@ -111,6 +139,7 @@
+     clear_all();
+ }
+ module_fn_info_t message_handlers[] = {
++    DSME_HANDLER_BINDING(DSM_MSGTYPE_HEARTBEAT),
+     DSME_HANDLER_BINDING(DSM_MSGTYPE_DBUS_CONNECTED),
+     DSME_HANDLER_BINDING(DSM_MSGTYPE_DBUS_DISCONNECT),
+     {0}

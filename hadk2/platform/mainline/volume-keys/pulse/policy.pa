@@ -1,0 +1,5 @@
+load-module module-meego-parameters cache=1 directory=@BASE@/parameters initial_mode=ihf use_voice=false
+load-module module-meego-mainvolume virtual_stream=false unmute_delay=600 listening_time_notifier_conf=@BASE@/mainvolume-listening-time-notifier.conf
+load-module module-marble-media-role
+load-module module-match table=@BASE@/x-maemo-match.table key=application.name
+load-module module-stream-restore-nemo restore_device=no restore_volume=yes restore_muted=no route_table=@BASE@/x-maemo-route.table fallback_table=@BASE@/x-maemo-stream-restore.table sink_volume_table=@BASE@/x-maemo-sink-volume.table use_voice=false

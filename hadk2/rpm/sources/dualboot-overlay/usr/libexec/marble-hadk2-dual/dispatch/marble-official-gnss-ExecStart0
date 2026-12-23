@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+case "$(uname -r)" in
+  7.2.8) exec /bin/sh /usr/libexec/marble-supervise/run "$@" ;;
+  7.2.8-marble-hadk2) exec /bin/sh /usr/libexec/marble-hadk2-dual/prod/marble-supervise/run "$@" ;;
+  *) exit 64 ;;
+esac

@@ -1,0 +1,271 @@
+--- a/marblevideobackend.cpp
++++ b/marblevideobackend.cpp
+@@ -10,8 +10,6 @@
+ #include <QCameraInfo>
+ #include <QCoreApplication>
+ #include <QElapsedTimer>
+-#include <QSGOpacityNode>
+-#include <QTimer>
+ #include <QEvent>
+ #include <QLibraryInfo>
+ #include <QLoggingCategory>
+@@ -25,6 +23,7 @@
+ #include <QThreadPool>
+ #include <QTimer>
+ #include <QSGGeometryNode>
++#include <QSGOpacityNode>
+ #include <QSGMaterial>
+ #include <QSharedPointer>
+ #include <QVideoSurfaceFormat>
+@@ -44,8 +43,8 @@
+ 
+ struct Frame
+ {
+-    Frame(GstBuffer *buffer, const GstVideoInfo &info, int orientation, bool flipH, quint64 generation = 0)
+-        : buffer(gst_buffer_ref(buffer)), info(info), orientation(orientation), flipH(flipH), generation(generation) {}
++    Frame(GstBuffer *buffer, const GstVideoInfo &info, int orientation, bool flipH, quint64 generation = 0, quint64 stream = 0)
++        : buffer(gst_buffer_ref(buffer)), info(info), orientation(orientation), flipH(flipH), generation(generation), stream(stream) {}
+     ~Frame() { gst_buffer_unref(buffer); }
+ 
+     GstBuffer *const buffer;
+@@ -53,6 +52,7 @@
+     const int orientation;
+     const bool flipH;
+     const quint64 generation;
++    const quint64 stream;
+ };
+ using FramePtr = QSharedPointer<const Frame>;
+ 
+@@ -60,6 +60,18 @@
+ {
+     static const auto type = static_cast<QEvent::Type>(QEvent::registerEventType());
+     return type;
++}
++
++constexpr int TransitionHoldMs = 2500;
++// Let the replacement pipeline advance past its first exposure frame. Keeping
++// the old GPU frame here also prevents rapid lens changes from freezing that
++// intermediate startup image. The bound is independent of scene brightness.
++constexpr int TransitionWarmupMs = 180;
++
++quint64 nextStreamSerial()
++{
++    static std::atomic<quint64> next{1};
++    return next.fetch_add(1, std::memory_order_relaxed);
+ }
+ 
+ // Owned by the GstVideoSink. GStreamer may still be unwinding a call when Qt
+@@ -74,6 +86,7 @@
+         }
+     }
+ 
++    const quint64 serial = nextStreamSerial();
+     QMutex mutex;
+     QObject *receiver = nullptr;
+     FramePtr latest;
+@@ -175,7 +188,7 @@
+     QMutexLocker lock(&state.mutex);
+     if (state.receiver && !state.flushing && state.orientationReady && state.info.finfo && GST_VIDEO_INFO_WIDTH(&state.info) > 0
+             && (!state.latest || state.latest->buffer != buffer)) {
+-        state.latest.reset(new Frame(buffer, state.info, state.orientation, state.flipH, state.generation));
++        state.latest.reset(new Frame(buffer, state.info, state.orientation, state.flipH, state.generation, state.serial));
+         state.notify();
+     }
+     return GST_FLOW_OK;
+@@ -224,6 +237,7 @@
+ class MarbleMaterial final : public QSGMaterial
+ {
+ public:
++    MarbleMaterial() { setFlag(Blending); }
+     QSGMaterialType *type() const override
+     {
+         static QSGMaterialType type;
+@@ -486,8 +500,25 @@
+         }
+     }
+ 
++    bool hasTexture() const
++    {
++        return m_material.layout >= 0 && m_material.textures[0] && m_material.textures[0]->id();
++    }
++
++    void freezeFrame()
++    {
++        // The uploaded GL planes are independent of the camera's buffer pool.
++        // Drop CPU buffers before the old device finishes stopping.
++        m_frame.clear();
++        m_uploaded.clear();
++        m_filterSample.clear();
++        m_filterTimer.invalidate();
++    }
++
+     void preprocess() override
+     {
++        if (!m_frame)
++            return;
+         runFilters();
+         if (m_frame == m_uploaded.toStrongRef() && m_material.textures[0] && m_material.textures[0]->id())
+             return;
+@@ -671,6 +702,88 @@
+     QSharedPointer<FilterSample> m_filterSample;
+ };
+ 
++// Keep the last *presented* geometry and textures while the replacement
++// stream starts. A frozen node never receives the new lens's transform.
++class MarbleTransitionNode final : public QSGNode
++{
++public:
++    explicit MarbleTransitionNode(QQuickWindow *window) : m_window(window) {}
++
++    void freeze()
++    {
++        if (!m_live)
++            return;
++        m_live->freezeFrame();
++        if (m_live->hasTexture() && (!m_hold || m_liveOpacity->opacity() >= 0.5)) {
++            retireHold();
++            m_holdOpacity = m_liveOpacity;
++            m_hold = m_live;
++            m_holdOpacity->setOpacity(1.0);
++            m_holdAge.start();
++            qInfo("marble_viewfinder_transition=holding|generation=%llu",
++                  static_cast<unsigned long long>(m_generation));
++        } else {
++            removeChildNode(m_liveOpacity);
++            delete m_liveOpacity;
++        }
++        m_live = nullptr;
++        m_liveOpacity = nullptr;
++    }
++
++    void expireHold()
++    {
++        if (m_hold && m_holdAge.isValid() && m_holdAge.elapsed() >= TransitionHoldMs) {
++            qInfo("marble_viewfinder_transition=hold-expired|timeout_ms=%d", TransitionHoldMs);
++            retireHold();
++        }
++    }
++
++    void present(const FramePtr &frame, const QRectF &rect, int orientation,
++                 bool mirror, const QVector<QPointer<QAbstractVideoFilter>> &filters, qreal progress)
++    {
++        if (m_live && (m_generation != frame->generation || m_stream != frame->stream))
++            freeze();
++        if (!m_live) {
++            m_liveOpacity = new QSGOpacityNode;
++            m_live = new MarbleVideoNode(m_window);
++            m_liveOpacity->appendChildNode(m_live);
++            appendChildNode(m_liveOpacity);
++            m_generation = frame->generation;
++            m_stream = frame->stream;
++            qInfo("marble_viewfinder_transition=presenting|generation=%llu|crossfade=%d|warmup_ms=%d",
++                  static_cast<unsigned long long>(m_generation), m_hold ? 1 : 0, m_hold ? TransitionWarmupMs : 0);
++        }
++        m_liveOpacity->setOpacity(m_hold ? progress : 1.0);
++        m_live->setFrameGeometry(rect, orientation, *frame, mirror);
++        m_live->setFrame(frame);
++        m_live->syncFilters(filters);
++        if (progress >= 1.0)
++            retireHold();
++    }
++
++private:
++    void retireHold()
++    {
++        if (!m_holdOpacity)
++            return;
++        removeChildNode(m_holdOpacity);
++        delete m_holdOpacity;
++        m_holdOpacity = nullptr;
++        m_hold = nullptr;
++        m_holdAge.invalidate();
++        qInfo("marble_viewfinder_transition=released-held-texture");
++    }
++
++    QQuickWindow *m_window;
++    MarbleVideoNode *m_live = nullptr;
++    MarbleVideoNode *m_hold = nullptr;
++    QSGOpacityNode *m_liveOpacity = nullptr;
++    QSGOpacityNode *m_holdOpacity = nullptr;
++    quint64 m_generation = 0;
++    quint64 m_stream = 0;
++    QElapsedTimer m_holdAge;
++};
++
+ QCamera *cameraSource(QDeclarativeVideoOutput *output)
+ {
+     QObject *source = output->source();
+@@ -684,9 +797,11 @@
+ public:
+     explicit MarbleVideoBackend(QDeclarativeVideoOutput *output) : QDeclarativeVideoBackend(output)
+     {
++        qInfo("marble_viewfinder_backend=created");
++        QTimer::singleShot(TransitionHoldMs + 64, this, [this] { q->update(); });
+         m_fadeTick.setInterval(16);
+         connect(&m_fadeTick, &QTimer::timeout, this, [this] {
+-            if (m_fade.elapsed() >= FadeMs)
++            if (m_fade.elapsed() >= TransitionWarmupMs + FadeMs)
+                 m_fadeTick.stop();
+             q->update();
+         });
+@@ -694,6 +809,7 @@
+ 
+     ~MarbleVideoBackend() override
+     {
++        qInfo("marble_viewfinder_backend=destroyed");
+         releaseControl();
+         if (m_sink)
+             gst_object_unref(m_sink);
+@@ -768,21 +884,19 @@
+             QMutexLocker lock(&m_sink->state->mutex);
+             current = m_frame->generation == state.generation;
+         }
++        auto *node = static_cast<MarbleTransitionNode *>(oldNode);
+         if (!current) {
+-            delete oldNode;
+-            return nullptr;
+-        }
+-        auto *fade = static_cast<QSGOpacityNode *>(oldNode);
+-        if (!fade) {
+-            fade = new QSGOpacityNode;
+-            fade->appendChildNode(new MarbleVideoNode(q->window()));
+-        }
+-        fade->setOpacity(qBound(qreal(0), qreal(m_fade.elapsed()) / FadeMs, qreal(1)));
+-        auto *node = static_cast<MarbleVideoNode *>(fade->firstChild());
+-        node->setFrameGeometry(adjustedViewport(), q->orientation(), *m_frame, m_mirror);
+-        node->setFrame(m_frame);
+-        node->syncFilters(m_filters);
+-        return fade;
++            if (node) {
++                node->freeze();
++                node->expireHold();
++            }
++            return node;
++        }
++        if (!node)
++            node = new MarbleTransitionNode(q->window());
++        const qreal progress = qBound(qreal(0), qreal(m_fade.elapsed() - TransitionWarmupMs) / FadeMs, qreal(1));
++        node->present(m_frame, adjustedViewport(), q->orientation(), m_mirror, m_filters, progress);
++        return node;
+     }
+ 
+     void appendFilter(QAbstractVideoFilter *filter) override
+@@ -817,7 +931,7 @@
+             state.eventPending = false;
+         }
+         if (m_frame) {
+-            if (!previous || previous->generation != m_frame->generation) {
++            if (!previous || previous->generation != m_frame->generation || previous->stream != m_frame->stream) {
+                 m_fade.start();
+                 m_fadeTick.start();
+             }
+@@ -832,6 +946,9 @@
+                 qCInfo(marbleVideo) << "Marble video geometry" << info.width << info.height
+                                     << m_frame->orientation << m_nativeSize;
+             }
++        } else {
++            // A failed replacement must not leave an indefinitely frozen preview.
++            QTimer::singleShot(TransitionHoldMs + 64, this, [this] { q->update(); });
+         }
+         q->update();
+         return true;

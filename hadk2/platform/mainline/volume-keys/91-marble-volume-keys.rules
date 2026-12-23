@@ -1,0 +1,3 @@
+# Keep keyboard paths independent of input enumeration. Do not add key access.
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="pmic_resin", ATTRS{capabilities/key}=="4000000000000 0", SYMLINK+="input/marble-voldown"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="gpio-keys", ATTRS{capabilities/key}=="8000000000000 0", SYMLINK+="input/marble-volup"

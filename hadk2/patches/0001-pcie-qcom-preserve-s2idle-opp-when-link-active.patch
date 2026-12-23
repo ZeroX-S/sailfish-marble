@@ -1,0 +1,33 @@
+--- a/drivers/pci/controller/dwc/pcie-qcom.c
++++ b/drivers/pci/controller/dwc/pcie-qcom.c
+@@ -2243,12 +2243,15 @@
+ 		}
+ 
+ 		/*
+-		 * Only disable CPU-PCIe interconnect path if the suspend
+-		 * is non-S2RAM.  On some platforms, DBI access can happen
+-		 * very late during S2RAM and a non-active CPU-PCIe
+-		 * interconnect path may lead to NoC error.
++		 * Only disable CPU-PCIe interconnect path and OPP if the
++		 * suspend is neither S2RAM nor s2idle.  On some platforms,
++		 * DBI access can happen very late during S2RAM, and during
++		 * s2idle with an active link (e.g. WoWLAN / MHI M3),
++		 * dropping OPP collapses PCIe-MEM/CPU-PCIe bandwidth and CX
++		 * voltage corner while the endpoint remains powered.
+ 		 */
+-		if (pm_suspend_target_state != PM_SUSPEND_MEM) {
++		if (pm_suspend_target_state != PM_SUSPEND_MEM &&
++		    pm_suspend_target_state != PM_SUSPEND_TO_IDLE) {
+ 			ret = icc_disable(pcie->icc_cpu);
+ 			if (ret)
+ 				dev_err(dev, "Failed to disable CPU-PCIe interconnect path: %d\n",
+@@ -2299,7 +2302,8 @@
+ 		if (ret && ret != -ENODEV && ret != -EIO)
+ 			goto disable_icc_mem;
+ 	} else {
+-		if (pm_suspend_target_state != PM_SUSPEND_MEM) {
++		if (pm_suspend_target_state != PM_SUSPEND_MEM &&
++		    pm_suspend_target_state != PM_SUSPEND_TO_IDLE) {
+ 			if (pcie->use_pm_opp) {
+ 				ret = qcom_pcie_set_max_opp(dev);
+ 				if (ret) {

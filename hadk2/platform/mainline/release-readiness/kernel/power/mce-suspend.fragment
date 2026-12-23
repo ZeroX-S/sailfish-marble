@@ -1,0 +1,5 @@
+# Separate offline profile only. No userspace aggressive autosleep option.
+CONFIG_PM_AUTOSLEEP=y
+CONFIG_PM_WAKELOCKS=y
+CONFIG_PM_WAKELOCKS_LIMIT=100
+CONFIG_PM_WAKELOCKS_GC=y

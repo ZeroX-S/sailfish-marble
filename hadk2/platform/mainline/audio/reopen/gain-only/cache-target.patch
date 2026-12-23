@@ -1,0 +1,109 @@
+--- a/aw88261.h
++++ b/aw88261.h
+@@ -621,6 +621,9 @@
+ 	bool stream_muted;
+ 	bool suspended;
+ 	bool profile_dirty;
++	bool alsa_target_valid;
++	unsigned int alsa_target_profile;
++	unsigned int alsa_target;
+ 	enum aw88263s_power_state power_state;
+ 	unsigned long start_deadline;
+ 	unsigned int generation;
+--- a/aw88261.c
++++ b/aw88261.c
+@@ -534,9 +534,15 @@
+     if (aw_dev->chip_id == AW88263S_CHIP_ID) {
+         ret = aw88263s_v9_volume_get(aw_dev, &read_vol);
+         if (ret) return ret;
+-        vol_desc->init_volume = read_vol;
+-        vol_desc->ctl_volume = read_vol;
+-        return aw88263s_v9_volume_set(aw_dev, vol_desc->mute_volume);
++		/* Forced phase-sync reloads must not undo a successful mixer
++		 * write. A target from a different profile does not apply.
++		 */
++		if (aw88261->alsa_target_valid &&
++		    aw88261->alsa_target_profile == aw_dev->prof_index)
++			read_vol = aw88261->alsa_target;
++		vol_desc->init_volume = read_vol;
++		vol_desc->ctl_volume = read_vol;
++		return aw88263s_v9_volume_set(aw_dev, vol_desc->mute_volume);
+     }
+ 
+ 	if (aw_dev->prof_cur != aw_dev->prof_index &&
+@@ -1138,6 +1144,7 @@
+ 	struct snd_soc_component *codec = snd_kcontrol_chip(kcontrol);
+ 	struct aw88261 *aw88261 = snd_soc_component_get_drvdata(codec);
+ 	int ret, previous;
++	bool had_target;
+ 
+ 	/* pa stop or stopping just set profile */
+ 	mutex_lock(&aw88261->lock);
+@@ -1150,6 +1157,7 @@
+ 	}
+ 
+ 	if (aw88261->aw_pa->chip_id == AW88263S_CHIP_ID) {
++		had_target = aw88261->alsa_target_valid;
+ 		ret = aw88263s_profile_changed_locked(aw88261);
+ 		if (!ret && aw88263s_start_requested(aw88261)) {
+ 			aw88261->start_deadline = jiffies +
+@@ -1158,6 +1166,7 @@
+ 		}
+ 		if (ret) {
+ 			aw88261->aw_pa->prof_index = previous;
++			aw88261->alsa_target_valid = had_target;
+ 			aw88261->profile_dirty = true;
+ 		}
+ 		mutex_unlock(&aw88261->lock);
+@@ -1698,4 +1707,4 @@
+ MODULE_DESCRIPTION("ASoC AW88261 Smart PA Driver");
+ MODULE_LICENSE("GPL v2");
+ 
+-MODULE_VERSION("r56.aw88263s4-v9");
++MODULE_VERSION("r56.aw88263s5-volume");
+--- a/aw88263s-lifecycle.h
++++ b/aw88263s-lifecycle.h
+@@ -233,22 +233,26 @@
+ static int aw88263s_set_target_volume(struct aw88261 *aw, unsigned int value)
+ {
+ 	struct aw_volume_desc *volume = &aw->aw_pa->volume_desc;
+-	unsigned int previous;
+ 	int ret = 0;
+ 
+ 	mutex_lock(&aw->lock);
+-	previous = volume->ctl_volume;
+-	if (previous != value) {
+-		volume->ctl_volume = value;
+-		volume->init_volume = value;
++	if (volume->ctl_volume != value) {
+ 		if (aw->power_state == AW88263S_RUNNING && aw88263s_start_requested(aw)) {
+ 			ret = aw88261_dev_set_volume(aw->aw_pa, value);
+ 			if (ret)
+-				volume->ctl_volume = previous;
++				goto out;
+ 		}
+-		if (!ret)
+-			ret = 1;
+-	}
++		volume->ctl_volume = value;
++		volume->init_volume = value;
++		ret = 1;
++	}
++	/* An explicit unchanged write still selects this value for future
++	 * reloads, even if the current register already matches it.
++	 */
++	aw->alsa_target = value;
++	aw->alsa_target_profile = aw->aw_pa->prof_index;
++	aw->alsa_target_valid = true;
++out:
+ 	mutex_unlock(&aw->lock);
+ 	return ret;
+ }
+@@ -256,6 +260,7 @@
+ static int aw88263s_profile_changed_locked(struct aw88261 *aw)
+ {
+ 	aw->profile_dirty = true;
++	aw->alsa_target_valid = false;
+ 	if (READ_ONCE(aw->suspended) || !READ_ONCE(aw->playback_active))
+ 		return 0;
+ 	return aw88263s_prepare_locked(aw);

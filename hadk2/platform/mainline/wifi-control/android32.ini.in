@@ -1,0 +1,20 @@
+[binaries]
+c = ['clang-19', '--target=aarch64-linux-android32', '--sysroot=@SYSROOT@', '-resource-dir', '@RESOURCE@', '-mno-outline-atomics']
+cpp = ['clang++-19', '--target=aarch64-linux-android32', '--sysroot=@SYSROOT@', '-resource-dir', '@RESOURCE@', '-mno-outline-atomics']
+ar = 'llvm-ar-19'
+strip = 'llvm-strip-19'
+pkg-config = 'pkg-config'
+
+[properties]
+needs_exe_wrapper = true
+pkg_config_libdir = ['@ROOT@/empty-pc']
+
+[host_machine]
+system = 'android'
+cpu_family = 'aarch64'
+cpu = 'aarch64'
+endian = 'little'
+
+[built-in options]
+c_link_args = ['--rtlib=compiler-rt', '-fuse-ld=lld']
+cpp_link_args = ['--rtlib=compiler-rt', '-fuse-ld=lld']

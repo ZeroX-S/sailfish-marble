@@ -1,0 +1,34 @@
+--- a/sound/soc/qcom/sc8280xp.c
++++ b/sound/soc/qcom/sc8280xp.c
+@@ -252,6 +252,17 @@
+ 			link->be_hw_params_fixup = sc8280xp_be_hw_params_fixup;
+ 			link->ops = &sc8280xp_be_ops;
+ 		}
++	}
++}
++
++static void marble_media_trigger_order(struct snd_soc_card *card)
++{
++	struct snd_soc_dai_link *link;
++	int i;
++
++	for_each_card_prelinks(card, i, link) {
++		if (link->dynamic && !link->no_pcm && link->id == 0)
++			link->trigger[SNDRV_PCM_STREAM_PLAYBACK] = SND_SOC_DPCM_TRIGGER_POST;
+ 	}
+ }
+ 
+@@ -483,6 +494,7 @@
+ 		card->controls = marble_speaker_controls;
+ 		card->num_controls = ARRAY_SIZE(marble_speaker_controls);
+ 		card->late_probe = marble_audio_late_probe;
++		marble_media_trigger_order(card);
+ 		ret = marble_voice_add_fes(card);
+ 		if (ret)
+ 			return ret;
+@@ -522,4 +534,4 @@
+ MODULE_DESCRIPTION("SC8280XP ASoC Machine Driver");
+ MODULE_LICENSE("GPL");
+ 
+-MODULE_VERSION("r56");
++MODULE_VERSION("r56.media-start1");

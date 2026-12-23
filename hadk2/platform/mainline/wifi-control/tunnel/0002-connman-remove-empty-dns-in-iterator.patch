@@ -1,0 +1,103 @@
+Subject: [PATCH] dns: remove empty interfaces through the GLib iterator
+
+A link can become empty while handling a disconnect or a default-route
+change. Remove it with the iterator so other DNS links are also visited.
+Retain the existing ownership of the values and the idle update.
+
+--- a/src/dns-systemd-resolved.c
++++ b/src/dns-systemd-resolved.c
+@@ -634,14 +634,14 @@
+ 	return false;
+ }
+ 
+-static void toggle_interface_dns(struct dns_interface *iface, bool enable)
++static gboolean toggle_interface_dns(struct dns_interface *iface, bool enable)
+ {
+ 	DBG("%s interface %p/%d", enable ? "enable" : "disable", iface,
+ 								iface->index);
+ 
+ 	if (iface->enabled && enable) {
+ 		DBG("already enabled");
+-		return;
++		return FALSE;
+ 	}
+ 
+ 	iface->enabled = enable;
+@@ -655,15 +655,13 @@
+ 		update_interface_dns_and_domain(iface);
+ 	}
+ 
+-	if (is_empty(iface)) {
+-		DBG("removing interface %d", iface->index);
+-		g_hash_table_remove(interface_hash,
+-					GUINT_TO_POINTER(iface->index));
+-	}
+-}
+-
+-static void check_interface(gpointer key, gpointer value, gpointer user_data)
+-{
++	/* The hash table iterator owns removal and destruction. */
++	return is_empty(iface);
++}
++
++static gboolean check_interface(gpointer key, gpointer value, gpointer user_data)
++{
++	gboolean remove;
+ 	struct dns_interface *iface = value;
+ 	struct interface_search_data *search_data = user_data;
+ 
+@@ -682,19 +680,21 @@
+ 			iface->servers = NULL;
+ 		}
+ 
+-		toggle_interface_dns(iface, search_data->enable);
++		remove = toggle_interface_dns(iface, search_data->enable);
+ 	/* If DNSs of an interface are to be enabled disable the others */
+ 	} else if (search_data->enable) {
+ 		DBG("disable %d", iface->index);
+-		toggle_interface_dns(iface, false);
++		remove = toggle_interface_dns(iface, false);
+ 	} else {
+ 		DBG("no-op on %d", iface->index);
+-		return;
++		return FALSE;
+ 	}
+ 
+ 	if (!update_interfaces_source)
+ 		update_interfaces_source = g_idle_add(update_systemd_resolved,
+ 									NULL);
++
++	return remove;
+ }
+ 
+ static void resolved_offline_mode(bool enabled)
+@@ -707,7 +707,8 @@
+ 	search_data.enable = !enabled;
+ 	search_data.forced = true;
+ 
+-	g_hash_table_foreach(interface_hash, check_interface, &search_data);
++	g_hash_table_foreach_remove(interface_hash, check_interface,
++				    &search_data);
+ 
+ 	/* Offline mode is not on, skip default unset and flushing of cache */
+ 	if (!enabled)
+@@ -793,7 +794,8 @@
+ 	}
+ 
+ 	search_data.enable = true;
+-	g_hash_table_foreach(interface_hash, check_interface, &search_data);
++	g_hash_table_foreach_remove(interface_hash, check_interface,
++				    &search_data);
+ 
+ 	resolved_flush_cache();
+ }
+@@ -857,7 +859,8 @@
+ 	search_data.enable = false;
+ 	search_data.disconnected = true;
+ 
+-	g_hash_table_foreach(interface_hash, check_interface, &search_data);
++	g_hash_table_foreach_remove(interface_hash, check_interface,
++				    &search_data);
+ 
+ 	if (!update_interfaces_source)
+ 		update_interfaces_source = g_idle_add(update_systemd_resolved,

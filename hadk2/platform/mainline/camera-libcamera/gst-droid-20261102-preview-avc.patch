@@ -1,0 +1,692 @@
+diff --git a/gst/droidcamsrc/gstdroidcamsrc.c b/gst/droidcamsrc/gstdroidcamsrc.c
+index 7ed54b3..4be52ab 100644
+--- a/gst/droidcamsrc/gstdroidcamsrc.c
++++ b/gst/droidcamsrc/gstdroidcamsrc.c
+@@ -1400,6 +1400,7 @@ out:
+ 
+   g_mutex_lock (&data->lock);
+   data->pushed_buffers++;
++  g_cond_signal (&data->cond);
+   g_mutex_unlock (&data->lock);
+ }
+ 
+@@ -2643,6 +2644,10 @@ gst_droidcamsrc_get_video_caps_locked (GstDroidCamSrc * src)
+   GstCaps *caps = gst_caps_new_empty ();
+   GstCaps *encoded =
+       gst_droid_codec_get_all_caps (GST_DROID_CODEC_ENCODER_VIDEO);
++  if (src->dev->recorder->allow_preview_encoding) {
++    encoded = gst_caps_merge (encoded,
++        gst_caps_from_string ("video/x-h264,stream-format=avc,alignment=au"));
++  }
+   int x;
+ 
+   struct Data data;
+diff --git a/gst/droidcamsrc/gstdroidcamsrcdev.c b/gst/droidcamsrc/gstdroidcamsrcdev.c
+index 78ac9c1..c495065 100644
+--- a/gst/droidcamsrc/gstdroidcamsrcdev.c
++++ b/gst/droidcamsrc/gstdroidcamsrcdev.c
+@@ -322,6 +322,8 @@ gst_droidcamsrc_dev_preview_frame_callback (void *user,
+   g_cond_signal (&dev->last_preview_buffer_cond);
+   g_mutex_unlock (&dev->last_preview_buffer_lock);
+ 
++  gst_droidcamsrc_recorder_submit_preview (dev->recorder, buffer);
++
+   /* We are accessing dev->use_raw_data without a lock because:
+    * 1) We should not be called while preview is stopped and this is when we manipulate this flag
+    * 2) We can get called when we start the preview and we will deadlock because the lock is already held
+@@ -677,6 +679,8 @@ gst_droidcamsrc_dev_destroy (GstDroidCamSrcDev * dev)
+   dev->cam = NULL;
+   dev->queue = NULL;
+   dev->info = NULL;
++  gst_droidcamsrc_recorder_destroy (dev->recorder);
++
+   gst_object_unref (dev->wrap_allocator);
+   dev->wrap_allocator = NULL;
+ 
+@@ -690,8 +694,6 @@ gst_droidcamsrc_dev_destroy (GstDroidCamSrcDev * dev)
+     gst_object_unref (dev->pool);
+   }
+ 
+-  gst_droidcamsrc_recorder_destroy (dev->recorder);
+-
+   gst_buffer_replace (&dev->last_preview_buffer, NULL);
+   g_mutex_clear (&dev->last_preview_buffer_lock);
+   g_cond_clear (&dev->last_preview_buffer_cond);
+@@ -829,6 +831,7 @@ out:
+ void
+ gst_droidcamsrc_dev_stop (GstDroidCamSrcDev * dev)
+ {
++  gst_droidcamsrc_recorder_finish_preview (dev->recorder, FALSE);
+   g_rec_mutex_lock (dev->lock);
+ 
+   GST_DEBUG ("dev stop");
+@@ -953,6 +956,7 @@ gst_droidcamsrc_dev_start_video_recording (GstDroidCamSrcDev * dev)
+ {
+   GstDroidCamSrc *src = GST_DROIDCAMSRC (GST_PAD_PARENT (dev->imgsrc->pad));
+   gboolean ret = FALSE;
++  const gboolean using_preview = dev->use_recorder && dev->recorder->uses_preview;
+ 
+   GST_DEBUG ("dev start video recording");
+ 
+@@ -983,7 +987,7 @@ gst_droidcamsrc_dev_start_video_recording (GstDroidCamSrcDev * dev)
+   g_mutex_unlock (&dev->vidsrc->lock);
+ 
+   g_rec_mutex_lock (dev->lock);
+-  if (dev->use_raw_data) {
++  if (dev->use_raw_data && !using_preview) {
+     GST_ELEMENT_ERROR (src, STREAM, FORMAT, ("Cannot record video in raw mode"),
+         (NULL));
+     goto out;
+@@ -1002,8 +1006,13 @@ gst_droidcamsrc_dev_start_video_recording (GstDroidCamSrcDev * dev)
+     ret = gst_droidcamsrc_dev_start_video_recording_raw_locked (dev);
+   }
+ 
+-  if (!ret)
++  if (!ret) {
++    dev->vid->running = FALSE;
+     goto out;
++  }
++
++  if (using_preview)
++    gst_droidcamsrc_dev_update_preview_callback_flag (dev);
+ 
+   ret = TRUE;
+ 
+@@ -1022,16 +1031,34 @@ out:
+ void
+ gst_droidcamsrc_dev_stop_video_recording (GstDroidCamSrcDev * dev)
+ {
++  const gboolean using_preview = dev->use_recorder && dev->recorder->uses_preview;
+   GST_DEBUG ("dev stop video recording");
+ 
+   gst_buffer_pool_set_flushing (dev->pool, TRUE);
+ 
+-  /* We need to make sure that some buffers have been pushed */
+-  g_mutex_lock (&dev->vid->lock);
+-  while (dev->vid->video_frames <= 4) {
+-    g_cond_wait (&dev->vid->cond, &dev->vid->lock);
++  if (using_preview) {
++    /* Finish the codec and give the pad task a bounded interval to emit its queue. */
++    gboolean drained = gst_droidcamsrc_recorder_finish_preview (dev->recorder, TRUE);
++    g_mutex_lock (&dev->vid->lock);
++    guint frames = dev->vid->video_frames;
++    g_mutex_unlock (&dev->vid->lock);
++    g_mutex_lock (&dev->vidsrc->lock);
++    const gint64 deadline = g_get_monotonic_time () + G_TIME_SPAN_SECOND;
++    while (dev->vidsrc->running && dev->vidsrc->pushed_buffers < frames &&
++        g_cond_wait_until (&dev->vidsrc->cond, &dev->vidsrc->lock, deadline))
++      ;
++    gboolean emitted = dev->vidsrc->pushed_buffers >= frames;
++    g_mutex_unlock (&dev->vidsrc->lock);
++    if (!drained || !emitted)
++      GST_WARNING ("Android AVC recorder stopped with pending data");
++  } else {
++    /* We need to make sure that some buffers have been pushed */
++    g_mutex_lock (&dev->vid->lock);
++    while (dev->vid->video_frames <= 4) {
++      g_cond_wait (&dev->vid->cond, &dev->vid->lock);
++    }
++    g_mutex_unlock (&dev->vid->lock);
+   }
+-  g_mutex_unlock (&dev->vid->lock);
+ 
+   /* Now stop pushing to the pad */
+   g_rec_mutex_lock (dev->lock);
+@@ -1071,7 +1098,9 @@ gst_droidcamsrc_dev_stop_video_recording (GstDroidCamSrcDev * dev)
+     g_rec_mutex_unlock (dev->lock);
+   }
+ 
+-  if (dev->use_recorder) {
++  if (using_preview) {
++    /* The Android codec has already delivered its final buffer. */
++  } else if (dev->use_recorder) {
+     gst_droidcamsrc_recorder_stop (dev->recorder);
+   } else {
+     droid_media_camera_stop_recording (dev->cam);
+@@ -1336,9 +1365,11 @@ gst_droidcamsrc_dev_queue_video_buffer_locked (GstDroidCamSrcDev * dev,
+   GST_BUFFER_OFFSET (buffer) = dev->vid->video_frames;
+   GST_BUFFER_OFFSET_END (buffer) = ++dev->vid->video_frames;
+ 
+-  g_rec_mutex_lock (dev->lock);
+-  ++dev->vid->queued_frames;
+-  g_rec_mutex_unlock (dev->lock);
++  if (!dev->use_recorder) {
++    g_rec_mutex_lock (dev->lock);
++    ++dev->vid->queued_frames;
++    g_rec_mutex_unlock (dev->lock);
++  }
+ 
+   drop_buffer = !dev->vid->running;
+ 
+@@ -1374,7 +1405,8 @@ gst_droidcamsrc_dev_update_preview_callback_flag (GstDroidCamSrcDev * dev)
+   if (dev->use_raw_data) {
+     GST_INFO_OBJECT (src, "preview use raw data mode");
+     use_preview_callback = TRUE;
+-  } else if (src->post_preview) {
++  } else if (src->post_preview || (dev->vid->running && dev->use_recorder &&
++          dev->recorder->uses_preview)) {
+     GST_INFO_OBJECT (src, "post_preview enabled, preview buffer required");
+     use_preview_callback = TRUE;
+   } else {
+diff --git a/gst/droidcamsrc/gstdroidcamsrcrecorder.c b/gst/droidcamsrc/gstdroidcamsrcrecorder.c
+index 3c52020..ca8f5f5 100644
+--- a/gst/droidcamsrc/gstdroidcamsrcrecorder.c
++++ b/gst/droidcamsrc/gstdroidcamsrcrecorder.c
+@@ -23,6 +23,7 @@
+ #endif
+ #include "gstdroidcamsrcrecorder.h"
+ #include "gstdroidcamsrc.h"
++#include "gstdroidpreviewavc.h"
+ #include <gst/droid/gstdroidcodec.h>
+ 
+ #define GST_DROIDCAMSRC_RECORDER_TARGET_BITRATE_DEFAULT 192000
+@@ -39,6 +40,8 @@ gst_droidcamsrc_recorder_create (GstDroidCamSrcPad * vidsrc)
+   recorder->md.bitrate = GST_DROIDCAMSRC_RECORDER_TARGET_BITRATE_DEFAULT;
+   recorder->md.meta_data = true;
+   recorder->md.parent.flags = DROID_MEDIA_CODEC_HW_ONLY;
++  recorder->allow_preview_encoding = gst_droid_preview_avc_available ();
++  g_mutex_init (&recorder->preview_lock);
+ 
+   return recorder;
+ }
+@@ -46,6 +49,9 @@ gst_droidcamsrc_recorder_create (GstDroidCamSrcPad * vidsrc)
+ void
+ gst_droidcamsrc_recorder_destroy (GstDroidCamSrcRecorder * recorder)
+ {
++  gst_droidcamsrc_recorder_finish_preview (recorder, FALSE);
++  g_mutex_clear (&recorder->preview_lock);
++
+   if (recorder->recorder) {
+     droid_media_recorder_destroy (recorder->recorder);
+   }
+@@ -67,10 +73,14 @@ gst_droidcamsrc_recorder_init (GstDroidCamSrcRecorder * recorder,
+ 
+   if (recorder->recorder) {
+     droid_media_recorder_destroy (recorder->recorder);
++    recorder->recorder = NULL;
+   }
+ 
+   recorder->md.bitrate = target_bitrate;
+ 
++  if (recorder->uses_preview)
++    return TRUE;
++
+   recorder->recorder = droid_media_recorder_create (cam, &recorder->md);
+ 
+   if (!recorder->recorder) {
+@@ -101,14 +111,24 @@ gst_droidcamsrc_recorder_update_vid (GstDroidCamSrcRecorder * recorder,
+   recorder->md.slice_height = recorder->md.parent.height;
+   recorder->md.parent.fps = info->fps_n / info->fps_d;
+ 
+-  if (recorder->codec) {
+-    recorder->md.parent.type = gst_droid_codec_get_droid_type (recorder->codec);
+-  }
++  recorder->md.parent.type = recorder->codec ?
++      gst_droid_codec_get_droid_type (recorder->codec) : NULL;
++  recorder->uses_preview = recorder->allow_preview_encoding &&
++      !g_strcmp0 (recorder->md.parent.type, "video/avc");
+ }
+ 
+ gboolean
+ gst_droidcamsrc_recorder_start (GstDroidCamSrcRecorder * recorder)
+ {
++  if (recorder->uses_preview) {
++    GstElement *owner = GST_ELEMENT (GST_PAD_PARENT (recorder->vidsrc->pad));
++    GstDroidPreviewAvc *preview = gst_droid_preview_avc_open (&recorder->md, owner,
++        gst_droidcamsrc_recorder_data_available, recorder);
++    g_mutex_lock (&recorder->preview_lock);
++    recorder->preview = preview;
++    g_mutex_unlock (&recorder->preview_lock);
++    return preview != NULL;
++  }
+   return droid_media_recorder_start (recorder->recorder);
+ }
+ 
+@@ -118,6 +138,29 @@ gst_droidcamsrc_recorder_stop (GstDroidCamSrcRecorder * recorder)
+   droid_media_recorder_stop (recorder->recorder);
+ }
+ 
++void
++gst_droidcamsrc_recorder_submit_preview (GstDroidCamSrcRecorder *recorder,
++    GstBuffer *frame)
++{
++  if (!recorder->allow_preview_encoding)
++    return;
++  g_mutex_lock (&recorder->preview_lock);
++  if (recorder->preview)
++    gst_droid_preview_avc_submit (recorder->preview, frame);
++  g_mutex_unlock (&recorder->preview_lock);
++}
++
++gboolean
++gst_droidcamsrc_recorder_finish_preview (GstDroidCamSrcRecorder *recorder,
++    gboolean drain)
++{
++  g_mutex_lock (&recorder->preview_lock);
++  GstDroidPreviewAvc *preview = recorder->preview;
++  recorder->preview = NULL;
++  g_mutex_unlock (&recorder->preview_lock);
++  return !preview || gst_droid_preview_avc_finish (preview, drain);
++}
++
+ static void
+ gst_droidcamsrc_recorder_data_available (void *data,
+     DroidMediaCodecData * encoded)
+@@ -144,11 +187,16 @@ gst_droidcamsrc_recorder_data_available (void *data,
+     }
+ 
+     current = gst_pad_get_current_caps (recorder->vidsrc->pad);
++    if (!current) {
++      gst_buffer_unref (codec_data);
++      return;
++    }
+     caps = gst_caps_copy (current);
+     gst_caps_unref (current);
+     current = NULL;
+ 
+     gst_caps_set_simple (caps, "codec_data", GST_TYPE_BUFFER, codec_data, NULL);
++    gst_buffer_unref (codec_data);
+     ret = gst_pad_push_event (recorder->vidsrc->pad, gst_event_new_caps (caps));
+     gst_caps_unref (caps);
+ 
+diff --git a/gst/droidcamsrc/gstdroidcamsrcrecorder.h b/gst/droidcamsrc/gstdroidcamsrcrecorder.h
+index 3751dc2..21fe85a 100644
+--- a/gst/droidcamsrc/gstdroidcamsrcrecorder.h
++++ b/gst/droidcamsrc/gstdroidcamsrcrecorder.h
+@@ -30,6 +30,7 @@ G_BEGIN_DECLS
+ typedef struct _GstDroidCamSrcRecorder GstDroidCamSrcRecorder;
+ typedef struct _GstDroidCodec GstDroidCodec;
+ typedef struct _GstDroidCamSrcPad GstDroidCamSrcPad;
++typedef struct _GstDroidPreviewAvc GstDroidPreviewAvc;
+ 
+ struct _GstDroidCamSrcRecorder
+ {
+@@ -39,6 +40,10 @@ struct _GstDroidCamSrcRecorder
+   GstDroidCodec *codec;
+   DroidMediaRecorder *recorder;
+   DroidMediaCodecEncoderMetaData md;
++  GMutex preview_lock;
++  GstDroidPreviewAvc *preview;
++  gboolean allow_preview_encoding;
++  gboolean uses_preview;
+ };
+ 
+ GstDroidCamSrcRecorder *gst_droidcamsrc_recorder_create (GstDroidCamSrcPad *vidsrc);
+@@ -51,6 +56,9 @@ void gst_droidcamsrc_recorder_update_vid (GstDroidCamSrcRecorder *recorder, GstV
+ gboolean gst_droidcamsrc_recorder_start (GstDroidCamSrcRecorder *recorder);
+ void gst_droidcamsrc_recorder_stop (GstDroidCamSrcRecorder *recorder);
+ 
++void gst_droidcamsrc_recorder_submit_preview (GstDroidCamSrcRecorder *recorder, GstBuffer *frame);
++gboolean gst_droidcamsrc_recorder_finish_preview (GstDroidCamSrcRecorder *recorder, gboolean drain);
++
+ G_END_DECLS
+ 
+ #endif /* __GST_DROIDCAMSRC_RECORDER_H__ */
+diff --git a/gst/droidcamsrc/gstdroidpreviewavc.c b/gst/droidcamsrc/gstdroidpreviewavc.c
+new file mode 100644
+index 0000000..562235d
+--- /dev/null
++++ b/gst/droidcamsrc/gstdroidpreviewavc.c
+@@ -0,0 +1,307 @@
++// SPDX-License-Identifier: LGPL-2.1-or-later
++#include "gstdroidpreviewavc.h"
++
++#include <dlfcn.h>
++#include <gst/video/video.h>
++#include <gst/video/video-converter.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <sys/types.h>
++
++/* API 32 media/NdkMediaCodec.h and media/NdkMediaFormat.h, loaded via libhybris. */
++typedef struct AMediaCodec AMediaCodec;
++typedef struct AMediaFormat AMediaFormat;
++typedef struct ANativeWindow ANativeWindow;
++typedef struct AMediaCrypto AMediaCrypto;
++
++typedef struct
++{
++  int32_t offset;
++  int32_t size;
++  int64_t time_us;
++  uint32_t flags;
++} CodecBufferInfo;
++
++static struct
++{
++  AMediaCodec *(*create) (const char *);
++  int (*configure) (AMediaCodec *, const AMediaFormat *, ANativeWindow *,
++      AMediaCrypto *, uint32_t);
++  int (*start) (AMediaCodec *);
++  int (*stop) (AMediaCodec *);
++  int (*destroy) (AMediaCodec *);
++  ssize_t (*dequeue_input) (AMediaCodec *, int64_t);
++  uint8_t *(*input) (AMediaCodec *, size_t, size_t *);
++  int (*queue_input) (AMediaCodec *, size_t, off_t, size_t, uint64_t, uint32_t);
++  ssize_t (*dequeue_output) (AMediaCodec *, CodecBufferInfo *, int64_t);
++  uint8_t *(*output) (AMediaCodec *, size_t, size_t *);
++  int (*release_output) (AMediaCodec *, size_t, bool);
++  AMediaFormat *(*format_new) (void);
++  int (*format_delete) (AMediaFormat *);
++  void (*set_string) (AMediaFormat *, const char *, const char *);
++  void (*set_int) (AMediaFormat *, const char *, int32_t);
++} ndk;
++
++enum
++{
++  ENCODE = 1,
++  YUV420_FLEXIBLE = 0x7f420888,
++  KEY_FRAME = 1,
++  CODEC_CONFIG = 2,
++  END_OF_STREAM = 4,
++  TRY_AGAIN_LATER = -1,
++  OUTPUT_FORMAT_CHANGED = -2,
++  OUTPUT_BUFFERS_CHANGED = -3,
++  WAIT_US = 5000,
++  MAX_PREVIEW_FRAMES = 4
++};
++
++struct _GstDroidPreviewAvc
++{
++  AMediaCodec *codec;
++  GAsyncQueue *frames;
++  GThread *thread;
++  GstElement *owner;
++  void (*output) (void *, DroidMediaCodecData *);
++  void *output_data;
++  GstVideoInfo input_info;
++  GstVideoInfo output_info;
++  GstVideoConverter *converter;
++  gint stopping;
++  gint discarding;
++};
++
++static gboolean
++load_ndk (void)
++{
++  void *hybris = dlopen ("libhybris-common.so.1", RTLD_NOW | RTLD_LOCAL);
++  if (!hybris)
++    return FALSE;
++
++  void *(*android_open) (const char *, int) = dlsym (hybris, "android_dlopen");
++  void *(*android_symbol) (void *, const char *) = dlsym (hybris, "android_dlsym");
++  void *media = android_open && android_symbol ?
++      android_open ("libmediandk.so", RTLD_NOW | RTLD_LOCAL) : NULL;
++  if (!media)
++    return FALSE;
++
++#define LOAD(member, symbol) \
++  G_STMT_START { \
++    ndk.member = android_symbol (media, symbol); \
++    if (!ndk.member) \
++      return FALSE; \
++  } G_STMT_END
++  LOAD (create, "AMediaCodec_createCodecByName");
++  LOAD (configure, "AMediaCodec_configure");
++  LOAD (start, "AMediaCodec_start");
++  LOAD (stop, "AMediaCodec_stop");
++  LOAD (destroy, "AMediaCodec_delete");
++  LOAD (dequeue_input, "AMediaCodec_dequeueInputBuffer");
++  LOAD (input, "AMediaCodec_getInputBuffer");
++  LOAD (queue_input, "AMediaCodec_queueInputBuffer");
++  LOAD (dequeue_output, "AMediaCodec_dequeueOutputBuffer");
++  LOAD (output, "AMediaCodec_getOutputBuffer");
++  LOAD (release_output, "AMediaCodec_releaseOutputBuffer");
++  LOAD (format_new, "AMediaFormat_new");
++  LOAD (format_delete, "AMediaFormat_delete");
++  LOAD (set_string, "AMediaFormat_setString");
++  LOAD (set_int, "AMediaFormat_setInt32");
++#undef LOAD
++  return TRUE;
++}
++
++gboolean
++gst_droid_preview_avc_available (void)
++{
++  static gsize initialized;
++  if (g_strcmp0 (g_getenv ("GST_DROIDCAMSRC_ANDROID_SOFTWARE_AVC"), "1"))
++    return FALSE;
++  if (g_once_init_enter (&initialized))
++    g_once_init_leave (&initialized, load_ndk () ? 2 : 1);
++  return initialized == 2;
++}
++
++static gboolean
++convert_frame (GstDroidPreviewAvc *encoder, GstBuffer *frame, uint8_t *pixels,
++    size_t capacity)
++{
++  GstVideoMeta *meta = gst_buffer_get_video_meta (frame);
++  if (!meta || meta->format != GST_VIDEO_FORMAT_NV21 || !pixels ||
++      capacity < encoder->output_info.size)
++    return FALSE;
++
++  if (!encoder->converter || meta->width != encoder->input_info.width ||
++      meta->height != encoder->input_info.height) {
++    g_clear_pointer (&encoder->converter, gst_video_converter_free);
++    if (!gst_video_info_set_format (&encoder->input_info, meta->format,
++          meta->width, meta->height))
++      return FALSE;
++    encoder->converter = gst_video_converter_new (&encoder->input_info,
++        &encoder->output_info, NULL);
++  }
++  if (!encoder->converter)
++    return FALSE;
++
++  GstVideoFrame source, target;
++  if (!gst_video_frame_map (&source, &encoder->input_info, frame, GST_MAP_READ))
++    return FALSE;
++  GstBuffer *storage = gst_buffer_new_wrapped_full (0, pixels, capacity, 0,
++      encoder->output_info.size, NULL, NULL);
++  gboolean mapped = gst_video_frame_map (&target, &encoder->output_info,
++      storage, GST_MAP_WRITE);
++  if (mapped) {
++    gst_video_converter_frame (encoder->converter, &source, &target);
++    gst_video_frame_unmap (&target);
++  }
++  gst_buffer_unref (storage);
++  gst_video_frame_unmap (&source);
++  return mapped;
++}
++
++static int
++write_output (GstDroidPreviewAvc *encoder, gboolean *done)
++{
++  CodecBufferInfo info = { 0 };
++  ssize_t offset = ndk.dequeue_output (encoder->codec, &info, WAIT_US);
++  if (offset == TRY_AGAIN_LATER || offset == OUTPUT_FORMAT_CHANGED ||
++      offset == OUTPUT_BUFFERS_CHANGED)
++    return 0;
++  if (offset < 0)
++    return offset;
++
++  int result = 0;
++  if (info.size > 0) {
++    size_t capacity = 0;
++    uint8_t *bytes = ndk.output (encoder->codec, offset, &capacity);
++    /* On API 32 a valid payload starts at the returned pointer. */
++    if (!bytes || info.offset != 0 || info.time_us < 0) {
++      result = -1;
++    } else {
++      DroidMediaCodecData sample = {
++        .data = { .data = bytes, .size = info.size },
++        .ts = (GstClockTime) info.time_us * GST_USECOND,
++        .decoding_ts = (GstClockTime) info.time_us * GST_USECOND,
++        .sync = (info.flags & KEY_FRAME) != 0,
++        .codec_config = (info.flags & CODEC_CONFIG) != 0,
++      };
++      encoder->output (encoder->output_data, &sample);
++    }
++  }
++  *done = (info.flags & END_OF_STREAM) != 0;
++  int released = ndk.release_output (encoder->codec, offset, false);
++  return result ? result : released;
++}
++
++static gpointer
++encode_preview (gpointer data)
++{
++  GstDroidPreviewAvc *encoder = data;
++  GstBuffer *frame = NULL;
++  gboolean sent_eos = FALSE, done = FALSE;
++  gint64 drain_deadline = G_MAXINT64;
++  int status = 0;
++  while (!done && !status && !g_atomic_int_get (&encoder->discarding) &&
++      g_get_monotonic_time () < drain_deadline) {
++    const gboolean stopping = g_atomic_int_get (&encoder->stopping);
++    if (stopping && drain_deadline == G_MAXINT64)
++      drain_deadline = g_get_monotonic_time () + 2 * G_TIME_SPAN_SECOND;
++    if (!sent_eos && !frame)
++      frame = g_async_queue_timeout_pop (encoder->frames, WAIT_US);
++    if (!sent_eos && (frame || stopping)) {
++      ssize_t offset = ndk.dequeue_input (encoder->codec, WAIT_US);
++      if (offset >= 0 && frame) {
++        size_t capacity = 0;
++        uint8_t *pixels = ndk.input (encoder->codec, offset, &capacity);
++        if (convert_frame (encoder, frame, pixels, capacity))
++          status = ndk.queue_input (encoder->codec, offset, 0,
++              encoder->output_info.size, GST_TIME_AS_USECONDS (GST_BUFFER_PTS (frame)), 0);
++        else
++          status = -1;
++        gst_clear_buffer (&frame);
++      } else if (offset >= 0) {
++        status = ndk.queue_input (encoder->codec, offset, 0, 0, 0, END_OF_STREAM);
++        sent_eos = TRUE;
++      } else if (offset != TRY_AGAIN_LATER) {
++        status = offset;
++      }
++    }
++    if (!status)
++      status = write_output (encoder, &done);
++  }
++  gst_clear_buffer (&frame);
++  if (g_atomic_int_get (&encoder->discarding))
++    return GINT_TO_POINTER (TRUE);
++  if (!done || status)
++    GST_ELEMENT_ERROR (encoder->owner, STREAM, ENCODE,
++        ("Android AVC recording could not finish"), ("status %d", status));
++  return GINT_TO_POINTER (done && !status);
++}
++
++GstDroidPreviewAvc *
++gst_droid_preview_avc_open (const DroidMediaCodecEncoderMetaData *settings,
++    GstElement *owner, void (*output) (void *, DroidMediaCodecData *), void *data)
++{
++  if (!gst_droid_preview_avc_available () || settings->parent.width < 16 ||
++      settings->parent.width % 8 || settings->parent.height < 16 ||
++      settings->parent.height % 2 || settings->parent.fps < 1)
++    return NULL;
++  AMediaCodec *codec = ndk.create ("c2.android.avc.encoder");
++  if (!codec)
++    return NULL;
++  AMediaFormat *format = ndk.format_new ();
++  if (!format) {
++    ndk.destroy (codec);
++    return NULL;
++  }
++  ndk.set_string (format, "mime", "video/avc");
++  ndk.set_int (format, "width", settings->parent.width);
++  ndk.set_int (format, "height", settings->parent.height);
++  ndk.set_int (format, "frame-rate", settings->parent.fps);
++  ndk.set_int (format, "bitrate", settings->bitrate);
++  ndk.set_int (format, "i-frame-interval", 1);
++  ndk.set_int (format, "color-format", YUV420_FLEXIBLE);
++  int status = ndk.configure (codec, format, NULL, NULL, ENCODE);
++  ndk.format_delete (format);
++  if (status || ndk.start (codec)) {
++    ndk.destroy (codec);
++    return NULL;
++  }
++
++  GstDroidPreviewAvc *encoder = g_new0 (GstDroidPreviewAvc, 1);
++  encoder->codec = codec;
++  encoder->owner = owner;
++  encoder->output = output;
++  encoder->output_data = data;
++  gst_video_info_set_format (&encoder->output_info, GST_VIDEO_FORMAT_I420,
++      settings->parent.width, settings->parent.height);
++  encoder->frames = g_async_queue_new_full ((GDestroyNotify) gst_buffer_unref);
++  encoder->thread = g_thread_new ("droid-preview-avc", encode_preview, encoder);
++  GST_INFO_OBJECT (owner, "using Android AVC encoder for camera preview buffers");
++  return encoder;
++}
++
++void
++gst_droid_preview_avc_submit (GstDroidPreviewAvc *encoder, GstBuffer *frame)
++{
++  if (!GST_BUFFER_PTS_IS_VALID (frame))
++    return;
++  g_async_queue_lock (encoder->frames);
++  if (g_async_queue_length_unlocked (encoder->frames) < MAX_PREVIEW_FRAMES)
++    g_async_queue_push_unlocked (encoder->frames, gst_buffer_ref (frame));
++  g_async_queue_unlock (encoder->frames);
++}
++
++gboolean
++gst_droid_preview_avc_finish (GstDroidPreviewAvc *encoder, gboolean drain)
++{
++  if (!drain)
++    g_atomic_int_set (&encoder->discarding, TRUE);
++  g_atomic_int_set (&encoder->stopping, TRUE);
++  gboolean done = GPOINTER_TO_INT (g_thread_join (encoder->thread));
++  const int status = ndk.stop (encoder->codec);
++  ndk.destroy (encoder->codec);
++  g_async_queue_unref (encoder->frames);
++  g_clear_pointer (&encoder->converter, gst_video_converter_free);
++  g_free (encoder);
++  return done && !status;
++}
+diff --git a/gst/droidcamsrc/gstdroidpreviewavc.h b/gst/droidcamsrc/gstdroidpreviewavc.h
+new file mode 100644
+index 0000000..087b116
+--- /dev/null
++++ b/gst/droidcamsrc/gstdroidpreviewavc.h
+@@ -0,0 +1,17 @@
++// SPDX-License-Identifier: LGPL-2.1-or-later
++#ifndef GST_DROID_PREVIEW_AVC_H
++#define GST_DROID_PREVIEW_AVC_H
++
++#include <gst/gst.h>
++#include <droidmediacodec.h>
++
++typedef struct _GstDroidPreviewAvc GstDroidPreviewAvc;
++
++gboolean gst_droid_preview_avc_available (void);
++GstDroidPreviewAvc *gst_droid_preview_avc_open (
++    const DroidMediaCodecEncoderMetaData *settings, GstElement *owner,
++    void (*output) (void *, DroidMediaCodecData *), void *data);
++void gst_droid_preview_avc_submit (GstDroidPreviewAvc *encoder, GstBuffer *frame);
++gboolean gst_droid_preview_avc_finish (GstDroidPreviewAvc *encoder, gboolean drain);
++
++#endif
+diff --git a/gst/droidcamsrc/meson.build b/gst/droidcamsrc/meson.build
+index 994d832..6142c92 100644
+--- a/gst/droidcamsrc/meson.build
++++ b/gst/droidcamsrc/meson.build
+@@ -7,7 +7,8 @@ gstdroidcamsrc_sources = [
+   'gstdroidcamsrcquirks.c',
+   'gstdroidcamsrcexif.c',
+   'gstdroidcamsrcmode.c',
+-  'gstdroidcamsrcrecorder.c'
++  'gstdroidcamsrcrecorder.c',
++  'gstdroidpreviewavc.c',
+ ]
+ 
+ gstdroidcamsrc_headers = [
+@@ -19,7 +20,8 @@ gstdroidcamsrc_headers = [
+   'gstdroidcamsrcquirks.h',
+   'gstdroidcamsrcexif.h',
+   'gstdroidcamsrcmode.h',
+-  'gstdroidcamsrcrecorder.h'
++  'gstdroidcamsrcrecorder.h',
++  'gstdroidpreviewavc.h',
+ ]
+ 
+ gstdroidcamsrc_deps = [
+@@ -34,6 +36,7 @@ gstdroidcamsrc_deps = [
+   gstvideo_dep,
+   egl_dep,
+   exif_dep,
++  cc.find_library('dl', required: true),
+ ]
+ 
+ gstdroidcamsrc = static_library('gstdroidcamsrc-@0@'.format(api_version),

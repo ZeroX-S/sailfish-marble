@@ -1,0 +1,153 @@
+Subject: [PATCH] media: imx355: use the Marble module power sequence
+
+Keep the generic IMX355 sequence for existing devices. The Marble module
+holds reset low while enabling the three supplies in order, then enables
+MCLK before releasing reset. Use the stock minimum delays and keep the
+mainline post-reset settling interval before I2C accesses.
+
+diff --git a/Documentation/devicetree/bindings/media/i2c/sony,imx355.yaml b/Documentation/devicetree/bindings/media/i2c/sony,imx355.yaml
+--- a/Documentation/devicetree/bindings/media/i2c/sony,imx355.yaml
++++ b/Documentation/devicetree/bindings/media/i2c/sony,imx355.yaml
+@@ -18,7 +18,11 @@
+ 
+ properties:
+   compatible:
+-    const: sony,imx355
++    oneOf:
++      - const: sony,imx355
++      - items:
++          - const: xiaomi,marble-imx355
++          - const: sony,imx355
+ 
+   reg:
+     maxItems: 1
+@@ -68,6 +72,15 @@
+   - dovdd-supply
+   - port
+ 
++if:
++  properties:
++    compatible:
++      contains:
++        const: xiaomi,marble-imx355
++then:
++  required:
++    - reset-gpios
++
+ unevaluatedProperties: false
+ 
+ examples:
+diff --git a/drivers/media/i2c/imx355.c b/drivers/media/i2c/imx355.c
+--- a/drivers/media/i2c/imx355.c
++++ b/drivers/media/i2c/imx355.c
+@@ -135,6 +135,7 @@
+ 
+ 	struct gpio_desc *reset_gpio;
+ 	struct regulator_bulk_data *supplies;
++	bool marble_power_sequence;
+ };
+ 
+ static const struct regulator_bulk_data imx355_supplies[] = {
+@@ -1531,11 +1532,51 @@
+ 	.open = imx355_open,
+ };
+ 
++static int imx355_marble_power_on(struct imx355 *imx355)
++{
++	unsigned int enabled;
++	int ret;
++
++	gpiod_set_value_cansleep(imx355->reset_gpio, 1);
++	usleep_range(2000, 2500);
++
++	/* The Marble module enables AVDD, DVDD and DOVDD in order. */
++	for (enabled = 0; enabled < ARRAY_SIZE(imx355_supplies); enabled++) {
++		ret = regulator_enable(imx355->supplies[enabled].consumer);
++		if (ret)
++			goto disable_supplies;
++	}
++	usleep_range(2000, 2500);
++
++	ret = clk_prepare_enable(imx355->clk);
++	if (ret)
++		goto disable_supplies;
++
++	usleep_range(2000, 2500);
++	gpiod_set_value_cansleep(imx355->reset_gpio, 0);
++	usleep_range(10000, 11000);
++
++	return 0;
++
++disable_supplies:
++	regulator_bulk_disable(enabled, imx355->supplies);
++	return dev_err_probe(imx355->dev, ret, "Marble camera power-on failed\n");
++}
++
+ static int imx355_power_off(struct device *dev)
+ {
+ 	struct i2c_client *client = container_of(dev, struct i2c_client, dev);
+ 	struct v4l2_subdev *sd = i2c_get_clientdata(client);
+ 	struct imx355 *imx355 = to_imx355(sd);
++
++	if (imx355->marble_power_sequence) {
++		clk_disable_unprepare(imx355->clk);
++		usleep_range(1000, 1500);
++		gpiod_set_value_cansleep(imx355->reset_gpio, 1);
++		usleep_range(1000, 1500);
++		regulator_bulk_disable(ARRAY_SIZE(imx355_supplies), imx355->supplies);
++		return 0;
++	}
+ 
+ 	gpiod_set_value_cansleep(imx355->reset_gpio, 1);
+ 
+@@ -1551,6 +1592,9 @@
+ 	struct v4l2_subdev *sd = i2c_get_clientdata(client);
+ 	struct imx355 *imx355 = to_imx355(sd);
+ 	int ret;
++
++	if (imx355->marble_power_sequence)
++		return imx355_marble_power_on(imx355);
+ 
+ 	ret = clk_prepare_enable(imx355->clk);
+ 	if (ret)
+@@ -1740,6 +1784,8 @@
+ 		return -ENOMEM;
+ 
+ 	imx355->dev = &client->dev;
++	imx355->marble_power_sequence =
++		of_device_is_compatible(client->dev.of_node, "xiaomi,marble-imx355");
+ 
+ 	mutex_init(&imx355->mutex);
+ 
+@@ -1771,6 +1817,11 @@
+ 		goto error_probe;
+ 	}
+ 
++	if (imx355->marble_power_sequence && !imx355->reset_gpio) {
++		ret = dev_err_probe(imx355->dev, -EINVAL, "Marble camera requires reset GPIO\n");
++		goto error_probe;
++	}
++
+ 	/* Initialize subdev */
+ 	v4l2_i2c_subdev_init(&imx355->sd, client, &imx355_subdev_ops);
+ 
+@@ -1874,6 +1925,7 @@
+ MODULE_DEVICE_TABLE(acpi, imx355_acpi_ids);
+ 
+ static const struct of_device_id imx355_match_table[] = {
++	{ .compatible = "xiaomi,marble-imx355", },
+ 	{ .compatible = "sony,imx355", },
+ 	{ /* sentinel */ }
+ };
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-xiaomi-marble.dts b/arch/arm64/boot/dts/qcom/sm8475-xiaomi-marble.dts
+--- a/arch/arm64/boot/dts/qcom/sm8475-xiaomi-marble.dts
++++ b/arch/arm64/boot/dts/qcom/sm8475-xiaomi-marble.dts
+@@ -1234,7 +1234,7 @@
+ 
+ &cci0_i2c0 {
+ 	ultrawide_camera: camera@1a {
+-		compatible = "sony,imx355";
++		compatible = "xiaomi,marble-imx355", "sony,imx355";
+ 		reg = <0x1a>;
+ 		clocks = <&camcc CAM_CC_MCLK1_CLK>;
+ 		assigned-clocks = <&camcc CAM_CC_MCLK1_CLK>;

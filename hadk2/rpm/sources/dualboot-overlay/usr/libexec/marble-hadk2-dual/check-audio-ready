@@ -1,0 +1,37 @@
+#!/bin/sh
+set -eu
+
+audio_ready()
+{
+    systemctl --quiet is-active marble-halium-audio-prepare.service &&
+        [ -c /dev/snd/controlC0 ] &&
+        read -r boot < /proc/sys/kernel/random/boot_id &&
+        read -r prepared < /run/marble-halium-audio/boot-id &&
+        [ -n "$boot" ] && [ "$prepared" = "$boot" ]
+}
+
+if audio_ready; then
+    exit 0
+fi
+
+for attempt in 1 2; do
+    printf 'marble_halium_audio_gate=retry|attempt=%s\n' "$attempt" >&2
+    systemctl --no-block start marble-halium-audio-prepare.service >/dev/null 2>&1 || :
+    # Wait up to 35s for audio-prepare to settle
+    waited=0
+    while [ "$waited" -lt 35 ]; do
+        if audio_ready; then
+            printf 'marble_halium_audio_gate=recovered|attempt=%s\n' "$attempt" >&2
+            exit 0
+        fi
+        state=$(systemctl is-active marble-halium-audio-prepare.service 2>/dev/null || true)
+        case "$state" in
+            activating) sleep 1; waited=$((waited + 1)) ;;
+            *) break ;;
+        esac
+    done
+    sleep 1
+done
+
+printf '%s\n' 'marble_halium_audio_gate=degraded|reason=missing-card0-or-current-boot-stamp|allowing-boot' >&2
+exit 0

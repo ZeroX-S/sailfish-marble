@@ -1,0 +1,92 @@
+#!/bin/sh
+set -eu
+cd /run
+mode=$(cat /run/marble-test-only)
+[ "$$" = 1 ]
+grep -Eq '^CapEff:[[:space:]]+0+2$' /proc/1/status
+grep -Eq '^CapBnd:[[:space:]]+0+2$' /proc/1/status
+grep -Eq '^NoNewPrivs:[[:space:]]+1$' /proc/1/status
+[ ! -e /sys/power ] && [ ! -e /dev/watchdog ] && [ ! -e /dev/snd ] && [ ! -e /run/dbus/system_bus_socket ]
+[ ! -e /dev/rtc0 ] && [ ! -e /dev/alarm ] && [ ! -e /dev/block ] && [ ! -e /dev/input/event0 ]
+[ "$(awk 'NR>2{print $1}' /proc/net/dev)" = lo: ]
+[ "$(stat -f -c %T /run/battery)" = sysfs ]
+[ "$(stat -f -c %T /run/controlled/temp)" = sysfs ]
+trap '' HUP USR1
+cat > private.conf <<'CONF'
+<busconfig><type>system</type><listen>unix:path=/run/dbus/system_bus_socket</listen>
+<auth>EXTERNAL</auth><policy context="default"><allow user="root"/><allow own="*"/><allow send_destination="*"/><allow receive_sender="*"/></policy></busconfig>
+CONF
+dbus-daemon --config-file=/run/private.conf --fork --nopidfile
+bat=/sys/class/power_supply/qcom-battmgr-bat/temp
+cpu=$(cat /run/zone)
+[ ! -e "$bat" ] && [ -L "$cpu" ]
+[ "$(stat -f -c %T /sys/class/thermal)" = tmpfs ]
+clock(){ cut -d' ' -f1 /proc/uptime; }
+sensor(){ gdbus call --system --timeout 2 -d com.nokia.thermalmanager -o /com/nokia/thermalmanager -m "com.nokia.thermalmanager.$1"; }
+sample(){
+ kill -0 "$dsme"
+ core=$(sensor core_temperature)
+ battery=$(sensor battery_temperature)
+ surface=$(sensor estimate_surface_temperature)
+ peak=$(for f in /sys/class/thermal/thermal_zone*/temp;do cat "$f";done |sort -n |tail -1)
+ echo "sample=$1|uptime=$(clock)|cpu=$core|battery=$battery|surface=$surface|peak_mC=$peak|ref_dC=$(cat /run/battery)|pongs=$(wc -c <beats)"
+}
+end(){
+ rc=$?
+ trap - EXIT
+ echo 'log_begin'
+ grep -E 'temperature=|check again|temperature request failed|HEARTBEAT from HWWD|WAIT req from an internal|resume from suspend|timerfd_create|rtc alarm to resume|Marble-therm|marble-thermal|unexpected EOF|alarm to resume' dsme.log|tail -214 ||:
+ if [ "$rc" != 0 ];then tail -16 dsme.log;fi
+ echo 'log_end'
+ exit "$rc"
+}
+trap end EXIT
+mkfifo /run/input-pipe
+exec 3<>/run/input-pipe
+echo "start=$(clock)|mode=$mode|thermal_library=$(sha256sum /usr/lib64/dsme/marble-thermal.so |cut -d' ' -f1)"
+/usr/sbin/dsme-server -l stderr -v debug -p /usr/lib64/dsme/startup.so <&3 3>&- >beats 2>dsme.log &
+dsme=$!
+sleep 0.8
+kill -0 "$dsme"
+[ "$(readlink /proc/$dsme/exe)" = /usr/sbin/dsme-server ]
+grep -Eq '^CapEff:[[:space:]]+0+2$' /proc/$dsme/status
+grep -Eq '^CapBnd:[[:space:]]+0+2$' /proc/$dsme/status
+grep -Fq '/iphb.so' /proc/"$dsme"/maps
+[ -S /dev/shm/iphb ]
+ino=$(stat -Lc %i /usr/lib64/dsme/marble-thermal.so)
+awk -v i="$ino" '$2~/x/ && $5==i && $6~/\/(observer|marble-thermal)[.]so$/ {ok=1}END{exit !ok}' /proc/"$dsme"/maps
+echo "private_dsme=$dsme|start=$(awk '{print $22}' /proc/$dsme/stat)|mapped=1|iphb=1|watchdog=none"
+sample initial
+[ "$core" != '(-9999,)' ] && [ "$battery" = '(-9999,)' ] && [ "$surface" = '(-9999,)' ] ||exit 51
+case "$mode" in
+ quick) wait_count=1;;
+ expiry|fixed|post) wait_count=16;;
+ *)exit 52;;
+esac
+i=0
+feed(){
+ printf '*' >&3
+ i=$((i+1))
+ sleep .15
+ [ "$(wc -c <beats)" -eq "$i" ] ||exit 54
+}
+while [ "$i" -lt "$wait_count" ];do
+ sleep 3.9
+ feed
+ case "$i" in 4|10|15) sample "hold$i";;esac
+done
+sample before
+[ "$battery" = '(-9999,)' ] ||exit 57
+ln -s /run/battery "$bat"
+echo "real_battery_visible=$(clock)|type=$(stat -f -Lc %T "$bat")"
+test -r "$bat"
+case "$mode" in
+ quick) sleep 2.5;feed;sample short;;
+ expiry|post|fixed)
+   for k in 1 2 3 4 5 6 7 8;do
+      sleep 3.9
+      feed
+      case "$k" in 2|4|6|8) sample "visible$k";;esac
+   done;;
+esac
+echo "finished=$(clock)|pongs=$i|start=$(awk '{print $22}' /proc/$dsme/stat)"

@@ -1,0 +1,16 @@
+diff --git a/wpa_supplicant/scan.c b/wpa_supplicant/scan.c
+--- a/wpa_supplicant/scan.c
++++ b/wpa_supplicant/scan.c
+@@ -2964,6 +2964,12 @@ int wpas_mac_addr_rand_scan_get_mask(struct wpa_supplicant *wpa_s,
+ 		return -1;
+ 	}
+ 
++	/* Android can enable driver MAC randomization without setting a
++	 * per-scan address/mask pair. The D-Bus property lists explicit
++	 * masks only; an unset pair must not be dereferenced. */
++	if (!to_copy)
++		return -1;
++
+ 	os_memcpy(mask, to_copy + ETH_ALEN, ETH_ALEN);
+ 	return 0;
+ }

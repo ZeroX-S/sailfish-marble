@@ -1,0 +1,62 @@
+--- a/q6prm-clocks.c
++++ b/q6prm-clocks.c
+@@ -7,6 +7,7 @@
+ #include <linux/clk-provider.h>
+ #include <linux/module.h>
+ #include <linux/device.h>
++#include <linux/of.h>
+ #include <linux/platform_device.h>
+ #include "q6dsp-lpass-clocks.h"
+ #include "q6prm.h"
+@@ -67,10 +68,44 @@
+ 		       "LPASS_HW_DCODEC"),
+ };
+ 
++/*
++ * Marble's V9 machine driver requests an inverted, uncoupled BCLK.
++ * This callback gets a DSP clock ID, not the DT clock index (39).
++ * The speaker backend is also shared with voice. Keep DT parsing,
++ * core votes, other rates and the ID-only release path unchanged.
++ */
++#define MARBLE_V9_TDM_ATTR_INVERT_NO_COUPLING    4
++#define MARBLE_TDM_BCLK_HZ                       12288000U
++
++static bool marble_v9_tdm = true;
++module_param(marble_v9_tdm, bool, 0600);
++MODULE_PARM_DESC(marble_v9_tdm, "Use Marble V9 BCLK on the next full TDM clock prepare");
++
++static int marble_q6prm_set_clock(struct device *dev, int id, int attr,
++				  int root, unsigned int rate)
++{
++	int requested, ret;
++
++	if (id != Q6PRM_LPASS_CLK_ID_TER_TDM_IBIT ||
++	    rate != MARBLE_TDM_BCLK_HZ ||
++	    attr != LPASS_CLK_ATTRIBUTE_COUPLE_NO ||
++	    root != Q6PRM_LPASS_CLK_ROOT_DEFAULT ||
++	    !of_machine_is_compatible("xiaomi,marble"))
++		return q6prm_set_lpass_clock(dev, id, attr, root, rate);
++
++	requested = READ_ONCE(marble_v9_tdm) ?
++		MARBLE_V9_TDM_ATTR_INVERT_NO_COUPLING : attr;
++	ret = q6prm_set_lpass_clock(dev, id, requested, root, rate);
++	dev_info_ratelimited(dev,
++			 "marble_tdm_bclk|id=%#x|rate=%u|attr=%d|root=%d|rc=%d\n",
++			 id, rate, requested, root, ret);
++	return ret;
++}
++
+ static const struct q6dsp_clk_desc q6dsp_clk_q6prm __maybe_unused = {
+ 	.clks = q6prm_clks,
+ 	.num_clks = ARRAY_SIZE(q6prm_clks),
+-	.lpass_set_clk = q6prm_set_lpass_clock,
++	.lpass_set_clk = marble_q6prm_set_clock,
+ 	.lpass_vote_clk = q6prm_vote_lpass_core_hw,
+ 	.lpass_unvote_clk = q6prm_unvote_lpass_core_hw,
+ };
+@@ -93,4 +128,5 @@
+ module_platform_driver(q6prm_clock_platform_driver);
+ 
+ MODULE_DESCRIPTION("Q6 Proxy Resource Manager LPASS clock driver");
++MODULE_VERSION("r56.v9-bclk1");
+ MODULE_LICENSE("GPL");

@@ -1,0 +1,20 @@
+--- a/acdb/ats/Makefile.am
++++ b/acdb/ats/Makefile.am
+@@ -6,7 +6,7 @@
+ AM_CFLAGS = -Wall \
+             -Wundef \
+             -O2
+-AM_CFLAGS += @GLIB_CFLAGS@ -Dstrlcpy=g_strlcpy -Dstrlcat=g_strlcat -include glib.h
++AM_CFLAGS += -include string.h
+ 
+ AM_CFLAGS += -I$(top_srcdir)/ar_osal/api \
+              -I$(top_srcdir)/acdb/api \
+@@ -95,7 +95,7 @@
+ AM_CPPFLAGS += -I$(top_srcdir)/ar_osal/api
+ AM_CPPFLAGS += -I$(top_srcdir)/acdb/ats/sockets/common/api/
+ 
+-AM_CPPFLAGS += @GLIB_CFLAGS@ -Dstrlcpy=g_strlcpy -include glib.h
++AM_CPPFLAGS += -include string.h
+ 
+ gateway_sources = ./transports/tcpip_gateway/src/tcpip_gateway_main.cpp \
+                   ./transports/tcpip_gateway/src/tcpip_gateway_cmd_server.cpp \

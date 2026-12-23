@@ -1,7 +1,41 @@
+# Local working directories & build artifacts
 work/
-*.img
-*.tar.gz
-*.lz4
-*.log
+rpmbuild/
+BUILD/
+BUILDROOT/
+RPMS/
+SRPMS/
 __pycache__/
+*.pyc
+*.pyo
+
+# Binary images, packages, kernel modules & archives (publish via GitHub Releases)
+*.img
+*.dtb
+*.fit
+*.rpm
+*.ko
+*.so
+*.o
+*.a
+*.tar
+*.tar.gz
+*.tar.xz
+*.tar.zst
+*.tgz
+*.lz4
+*.zst
+*.qcow2
+*.raw
+*.log
+
+# Private keys & device session secrets (never commit)
+*session_key*
+*.key
+*.pem
+id_ed25519*
+id_rsa*
+
+# macOS metadata (always package with COPYFILE_DISABLE=1)
 .DS_Store
+._*

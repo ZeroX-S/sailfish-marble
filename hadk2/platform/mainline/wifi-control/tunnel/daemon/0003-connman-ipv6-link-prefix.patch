@@ -1,0 +1,102 @@
+Subject: [PATCH] vpn: use the IPv6 link prefix even if no peer address is set
+
+The link can have an IPv6 address and mask without an explicit
+point-to-point peer. Accept that combination only for route discovery.
+Keep the public API returning a textual IPv6 mask. The VPN route table
+uses decimal prefix lengths instead. Validate the mask and convert it
+at the boundary, refusing to synthesize a default for a split tunnel.
+
+--- a/src/inet.c
++++ b/src/inet.c
+@@ -1213,6 +1213,7 @@
+ 	int index;
+ 	int family;
+ 	bool allow_unspec;
++	bool optional_dst;
+ 	 /* Applies only to ADDR_TYPE_IPADDR in ipaddrs */
+ 	bool require_ll;
+ 	/* Real types must be in_addr for AF_INET and in6_addr for AF_INET6 */
+@@ -1296,12 +1297,16 @@
+ 
+ 		if (if_addr->ipaddrs[ADDR_TYPE_DSTADDR] &&
+ 					(ifa->ifa_flags & IFF_POINTOPOINT)) {
+-			if (!if_addr->allow_unspec && is_addr_unspec(
+-						if_addr->family,
+-						ifa->ifa_ifu.ifu_dstaddr) <= 0)
++			struct sockaddr *dst = ifa->ifa_dstaddr;
++
++			if (dst && dst->sa_family != if_addr->family)
+ 				continue;
+ 
+-			addrs[ADDR_TYPE_DSTADDR] = ifa->ifa_ifu.ifu_dstaddr;
++			if (!if_addr->allow_unspec && !if_addr->optional_dst &&
++					is_addr_unspec(if_addr->family, dst) <= 0)
++				continue;
++
++			addrs[ADDR_TYPE_DSTADDR] = dst;
+ 		}
+ 
+ 		err = 0;
+@@ -2543,9 +2548,11 @@
+ 	char buf[INET6_ADDRSTRLEN] = { 0 };
+ 	int err;
+ 
+-	if (!network)
++	if (!network || !netmask)
+ 		return -EINVAL;
+ 
++	/* An IPv6 tunnel may have no separately configured next hop. */
++	if_addr.optional_dst = true;
+ 	if_addr.index = index;
+ 	if_addr.family = AF_INET6;
+ 	if_addr.ipaddrs[ADDR_TYPE_IPADDR] = &addr;
+--- a/plugins/vpn.c
++++ b/plugins/vpn.c
+@@ -1645,6 +1645,29 @@
+ 	g_clear_pointer(&rt->gateway, g_free);
+ }
+ 
++/* Only for discovered link masks. Server routes already use a prefix. */
++static int ipv6_link_prefix(const char *mask)
++{
++	struct in6_addr value;
++	unsigned int bit, prefix = 0;
++
++	if (!mask || inet_pton(AF_INET6, mask, &value) != 1)
++		return -EINVAL;
++
++	for (bit = 0; bit < 128; bit++) {
++		if (value.s6_addr[bit / 8] & (0x80 >> (bit % 8))) {
++			if (bit != prefix)
++				return -EINVAL;
++			prefix++;
++		}
++	}
++
++	if (!prefix)
++		return -EINVAL;
++
++	return prefix;
++}
++
+ static int add_network_route(struct connection_data *data)
+ {
+ 	struct vpn_route rt = { 0, };
+@@ -1678,6 +1701,17 @@
+ 		err = connman_inet_ipv6_get_route_addresses(data->index,
+ 					&rt.network, &rt.netmask,
+ 					&rt.gateway);
++		if (!err) {
++			int prefix = ipv6_link_prefix(rt.netmask);
++
++			if (prefix < 0) {
++				err = prefix;
++			} else {
++				g_free(rt.netmask);
++				rt.netmask = g_strdup_printf("%d", prefix);
++			}
++		}
++
+ 		if (err) {
+ 			connman_error("cannot get IPv6 network/gateway/netmask "
+ 						"for %p/%s", data->provider,

@@ -1,0 +1,29 @@
+Use the Android thread ID with sched_setaffinity on Bionic.
+Android's pthread API exposes pthread_gettid_np and has no pthread_setaffinity_np.
+Preserve the affinity mask and leave the existing pthread path on other targets.
+
+diff --git a/src/libcamera/base/thread.cpp b/src/libcamera/base/thread.cpp
+--- a/src/libcamera/base/thread.cpp
++++ b/src/libcamera/base/thread.cpp
+@@ -10,6 +10,7 @@
+ #include <list>
+ #include <optional>
+ #include <pthread.h>
++#include <sched.h>
+ #include <sys/syscall.h>
+ #include <sys/types.h>
+ #include <unistd.h>
+@@ -461,7 +462,13 @@ void Thread::setThreadAffinityInternal()
+ 	if (!data_->cpuset_)
+ 		return;
+ 
+ 	const cpu_set_t &cpuset = data_->cpuset_.value();
++#if defined(__BIONIC__)
++	const pid_t tid = pthread_gettid_np(thread_.native_handle());
++	if (tid > 0)
++		sched_setaffinity(tid, sizeof(cpuset), &cpuset);
++#else
+ 	pthread_setaffinity_np(thread_.native_handle(), sizeof(cpuset), &cpuset);
++#endif
+ }
+ 

@@ -1,0 +1,342 @@
+diff --git a/src/android/camera_buffer.h b/src/android/camera_buffer.h
+index 92b1bf7..7bef056 100644
+--- a/src/android/camera_buffer.h
++++ b/src/android/camera_buffer.h
+@@ -33,6 +33,7 @@ public:
+ 	std::span<const uint8_t> plane(unsigned int plane) const;
+ 	std::span<uint8_t> plane(unsigned int plane);
+ 
++	bool chromaVU() const;
+ 	int fd(unsigned int plane) const;
+ 	unsigned int stride(unsigned int plane) const;
+ 	unsigned int offset(unsigned int plane) const;
+@@ -70,6 +71,10 @@ std::span<uint8_t> CameraBuffer::plane(unsigned int plane)		\
+ {									\
+ 	return _d()->plane(plane);					\
+ }									\
++bool CameraBuffer::chromaVU() const					\
++{									\
++	return _d()->chromaVU();						\
++}									\
+ int CameraBuffer::fd(unsigned int plane) const				\
+ {									\
+ 	return _d()->fd(plane);						\
+diff --git a/src/android/camera_device.cpp b/src/android/camera_device.cpp
+index dcb2935..7596bbf 100644
+--- a/src/android/camera_device.cpp
++++ b/src/android/camera_device.cpp
+@@ -635,7 +635,14 @@ int CameraDevice::configureStreams(camera3_stream_configuration_t *stream_list)
+ 		}
+ 
+ 		Camera3StreamConfig streamConfig;
+-		streamConfig.streams = { { stream, CameraStream::Type::Direct } };
++		CameraStream::Type type = CameraStream::Type::Direct;
++#if HAVE_SOFTISP_LIBYUV && !defined(OS_CHROMEOS)
++		if (format == formats::NV12) {
++			type = CameraStream::Type::Internal;
++			stream->usage |= GRALLOC_USAGE_SW_WRITE_OFTEN;
++		}
++#endif
++		streamConfig.streams = { { stream, type } };
+ 		streamConfig.config.size = size;
+ 		streamConfig.config.pixelFormat = format;
+ 		streamConfigs.push_back(std::move(streamConfig));
+@@ -739,7 +746,7 @@ int CameraDevice::configureStreams(camera3_stream_configuration_t *stream_list)
+ 			 * be used when constructing the subsequent mapped
+ 			 * streams.
+ 			 */
+-			if (stream.type == CameraStream::Type::Direct)
++			if (stream.type != CameraStream::Type::Mapped)
+ 				sourceStream = &streams_.back();
+ 		}
+ 	}
+@@ -793,8 +800,8 @@ CameraDevice::createFrameBuffer(const buffer_handle_t camera3buffer,
+ 				int androidFormat, uint64_t usage)
+ {
+ 	CameraBuffer buf(camera3buffer, pixelFormat, size, PROT_READ, androidFormat, usage);
+-	if (!buf.isValid()) {
+-		LOG(HAL, Error) << "Failed to create CameraBuffer";
++	if (!buf.isValid() || buf.chromaVU()) {
++		LOG(HAL, Error) << "Unsupported direct CameraBuffer layout";
+ 		return nullptr;
+ 	}
+ 
+@@ -1038,7 +1045,7 @@ int CameraDevice::processCaptureRequest(camera3_capture_request_t *camera3Reques
+ 			 * once it has been processed.
+ 			 */
+ 			frameBuffer = cameraStream->getBuffer();
+-			buffer.internalBuffer = frameBuffer;
++			buffer.internalBuffer = { frameBuffer, { cameraStream } };
+ 			LOG(HAL, Debug) << ss.str() << " (internal)";
+ 
+ 			descriptor->pendingStreamsToProcess_.insert(
+@@ -1093,8 +1100,12 @@ int CameraDevice::processCaptureRequest(camera3_capture_request_t *camera3Reques
+ 		 * If that's not the case, we need to add a buffer to the request
+ 		 * for this stream.
+ 		 */
+-		FrameBuffer *frameBuffer = cameraStream->getBuffer();
+-		buffer.internalBuffer = frameBuffer;
++		CameraStream *owner = sourceStream->type() == CameraStream::Type::Internal
++				     ? sourceStream : cameraStream;
++		FrameBuffer *frameBuffer = owner->getBuffer();
++		if (!frameBuffer)
++			return -ENOMEM;
++		buffer.internalBuffer = { frameBuffer, { owner } };
+ 
+ 		descriptor->request_->addBuffer(sourceStream->stream(),
+ 						frameBuffer);
+@@ -1266,8 +1277,6 @@ void CameraDevice::requestComplete(Request *request)
+ 			 * If the framebuffer is internal to CameraStream return
+ 			 * it back now that we're done processing it.
+ 			 */
+-			if (buffer->internalBuffer)
+-				stream->putBuffer(buffer->internalBuffer);
+ 		}
+ 	}
+ 
+@@ -1290,6 +1299,8 @@ void CameraDevice::requestComplete(Request *request)
+  */
+ void CameraDevice::completeDescriptor(Camera3RequestDescriptor *descriptor)
+ {
++	for (auto &buffer : descriptor->buffers_)
++		buffer.internalBuffer.reset();
+ 	MutexLocker lock(descriptorsMutex_);
+ 	descriptor->complete_ = true;
+ 
+@@ -1386,13 +1397,6 @@ void CameraDevice::streamProcessingComplete(Camera3RequestDescriptor::StreamBuff
+ {
+ 	setBufferStatus(*streamBuffer, status);
+ 
+-	/*
+-	 * If the framebuffer is internal to CameraStream return it back now
+-	 * that we're done processing it.
+-	 */
+-	if (streamBuffer->internalBuffer)
+-		streamBuffer->stream->putBuffer(streamBuffer->internalBuffer);
+-
+ 	Camera3RequestDescriptor *request = streamBuffer->request;
+ 
+ 	{
+diff --git a/src/android/camera_request.cpp b/src/android/camera_request.cpp
+index 49059bf..4cfa274 100644
+--- a/src/android/camera_request.cpp
++++ b/src/android/camera_request.cpp
+@@ -10,9 +10,15 @@
+ #include <span>
+ 
+ #include "camera_buffer.h"
++#include "camera_stream.h"
+ 
+ using namespace libcamera;
+ 
++void Camera3RequestDescriptor::RecycleBuffer::operator()(FrameBuffer *buffer) const
++{
++	owner->putBuffer(buffer);
++}
++
+ /*
+  * \class Camera3RequestDescriptor
+  *
+diff --git a/src/android/camera_request.h b/src/android/camera_request.h
+index 5b47918..2c0b36f 100644
+--- a/src/android/camera_request.h
++++ b/src/android/camera_request.h
+@@ -34,6 +34,11 @@ public:
+ 		Error,
+ 	};
+ 
++	struct RecycleBuffer {
++		CameraStream *owner = nullptr;
++		void operator()(libcamera::FrameBuffer *buffer) const;
++	};
++
+ 	struct StreamBuffer {
+ 		StreamBuffer(CameraStream *stream,
+ 			     const camera3_stream_buffer_t &buffer,
+@@ -48,7 +53,7 @@ public:
+ 		std::unique_ptr<HALFrameBuffer> frameBuffer;
+ 		libcamera::UniqueFD fence;
+ 		Status status = Status::Success;
+-		libcamera::FrameBuffer *internalBuffer = nullptr;
++		std::unique_ptr<libcamera::FrameBuffer, RecycleBuffer> internalBuffer{ nullptr, {} };
+ 		const libcamera::FrameBuffer *srcBuffer = nullptr;
+ 		std::unique_ptr<CameraBuffer> dstBuffer;
+ 		Camera3RequestDescriptor *request;
+diff --git a/src/android/mm/cros_camera_buffer.cpp b/src/android/mm/cros_camera_buffer.cpp
+index 8ab1192..da4283d 100644
+--- a/src/android/mm/cros_camera_buffer.cpp
++++ b/src/android/mm/cros_camera_buffer.cpp
+@@ -31,6 +31,7 @@ public:
+ 
+ 	std::span<uint8_t> plane(unsigned int plane);
+ 
++	bool chromaVU() const { return false; }
+ 	int fd(unsigned int plane) const;
+ 	unsigned int stride(unsigned int plane) const;
+ 	unsigned int offset(unsigned int plane) const;
+diff --git a/src/android/mm/generic_camera_buffer.cpp b/src/android/mm/generic_camera_buffer.cpp
+index 7e857aa..ddb4c0e 100644
+--- a/src/android/mm/generic_camera_buffer.cpp
++++ b/src/android/mm/generic_camera_buffer.cpp
+@@ -7,6 +7,7 @@
+ 
+ #include "../camera_buffer.h"
+ 
++#include <algorithm>
+ #include <limits>
+ 
+ #if __has_include(<vndk/hardware_buffer.h>)
+@@ -43,6 +44,7 @@ public:
+ 
+ 	std::span<uint8_t> plane(unsigned int plane);
+ 
++	bool chromaVU() const { return chromaVU_; }
+ 	int fd(unsigned int plane) const;
+ 	unsigned int stride(unsigned int plane) const;
+ 	unsigned int offset(unsigned int plane) const;
+@@ -66,6 +68,7 @@ private:
+ 	int flags_;
+ 	off_t bufferLength_;
+ 	bool mapped_;
++	bool chromaVU_ = false;
+ 	std::vector<PlaneInfo> planeInfo_;
+ };
+ 
+@@ -202,6 +205,8 @@ bool CameraBuffer::Private::importNV12(buffer_handle_t handle, const Size &size,
+ 	const uintptr_t y = reinterpret_cast<uintptr_t>(planes.y);
+ 	const uintptr_t cb = reinterpret_cast<uintptr_t>(planes.cb);
+ 	const uintptr_t cr = reinterpret_cast<uintptr_t>(planes.cr);
++	const uintptr_t chroma = std::min(cb, cr);
++	const bool interleaved = std::max(cb, cr) - chroma == 1;
+ 	const int unlock = lock ? 0 : api.unlock(buffer, nullptr);
+ 	api.release(buffer);
+ 
+@@ -211,20 +216,21 @@ bool CameraBuffer::Private::importNV12(buffer_handle_t handle, const Size &size,
+ 	if (lock || unlock || planes.chroma_step != 2 ||
+ 	    stride != PixelFormatInfo::info(formats::NV12).stride(size.width, 0, 8) ||
+ 	    planes.cstride != stride ||
+-	    !y || cb <= y || cr <= cb || cr - cb != 1 || cb - y < lumaSize ||
+-	    cb - y > std::numeric_limits<unsigned int>::max() ||
++	    !y || chroma <= y || !interleaved || chroma - y < lumaSize ||
++	    chroma - y > std::numeric_limits<unsigned int>::max() ||
+ 	    lumaSize > std::numeric_limits<unsigned int>::max() ||
+-	    bufferLength_ < 0 || cb - y + chromaSize > static_cast<uint64_t>(bufferLength_)) {
++	    bufferLength_ < 0 || chroma - y + chromaSize > static_cast<uint64_t>(bufferLength_)) {
+ 		LOG(HAL, Error) << "Unsupported native NV12 buffer layout: lock=" << lock
+ 				<< " Y stride=" << stride << " UV stride=" << planes.cstride
+-				<< " interleaved UV=" << (cr > cb && cr - cb == 1);
++				<< " interleaved=" << interleaved << " VU=" << (cr < cb);
+ 		return false;
+ 	}
+ 
+ 	planeInfo_ = {
+ 		{ static_cast<unsigned int>(stride), 0, static_cast<unsigned int>(lumaSize) },
+-		{ static_cast<unsigned int>(stride), static_cast<unsigned int>(cb - y), static_cast<unsigned int>(chromaSize) },
++		{ static_cast<unsigned int>(stride), static_cast<unsigned int>(chroma - y), static_cast<unsigned int>(chromaSize) },
+ 	};
++	chromaVU_ = cr < cb;
+ 	return true;
+ }
+ #endif
+diff --git a/src/android/yuv/post_processor_yuv.cpp b/src/android/yuv/post_processor_yuv.cpp
+index c998807..3397e08 100644
+--- a/src/android/yuv/post_processor_yuv.cpp
++++ b/src/android/yuv/post_processor_yuv.cpp
+@@ -7,6 +7,7 @@
+ 
+ #include "post_processor_yuv.h"
+ 
++#include <algorithm>
+ #include <libyuv/scale.h>
+ 
+ #include <libcamera/base/log.h>
+@@ -15,6 +16,7 @@
+ #include <libcamera/geometry.h>
+ #include <libcamera/pixel_format.h>
+ 
++#include "libcamera/internal/dma_buf_allocator.h"
+ #include "libcamera/internal/formats.h"
+ #include "libcamera/internal/mapped_framebuffer.h"
+ 
+@@ -66,24 +68,41 @@ void PostProcessorYuv::process(Camera3RequestDescriptor::StreamBuffer *streamBuf
+ 		return;
+ 	}
+ 
++	std::vector<DmaSyncer> syncs;
++	for (unsigned int plane = 0; plane < 2; ++plane) {
++		if (!plane || source.planes()[plane].fd.get() != source.planes()[0].fd.get())
++			syncs.emplace_back(source.planes()[plane].fd, DmaSyncer::SyncType::Read);
++		if (!plane || destination->fd(plane) != destination->fd(0))
++			syncs.emplace_back(SharedFD{ destination->fd(plane) }, DmaSyncer::SyncType::Write);
++	}
+ 	int ret = libyuv::NV12Scale(sourceMapped.planes()[0].data(),
+ 				    sourceStride_[0],
+ 				    sourceMapped.planes()[1].data(),
+ 				    sourceStride_[1],
+ 				    sourceSize_.width, sourceSize_.height,
+ 				    destination->plane(0).data(),
+-				    destinationStride_[0],
++				    destination->stride(0),
+ 				    destination->plane(1).data(),
+-				    destinationStride_[1],
++				    destination->stride(1),
+ 				    destinationSize_.width,
+ 				    destinationSize_.height,
+ 				    libyuv::FilterMode::kFilterBilinear);
+ 	if (ret) {
+ 		LOG(YUV, Error) << "Failed NV12 scaling: " << ret;
++		syncs.clear();
+ 		processComplete.emit(streamBuffer, PostProcessor::Status::Error);
+ 		return;
+ 	}
+ 
++	if (destination->chromaVU()) {
++		uint8_t *chroma = destination->plane(1).data();
++		for (unsigned int y = 0; y < destinationSize_.height / 2; ++y) {
++			for (unsigned int x = 0; x < destinationSize_.width; x += 2)
++				std::swap(chroma[x], chroma[x + 1]);
++			chroma += destination->stride(1);
++		}
++	}
++	syncs.clear();
+ 	processComplete.emit(streamBuffer, PostProcessor::Status::Success);
+ }
+ 
+@@ -112,8 +131,11 @@ bool PostProcessorYuv::isValidBuffers(const FrameBuffer &source,
+ 			<< sourceLength_[1] << "}";
+ 		return false;
+ 	}
+-	if (destination.plane(0).size() < destinationLength_[0] ||
+-	    destination.plane(1).size() < destinationLength_[1]) {
++	const PixelFormatInfo &nv12 = PixelFormatInfo::info(formats::NV12);
++	if (destination.stride(0) < destinationSize_.width ||
++	    destination.stride(1) < destinationSize_.width ||
++	    destination.plane(0).size() < nv12.planeSize(destinationSize_.height, 0, destination.stride(0)) ||
++	    destination.plane(1).size() < nv12.planeSize(destinationSize_.height, 1, destination.stride(1))) {
+ 		LOG(YUV, Error)
+ 			<< "The destination planes lengths are too small, actual size: {"
+ 			<< destination.plane(0).size() << ", "
+@@ -136,11 +158,7 @@ void PostProcessorYuv::calculateLengths(const StreamConfiguration &inCfg,
+ 	const PixelFormatInfo &nv12Info = PixelFormatInfo::info(formats::NV12);
+ 	for (unsigned int i = 0; i < 2; i++) {
+ 		sourceStride_[i] = inCfg.stride;
+-		destinationStride_[i] = nv12Info.stride(destinationSize_.width, i, 1);
+-
+ 		sourceLength_[i] = nv12Info.planeSize(sourceSize_.height, i,
+ 						      sourceStride_[i]);
+-		destinationLength_[i] = nv12Info.planeSize(destinationSize_.height, i,
+-							   destinationStride_[i]);
+ 	}
+ }
+diff --git a/src/android/yuv/post_processor_yuv.h b/src/android/yuv/post_processor_yuv.h
+index ed7bb1f..2b76843 100644
+--- a/src/android/yuv/post_processor_yuv.h
++++ b/src/android/yuv/post_processor_yuv.h
+@@ -29,7 +29,5 @@ private:
+ 	libcamera::Size sourceSize_;
+ 	libcamera::Size destinationSize_;
+ 	unsigned int sourceLength_[2] = {};
+-	unsigned int destinationLength_[2] = {};
+ 	unsigned int sourceStride_[2] = {};
+-	unsigned int destinationStride_[2] = {};
+ };

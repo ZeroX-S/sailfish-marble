@@ -1,0 +1,21 @@
+--- a/gst/droidcamsrc/gstdroidcamsrc.c
++++ b/gst/droidcamsrc/gstdroidcamsrc.c
+@@ -2283,6 +2283,7 @@
+   }
+ 
+   gst_droidcamsrc_params_zoom_step (src->dev->params, 1.0f, &max_zoom);
++  GST_INFO_OBJECT (src, "camera %d maximum zoom %.2f", src->camera_device, max_zoom);
+   GST_OBJECT_LOCK (src);
+   src->max_zoom = max_zoom;
+   GST_OBJECT_UNLOCK (src);
+--- a/gst/droidcamsrc/gstdroidcamsrcphotography.c
++++ b/gst/droidcamsrc/gstdroidcamsrcphotography.c
+@@ -1338,6 +1338,8 @@
+     gint step = gst_droidcamsrc_params_zoom_step (src->dev->params, zoom, NULL);
+     gchar *value = g_strdup_printf ("%d", step);
+     ret = gst_droidcamsrc_set_and_apply (src, "zoom", value);
++    GST_DEBUG_OBJECT (src, "camera %d requested zoom %.2f index %d applied %d",
++        src->camera_device, zoom, step, ret);
+     g_free (value);
+   }
+   if (ret) {

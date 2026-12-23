@@ -1,0 +1,15 @@
+--- a/src/lib/nemothumbnailcache.cpp
++++ b/src/lib/nemothumbnailcache.cpp
+@@ -176,7 +176,11 @@
+ {
+     QFile fi(cachePath(thumbnailsCachePath, key));
+     QFileInfo info(fi);
+-    if (info.exists() && info.lastModified() >= QFileInfo(id).lastModified()) {
++    // A missing source has no valid mtime. Never return an orphaned
++    // preview as a successful request after the original was moved.
++    const QFileInfo source(id);
++    if (source.isFile() && source.isReadable() && source.lastModified().isValid()
++            && info.exists() && info.lastModified() >= source.lastModified()) {
+         if (fi.open(QIODevice::ReadOnly)) {
+             // cached file exists! hooray.
+             return fi.fileName();

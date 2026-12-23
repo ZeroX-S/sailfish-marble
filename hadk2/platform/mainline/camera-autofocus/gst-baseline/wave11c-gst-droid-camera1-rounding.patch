@@ -1,0 +1,36 @@
+--- a/gst/droidcamsrc/gstdroidcamsrcparams.c
++++ b/gst/droidcamsrc/gstdroidcamsrcparams.c
+@@ -483,6 +483,12 @@
+   const gchar *cursor = g_hash_table_lookup (params->params, "zoom-ratios");
+   gboolean has_ratios = cursor != NULL;
+   gdouble best = G_MAXDOUBLE;
++  /* Android 12.1 Camera1 adds 99 float increments before truncating the
++   * last displayed ratio, while its crop uses index * increment directly. */
++  const gint android_last_step = 99;
++  const gfloat android_increment = 3.0f / android_last_step;
++  gfloat android_ratio = 1.0f;
++  gboolean android_four_times = max_step == android_last_step;
+   for (gint i = 0; cursor && i <= max_step; ++i) {
+     gchar *end;
+     gint64 ratio = g_ascii_strtoll (cursor, &end, 10);
+@@ -492,6 +498,8 @@
+       break;
+     }
+ 
++    android_four_times &= ratio == (gint) (android_ratio * 100.0f);
++    android_ratio += android_increment;
+     gdouble difference = ratio / 100.0 - magnification;
+     difference = ABS (difference);
+     if (difference < best) {
+@@ -514,6 +522,11 @@
+   if (!has_ratios) {
+     limit = max_step + 1.0f;
+     step = (gint) CLAMP (magnification - 1.0f, 0.0f, (gfloat) max_step);
++  }
++  if (has_ratios && android_four_times) {
++    limit = 4.0f;
++    step = CLAMP ((gint) ((magnification - 1.0f) / android_increment + 0.5f),
++        0, android_last_step);
+   }
+   if (maximum)
+     *maximum = limit;

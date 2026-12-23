@@ -1,0 +1,324 @@
+--- a/drivers/net/ipa/gsi_trans.h
++++ b/drivers/net/ipa/gsi_trans.h
+@@ -205,6 +205,8 @@
+  *			     to complete
+  * @trans:	Transaction to commit
+  */
++int gsi_trans_commit_wait_timeout(struct gsi_trans *trans,
++				  unsigned long timeout_ms);
+ void gsi_trans_commit_wait(struct gsi_trans *trans);
+ 
+ /**
+--- a/drivers/net/ipa/gsi_trans.c
++++ b/drivers/net/ipa/gsi_trans.c
+@@ -611,9 +611,13 @@
+ 		gsi_trans_free(trans);
+ }
+ 
+-/* Commit a GSI transaction and wait for it to complete */
+-void gsi_trans_commit_wait(struct gsi_trans *trans)
+-{
++/* Commit a GSI transaction and wait with a bounded timeout */
++int gsi_trans_commit_wait_timeout(struct gsi_trans *trans,
++				  unsigned long timeout_ms)
++{
++	unsigned long timeout = msecs_to_jiffies(timeout_ms);
++	int ret = 0;
++
+ 	if (!trans->used_count)
+ 		goto out_trans_free;
+ 
+@@ -621,10 +625,23 @@
+ 
+ 	__gsi_trans_commit(trans, true);
+ 
+-	wait_for_completion(&trans->completion);
++	if (!wait_for_completion_timeout(&trans->completion, timeout)) {
++		dev_err(trans->gsi->dev,
++			"channel %u transaction timed out after %lu ms\n",
++			trans->channel_id, timeout_ms);
++		ret = -ETIMEDOUT;
++	}
+ 
+ out_trans_free:
+ 	gsi_trans_free(trans);
++
++	return ret;
++}
++
++/* Commit a GSI transaction and wait for it to complete (bounded) */
++void gsi_trans_commit_wait(struct gsi_trans *trans)
++{
++	(void)gsi_trans_commit_wait_timeout(trans, 5000);
+ }
+ 
+ /* Process the completion of a transaction; called while polling */
+--- a/drivers/net/ipa/gsi.h
++++ b/drivers/net/ipa/gsi.h
+@@ -220,6 +220,7 @@
+  * transactions and they will complete with their cancelled flag set.
+  */
+ void gsi_channel_reset(struct gsi *gsi, u32 channel_id, bool doorbell);
++int gsi_channel_recover(struct gsi *gsi, u32 channel_id);
+ 
+ /**
+  * gsi_suspend() - Prepare the GSI subsystem for suspend
+--- a/drivers/net/ipa/gsi.c
++++ b/drivers/net/ipa/gsi.c
+@@ -814,7 +814,11 @@
+ 	/* Get the last transaction, and wait for it to complete */
+ 	trans = gsi_channel_trans_last(channel);
+ 	if (trans) {
+-		wait_for_completion(&trans->completion);
++		if (!wait_for_completion_timeout(&trans->completion,
++						 msecs_to_jiffies(2000)))
++			dev_err(channel->gsi->dev,
++				"channel %u quiesce timed out\n",
++				gsi_channel_id(channel));
+ 		gsi_trans_free(trans);
+ 	}
+ }
+@@ -1029,6 +1033,25 @@
+ 	gsi_channel_trans_cancel_pending(channel);
+ 
+ 	mutex_unlock(&gsi->mutex);
++}
++
++/* Recover a stalled GSI channel after a timed-out transaction */
++int gsi_channel_recover(struct gsi *gsi, u32 channel_id)
++{
++	struct gsi_channel *channel = &gsi->channel[channel_id];
++	int ret;
++
++	(void)__gsi_channel_stop(channel, false);
++	gsi_irq_ieob_disable_one(gsi, channel->evt_ring_id);
++	napi_disable(&channel->napi);
++
++	gsi_channel_reset(gsi, channel_id, true);
++
++	ret = gsi_channel_start(gsi, channel_id);
++	if (!ret)
++		napi_schedule(&channel->napi);
++
++	return ret;
+ }
+ 
+ /* Stop a started channel for suspend */
+--- a/drivers/net/ipa/ipa_cmd.c
++++ b/drivers/net/ipa/ipa_cmd.c
+@@ -616,7 +616,9 @@
+ 
+ void ipa_cmd_pipeline_clear_wait(struct ipa *ipa)
+ {
+-	wait_for_completion(&ipa->completion);
++	if (!wait_for_completion_timeout(&ipa->completion,
++					 msecs_to_jiffies(2000)))
++		dev_err(ipa->dev, "pipeline clear timed out\n");
+ }
+ 
+ /* Allocate a transaction for the command TX endpoint */
+--- a/drivers/net/ipa/ipa_table.h
++++ b/drivers/net/ipa/ipa_table.h
+@@ -30,7 +30,7 @@
+  * @ipa:	IPA pointer
+  * @modem:	Whether to reset modem or AP entries
+  */
+-void ipa_table_reset(struct ipa *ipa, bool modem);
++int ipa_table_reset(struct ipa *ipa, bool modem);
+ 
+ /**
+  * ipa_table_hash_flush() - Synchronize hashed filter and route updates
+--- a/drivers/net/ipa/ipa_table.c
++++ b/drivers/net/ipa/ipa_table.c
+@@ -258,9 +258,7 @@
+ 		ipa_table_reset_add(trans, true, hashed, ipv6, endpoint_id, 1);
+ 	}
+ 
+-	gsi_trans_commit_wait(trans);
+-
+-	return 0;
++	return gsi_trans_commit_wait_timeout(trans, 2000);
+ }
+ 
+ /* Theoretically, each filter table could have more filter slots to
+@@ -321,12 +319,10 @@
+ 		ipa_table_reset_add(trans, false, true, true, first, count);
+ 	}
+ 
+-	gsi_trans_commit_wait(trans);
+-
+-	return 0;
+-}
+-
+-void ipa_table_reset(struct ipa *ipa, bool modem)
++	return gsi_trans_commit_wait_timeout(trans, 2000);
++}
++
++int ipa_table_reset(struct ipa *ipa, bool modem)
+ {
+ 	struct device *dev = ipa->dev;
+ 	const char *ee_name;
+@@ -334,16 +330,21 @@
+ 
+ 	ee_name = modem ? "modem" : "AP";
+ 
+-	/* Report errors, but reset filter and route tables */
++	/* Report errors, but abort immediately if the command channel timed out */
+ 	ret = ipa_filter_reset(ipa, modem);
+-	if (ret)
++	if (ret) {
+ 		dev_err(dev, "error %d resetting filter table for %s\n",
+ 				ret, ee_name);
++		if (ret == -ETIMEDOUT)
++			return ret;
++	}
+ 
+ 	ret = ipa_route_reset(ipa, modem);
+ 	if (ret)
+ 		dev_err(dev, "error %d resetting route table for %s\n",
+ 				ret, ee_name);
++
++	return ret;
+ }
+ 
+ int ipa_table_hash_flush(struct ipa *ipa)
+@@ -378,9 +379,7 @@
+ 
+ 	ipa_cmd_register_write_add(trans, reg_offset(reg), val, val, false);
+ 
+-	gsi_trans_commit_wait(trans);
+-
+-	return 0;
++	return gsi_trans_commit_wait_timeout(trans, 2000);
+ }
+ 
+ static void ipa_table_init_add(struct gsi_trans *trans, bool filter, bool ipv6)
+--- a/drivers/net/ipa/ipa_endpoint.c
++++ b/drivers/net/ipa/ipa_endpoint.c
+@@ -636,7 +636,8 @@
+ 
+ 	ipa_cmd_pipeline_clear_add(trans);
+ 
+-	gsi_trans_commit_wait(trans);
++	if (gsi_trans_commit_wait_timeout(trans, 2000))
++		return -ETIMEDOUT;
+ 
+ 	ipa_cmd_pipeline_clear_wait(ipa);
+ 
+--- a/drivers/net/ipa/ipa_mem.c
++++ b/drivers/net/ipa/ipa_mem.c
+@@ -432,9 +432,7 @@
+ 	ipa_mem_zero_region_add(trans, IPA_MEM_MODEM_PROC_CTX);
+ 	ipa_mem_zero_region_add(trans, IPA_MEM_MODEM);
+ 
+-	gsi_trans_commit_wait(trans);
+-
+-	return 0;
++	return gsi_trans_commit_wait_timeout(trans, 2000);
+ }
+ 
+ /**
+--- a/drivers/net/ipa/ipa.h
++++ b/drivers/net/ipa/ipa.h
+@@ -125,6 +125,7 @@
+ 	struct ipa_endpoint *name_map[IPA_ENDPOINT_COUNT];
+ 
+ 	bool setup_complete;
++	bool cmd_channel_stalled;
+ 
+ 	atomic_t modem_state;		/* enum ipa_modem_state */
+ 	struct net_device *modem_netdev;
+--- a/drivers/net/ipa/ipa_modem.c
++++ b/drivers/net/ipa/ipa_modem.c
+@@ -479,19 +479,33 @@
+ 		goto out_power_put;
+ 	}
+ 
++	ipa->cmd_channel_stalled = false;
++
+ 	ipa_endpoint_modem_pause_all(ipa, true);
+ 
+ 	ipa_endpoint_modem_hol_block_clear_all(ipa);
+ 
+-	ipa_table_reset(ipa, true);
+-
+-	ret = ipa_table_hash_flush(ipa);
+-	if (ret)
+-		dev_err(dev, "error %d flushing hash caches\n", ret);
+-
+-	ret = ipa_endpoint_modem_exception_reset_all(ipa);
+-	if (ret)
+-		dev_err(dev, "error %d resetting exception endpoint\n", ret);
++	ret = ipa_table_reset(ipa, true);
++	if (ret == -ETIMEDOUT) {
++		ipa->cmd_channel_stalled = true;
++		dev_err(dev, "modem crash table reset timed out; deferring recovery until modem offline\n");
++	} else {
++		ret = ipa_table_hash_flush(ipa);
++		if (ret) {
++			dev_err(dev, "error %d flushing hash caches\n", ret);
++			if (ret == -ETIMEDOUT)
++				ipa->cmd_channel_stalled = true;
++		}
++
++		if (!ipa->cmd_channel_stalled) {
++			ret = ipa_endpoint_modem_exception_reset_all(ipa);
++			if (ret) {
++				dev_err(dev, "error %d resetting exception endpoint\n", ret);
++				if (ret == -ETIMEDOUT)
++					ipa->cmd_channel_stalled = true;
++			}
++		}
++	}
+ 
+ 	ipa_endpoint_modem_pause_all(ipa, false);
+ 
+@@ -500,9 +514,14 @@
+ 		dev_err(dev, "error %d stopping modem\n", ret);
+ 
+ 	/* Now prepare for the next modem boot */
+-	ret = ipa_mem_zero_modem(ipa);
+-	if (ret)
+-		dev_err(dev, "error %d zeroing modem memory regions\n", ret);
++	if (!ipa->cmd_channel_stalled) {
++		ret = ipa_mem_zero_modem(ipa);
++		if (ret) {
++			dev_err(dev, "error %d zeroing modem memory regions\n", ret);
++			if (ret == -ETIMEDOUT)
++				ipa->cmd_channel_stalled = true;
++		}
++	}
+ 
+ out_power_put:
+ 	(void)pm_runtime_put_autosuspend(dev);
+@@ -535,6 +554,30 @@
+ 
+ 	case QCOM_SSR_AFTER_SHUTDOWN:
+ 		dev_info(dev, "received modem offline event\n");
++		if (ipa->setup_complete && ipa->cmd_channel_stalled) {
++			struct ipa_endpoint *cmd_ep =
++				ipa->name_map[IPA_ENDPOINT_AP_COMMAND_TX];
++			int ret = pm_runtime_get_sync(dev);
++
++			if (ret < 0) {
++				dev_err(dev, "error %d getting power for post-offline recovery\n", ret);
++				pm_runtime_put_noidle(dev);
++				break;
++			}
++			dev_warn(dev, "recovering stalled AP command channel %u after modem offline\n",
++				 cmd_ep->channel_id);
++			ret = gsi_channel_recover(&ipa->gsi, cmd_ep->channel_id);
++			if (ret) {
++				dev_err(dev, "error %d recovering command channel %u\n",
++					ret, cmd_ep->channel_id);
++			} else {
++				(void)ipa_table_reset(ipa, true);
++				(void)ipa_table_hash_flush(ipa);
++				(void)ipa_mem_zero_modem(ipa);
++			}
++			ipa->cmd_channel_stalled = false;
++			(void)pm_runtime_put_autosuspend(dev);
++		}
+ 		break;
+ 
+ 	default:

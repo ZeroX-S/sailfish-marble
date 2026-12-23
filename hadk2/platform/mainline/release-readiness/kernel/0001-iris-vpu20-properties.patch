@@ -1,0 +1,79 @@
+--- a/drivers/media/platform/qcom/iris/iris_hfi_gen2.c
++++ b/drivers/media/platform/qcom/iris/iris_hfi_gen2.c
+@@ -1137,6 +1137,20 @@
+ 	BUF_DPB,
+ };
+ 
++/* VPU 2.0 4v has no split OPB switch or AV1 partial-data buffer. */
++static const u32 sm8450_vdec_output_config_params[] = {
++	HFI_PROP_COLOR_FORMAT,
++	HFI_PROP_LINEAR_STRIDE_SCANLINE,
++	HFI_PROP_UBWC_STRIDE_SCANLINE,
++};
++
++static const u32 sm8450_dec_ip_int_buf_tbl[] = {
++	BUF_BIN,
++	BUF_COMV,
++	BUF_NON_COMV,
++	BUF_LINE,
++};
++
+ const struct iris_firmware_data iris_hfi_gen2_vpu2_data = {
+ 	.init_hfi_ops = iris_hfi_gen2_sys_ops_init,
+ 
+@@ -1164,9 +1178,9 @@
+ 	.dec_input_config_params_av1_size =
+ 		ARRAY_SIZE(sm8550_vdec_input_config_param_av1),
+ 	.dec_output_config_params =
+-		sm8550_vdec_output_config_params,
++		sm8450_vdec_output_config_params,
+ 	.dec_output_config_params_size =
+-		ARRAY_SIZE(sm8550_vdec_output_config_params),
++		ARRAY_SIZE(sm8450_vdec_output_config_params),
+ 
+ 	.enc_input_config_params =
+ 		sm8550_venc_input_config_params,
+@@ -1192,8 +1206,8 @@
+ 	.dec_output_prop_av1_size =
+ 		ARRAY_SIZE(sm8550_vdec_subscribe_output_properties_av1),
+ 
+-	.dec_ip_int_buf_tbl = sm8550_dec_ip_int_buf_tbl,
+-	.dec_ip_int_buf_tbl_size = ARRAY_SIZE(sm8550_dec_ip_int_buf_tbl),
++	.dec_ip_int_buf_tbl = sm8450_dec_ip_int_buf_tbl,
++	.dec_ip_int_buf_tbl_size = ARRAY_SIZE(sm8450_dec_ip_int_buf_tbl),
+ 	.dec_op_int_buf_tbl = sm8550_dec_op_int_buf_tbl,
+ 	.dec_op_int_buf_tbl_size = ARRAY_SIZE(sm8550_dec_op_int_buf_tbl),
+ 
+--- a/drivers/media/platform/qcom/iris/iris_hfi_gen2_command.c
++++ b/drivers/media/platform/qcom/iris/iris_hfi_gen2_command.c
+@@ -150,12 +150,30 @@
+ 	}
+ }
+ 
++static bool iris_vpu20_unused_dec_property(struct iris_inst *inst, u32 prop)
++{
++	if (inst->domain != DECODER ||
++	    inst->core->iris_firmware_data != &iris_hfi_gen2_vpu2_data)
++		return false;
++
++	/* VPU20 4v supports H.264, HEVC and VP9, not AV1. */
++	if (prop == HFI_PROP_AV1_DRAP_CONFIG || prop == HFI_PROP_AV1_OP_POINT)
++		return true;
++
++	/* The H.264 firmware takes the COMV buffers, but rejects the
++	 * separate count property. Leave the actual buffer queue intact.
++	 */
++	return inst->codec == V4L2_PIX_FMT_H264 && prop == HFI_PROP_COMV_BUFFER_COUNT;
++}
++
+ static int iris_hfi_gen2_session_set_property(struct iris_inst *inst, u32 packet_type, u32 flag,
+ 					      u32 plane, u32 payload_type, void *payload,
+ 					      u32 payload_size)
+ {
+ 	struct iris_inst_hfi_gen2 *inst_hfi_gen2 = to_iris_inst_hfi_gen2(inst);
+ 
++	if (iris_vpu20_unused_dec_property(inst, packet_type))
++		return 0;
+ 
+ 	iris_hfi_gen2_packet_session_property(inst,
+ 					      packet_type,

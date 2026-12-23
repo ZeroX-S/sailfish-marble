@@ -1,0 +1,42 @@
+diff --git a/src/pn54x_io.c b/src/pn54x_io.c
+index 64f11e6..7470425 100644
+--- a/src/pn54x_io.c
++++ b/src/pn54x_io.c
+@@ -512,7 +512,22 @@ pn54x_hal_io_write(
+             len = self->write_buf->len;
+         }
+ 
+-        if (write(self->fd, data, len) == len) {
++        gssize written = write(self->fd, data, len);
++
++        /*
++         * Marble's I2C controller can report an address NACK on the first
++         * transaction after the NFCC enters standby.
++         */
++        if (!g_strcmp0(self->dev, "/dev/nq-nci")) {
++            guint retry = 0;
++
++            while (written < 0 && errno == ENOTCONN && retry++ < 2) {
++                g_usleep(20000);
++                written = write(self->fd, data, len);
++            }
++        }
++
++        if (written == len) {
+             DUMP("%c %u byte(s)", DIR_OUT, (guint)len);
+             pn54x_dump_data(DIR_OUT, data, len);
+             if (callback) {
+diff --git a/src/pn54x_nfc_adapter.c b/src/pn54x_nfc_adapter.c
+index 7e385ea..0c4dada 100644
+--- a/src/pn54x_nfc_adapter.c
++++ b/src/pn54x_nfc_adapter.c
+@@ -149,7 +149,8 @@ pn54x_nfc_adapter_next_state_changed(
+ 
+     NCI_ADAPTER_CLASS(SUPER_CLASS)->next_state_changed(adapter);
+     if (nci->next_state != NCI_RFST_POLL_ACTIVE) {
+-        if (nci->next_state == NCI_STATE_ERROR && self->power_on) {
++        if (nci->next_state == NCI_STATE_ERROR &&
++            self->power_on && self->need_power) {
+             GDEBUG("Resetting the chip");
+             pn54x_io_set_power(self->io, FALSE);
+             pn54x_io_set_power(self->io, TRUE);

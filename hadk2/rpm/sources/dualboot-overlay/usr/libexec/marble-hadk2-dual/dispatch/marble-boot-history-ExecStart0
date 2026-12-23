@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+case "$(uname -r)" in
+  7.2.8) exec /usr/libexec/marble-boot-history/collect.sh "$@" ;;
+  7.2.8-marble-hadk2) exec /usr/libexec/marble-hadk2-dual/prod/marble-boot-history/collect.sh "$@" ;;
+  *) exit 64 ;;
+esac

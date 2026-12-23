@@ -1,0 +1,11 @@
+[Unit]
+Description=Marble native GT9764 lens attachment before camera discovery
+After=droid-hal-init.service
+Before=marble-halium-camera.service
+ConditionPathExists=/run/marble-hardware
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/marble-native-camera-focus/prepare
+RemainAfterExit=yes
+TimeoutStartSec=15s

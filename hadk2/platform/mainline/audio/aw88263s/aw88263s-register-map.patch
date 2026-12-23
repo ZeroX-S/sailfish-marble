@@ -1,0 +1,210 @@
+--- a/sound/soc/codecs/aw88261.c
++++ b/sound/soc/codecs/aw88261.c
+@@ -59,12 +59,24 @@
+ 	unsigned int volume = min(aw88261_marble_attenuation(aw_dev, value),
+ 				  (unsigned int)AW88261_MUTE_VOL);
+ 
++	if (aw_dev->chip_id == AW88263S_CHIP_ID) {
++		regmap_update_bits(aw_dev->regmap, AW88261_SYSCTRL2_REG,
++			AW88263S_VOL_MASK, DB_TO_REG_VAL(volume) << AW88263S_VOL_SHIFT);
++		return;
++	}
++
+ 	regmap_update_bits(aw_dev->regmap, AW88261_SYSCTRL2_REG,
+ 		~AW88261_VOL_MASK, DB_TO_REG_VAL(volume));
+ }
+ 
+ static void aw88261_dev_i2s_tx_enable(struct aw_device *aw_dev, bool flag)
+ {
++	if (aw_dev->chip_id == AW88263S_CHIP_ID) {
++		regmap_update_bits(aw_dev->regmap, AW88263S_I2SCFG1_REG,
++			AW88263S_I2STXEN_MASK, flag ? AW88263S_I2STXEN_MASK : 0);
++		return;
++	}
++
+ 	if (flag)
+ 		regmap_update_bits(aw_dev->regmap, AW88261_I2SCFG1_REG,
+ 			~AW88261_I2STXEN_MASK, AW88261_I2STXEN_ENABLE_VALUE);
+@@ -95,6 +107,16 @@
+ 
+ static void aw88261_dev_mute(struct aw_device *aw_dev, bool is_mute)
+ {
++	if (aw_dev->chip_id == AW88263S_CHIP_ID) {
++		if (is_mute)
++			aw88261_dev_set_volume(aw_dev, AW88261_MUTE_VOL);
++		regmap_update_bits(aw_dev->regmap, AW88261_SYSCTRL2_REG,
++			AW88263S_HMUTE_MASK, is_mute ? AW88263S_HMUTE_MASK : 0);
++		if (!is_mute)
++			aw88261_dev_set_volume(aw_dev, aw_dev->volume_desc.ctl_volume);
++		return;
++	}
++
+ 	if (is_mute) {
+ 		aw88261_dev_set_volume(aw_dev, AW88261_MUTE_VOL);
+ 		regmap_update_bits(aw_dev->regmap, AW88261_SYSCTRL_REG,
+@@ -256,6 +278,10 @@
+ 
+ static void aw88261_dev_uls_hmute(struct aw_device *aw_dev, bool uls_hmute)
+ {
++	/* On AW88263S this bit belongs to the speaker gain field. */
++	if (aw_dev->chip_id == AW88263S_CHIP_ID)
++		return;
++
+ 	if (uls_hmute)
+ 		regmap_update_bits(aw_dev->regmap, AW88261_SYSCTRL_REG,
+ 				~AW88261_ULS_HMUTE_MASK,
+@@ -347,6 +373,27 @@
+ 	return ret;
+ }
+ 
++static int aw88263s_dev_set_vcalb(struct aw_device *aw_dev)
++{
++	unsigned int current_trim, voltage_trim;
++	int icalk, vcalk, ret;
++
++	ret = regmap_read(aw_dev->regmap, AW88263S_EFRM1_REG, &current_trim);
++	if (ret)
++		return ret;
++	ret = regmap_read(aw_dev->regmap, AW88263S_EFRH_REG, &voltage_trim);
++	if (ret)
++		return ret;
++
++	icalk = 1000 + sign_extend32(current_trim & AW88263S_EF_CAL_MASK, 9);
++	vcalk = 1000 + sign_extend32(voltage_trim & AW88263S_EF_CAL_MASK, 9);
++	if (icalk <= 0 || vcalk <= 0)
++		return -EINVAL;
++
++	return regmap_write(aw_dev->regmap, AW88263S_VTMCTRL3_REG,
++			   (1U << 13) * icalk / vcalk);
++}
++
+ static int aw88261_dev_set_vcalb(struct aw_device *aw_dev)
+ {
+ 	int16_t icalk_val, vcalk_val;
+@@ -354,6 +401,9 @@
+ 	u32 reg_val;
+ 	int ret;
+ 
++	if (aw_dev->chip_id == AW88263S_CHIP_ID)
++		return aw88263s_dev_set_vcalb(aw_dev);
++
+ 	ret = aw88261_dev_get_icalk(aw_dev, &icalk_val);
+ 	if (ret)
+ 		return ret;
+@@ -382,7 +432,7 @@
+ {
+ 	struct aw_device *aw_dev = aw88261->aw_pa;
+ 	struct aw_volume_desc *vol_desc = &aw_dev->volume_desc;
+-	unsigned int read_val, efcheck_val, read_vol;
++	unsigned int read_val, efcheck_val, read_vol, preserve;
+ 	int data_len, i, ret;
+ 	int16_t *reg_data;
+ 	u16 reg_val;
+@@ -396,7 +446,7 @@
+ 	reg_data = (int16_t *)data;
+ 	data_len = len >> 1;
+ 
+-	if (data_len & 0x1) {
++	if (len % 4 || data_len < 2) {
+ 		dev_err(aw_dev->dev, "data len:%d unsupported",	data_len);
+ 		return -EINVAL;
+ 	}
+@@ -411,15 +461,19 @@
+ 			if (ret)
+ 				break;
+ 
+-			/* keep all three bits from current hw status */
+-			read_val &= (~AW88261_AMPPD_MASK) | (~AW88261_PWDN_MASK) |
+-								(~AW88261_HMUTE_MASK);
+-			reg_val &= (AW88261_AMPPD_MASK & AW88261_PWDN_MASK & AW88261_HMUTE_MASK);
++			/* AW88263S has HMUTE in SYSCTRL2, not SYSCTRL. */
++			preserve = (~AW88261_AMPPD_MASK) | (~AW88261_PWDN_MASK);
++			if (aw_dev->chip_id != AW88263S_CHIP_ID)
++				preserve |= ~AW88261_HMUTE_MASK;
++			read_val &= preserve;
++			reg_val &= ~preserve;
+ 			reg_val |= read_val;
+ 
+-			/* enable uls hmute */
+-			reg_val &= AW88261_ULS_HMUTE_MASK;
+-			reg_val |= AW88261_ULS_HMUTE_ENABLE_VALUE;
++			if (aw_dev->chip_id != AW88263S_CHIP_ID) {
++				/* enable uls hmute */
++				reg_val &= AW88261_ULS_HMUTE_MASK;
++				reg_val |= AW88261_ULS_HMUTE_ENABLE_VALUE;
++			}
+ 		}
+ 
+ 		if (reg_addr == AW88261_DBGCTRL_REG) {
+@@ -438,19 +492,29 @@
+ 		}
+ 
+ 		if (reg_addr == AW88261_SYSCTRL2_REG) {
+-			read_vol = (reg_val & (~AW88261_VOL_MASK)) >>
+-				AW88261_VOL_START_BIT;
++			if (aw_dev->chip_id == AW88263S_CHIP_ID) {
++				read_vol = (reg_val & AW88263S_VOL_MASK) >> AW88263S_VOL_SHIFT;
++				/* Keep the real hardware mute set throughout profile loading. */
++				reg_val |= AW88263S_HMUTE_MASK;
++			} else {
++				read_vol = (reg_val & (~AW88261_VOL_MASK)) >>
++					AW88261_VOL_START_BIT;
++			}
+ 			aw_dev->volume_desc.init_volume =
+ 				REG_VAL_TO_DB(read_vol);
+ 		}
+ 
+-		if (reg_addr == AW88261_VSNTM1_REG)
++		if (reg_addr == (aw_dev->chip_id == AW88263S_CHIP_ID ?
++				AW88263S_VTMCTRL3_REG : AW88261_VSNTM1_REG))
+ 			continue;
+ 
+ 		ret = regmap_write(aw_dev->regmap, reg_addr, reg_val);
+ 		if (ret)
+ 			break;
+ 	}
++
++	if (ret)
++		return ret;
+ 
+ 	ret = aw88261_dev_set_vcalb(aw_dev);
+ 	if (ret)
+@@ -1156,6 +1220,12 @@
+ 	u16 temh, teml, tem;
+ 	int ret;
+ 
++	/* The AW88261 efuse/boost force sequence does not apply to 0x2032. */
++	if (aw88261->aw_pa->chip_id == AW88263S_CHIP_ID) {
++		aw88261->frcset_en = AW88261_FRCSET_DISABLE;
++		return 0;
++	}
++
+ 	ret = regmap_read(aw88261->regmap, AW88261_EFRH3_REG, &reg_val);
+ 	if (ret)
+ 		return ret;
+@@ -1449,4 +1519,4 @@
+ MODULE_DESCRIPTION("ASoC AW88261 Smart PA Driver");
+ MODULE_LICENSE("GPL v2");
+ 
+-MODULE_VERSION("r56");
++MODULE_VERSION("r56.aw88263s1");
+--- a/sound/soc/codecs/aw88261.h
++++ b/sound/soc/codecs/aw88261.h
+@@ -259,6 +259,17 @@
+ #define AW88261_CTL_MAX_VOL		(AW88261_MUTE_VOL / 2)
+ #define AW88261_CTL_DEFAULT_VOL		(AW88261_CTL_MAX_VOL / 2)
+ 
++/* AW88263S (0x2032) has a different control register layout. */
++#define AW88263S_VOL_SHIFT		6
++#define AW88263S_VOL_MASK			GENMASK(15, 6)
++#define AW88263S_HMUTE_MASK		BIT(4)
++#define AW88263S_I2SCFG1_REG		0x07
++#define AW88263S_I2STXEN_MASK		BIT(0)
++#define AW88263S_VTMCTRL3_REG		0x56
++#define AW88263S_EFRH_REG			0x78
++#define AW88263S_EFRM1_REG		0x7a
++#define AW88263S_EF_CAL_MASK		GENMASK(9, 0)
++
+ #define AW88261_I2STXEN_START_BIT	(6)
+ #define AW88261_I2STXEN_BITS_LEN	(1)
+ #define AW88261_I2STXEN_MASK		\

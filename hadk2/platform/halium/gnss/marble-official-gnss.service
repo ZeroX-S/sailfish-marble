@@ -1,0 +1,19 @@
+[Unit]
+Description=Marble private Qualcomm GNSS backend for stock GeoClue
+BindsTo=droid-hal-init.service
+PartOf=droid-hal-init.service
+After=droid-hal-init.service marble-halium-modem.service
+StartLimitInterval=60
+StartLimitBurst=2
+
+[Service]
+Type=notify
+NotifyAccess=all
+ExecStart=/usr/libexec/marble-official/gnss/start-gnss.sh
+TimeoutStartSec=60
+TimeoutStopSec=12
+KillMode=mixed
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

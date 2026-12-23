@@ -1,0 +1,223 @@
+--- a/aw88261.c
++++ b/aw88261.c
+@@ -9,6 +9,7 @@
+ //
+ 
+ #include <linux/i2c.h>
++#include <linux/moduleparam.h>
+ #include <linux/firmware.h>
+ #include <linux/bitops.h>
+ #include <linux/of.h>
+@@ -419,6 +420,58 @@
+ 	return ret;
+ }
+ 
++static int aw88261_dev_get_prof_name(struct aw_device *aw_dev, int index, char **prof_name)
++{
++	struct aw_prof_info *prof_info = &aw_dev->prof_info;
++	struct aw_prof_desc *prof_desc;
++
++	if ((index >= aw_dev->prof_info.count) || (index < 0)) {
++		dev_err(aw_dev->dev, "index[%d] overflow count[%d]",
++			index, aw_dev->prof_info.count);
++		return -EINVAL;
++	}
++
++	prof_desc = &aw_dev->prof_info.prof_desc[index];
++
++	if (!prof_info->prof_name_list || !prof_info->prof_name_list[prof_desc->id])
++		return -EINVAL;
++
++	*prof_name = prof_info->prof_name_list[prof_desc->id];
++
++	return 0;
++}
++
++/* AW88263S SYSCTRL[15] controls the ultrasonic input only.  The normal
++ * left channel stays on slot zero.  The r56 speaker BE has slots 0 and 1
++ * active, while the top Music profile selects slot 2 for its auxiliary RX.
++ */
++static bool marble_top_legacy = true;
++module_param(marble_top_legacy, bool, 0600);
++MODULE_PARM_DESC(marble_top_legacy, "Legacy ultrasonic input on next top Music media start");
++
++static bool aw88263s_match_top_music(struct aw88261 *aw, const void *data,
++				    unsigned int len)
++{
++	/* Raw ACF register/value pairs, little endian. */
++	static const u8 prefix[] = {
++		0x03, 0, 0xff, 0xff, 0x04, 0, 0x40, 0xb4,
++		0x05, 0, 0xa9, 0x05, 0x06, 0, 0xe9, 0x94,
++		0x07, 0, 0x7d, 0x00, 0x08, 0, 0x68, 0x21,
++	};
++	struct aw_device *dev = aw->aw_pa;
++	char *name;
++
++	if (!aw->media_legacy_request || dev->chip_id != AW88263S_CHIP_ID ||
++	    dev->channel != 0 || dev->prof_index != 0 || !aw->phase_sync ||
++	    !aw->keep_fw_i2s || !of_machine_is_compatible("xiaomi,marble") ||
++	    strcmp(dev_name(dev->dev), "0-0034") || len != 44 * 4 ||
++	    memcmp(data, prefix, sizeof(prefix)))
++		return false;
++
++	return !aw88261_dev_get_prof_name(dev, dev->prof_index, &name) &&
++		!strcmp(name, "Music");
++}
++
+ static int aw88261_dev_reg_update(struct aw88261 *aw88261,
+ 					unsigned char *data, unsigned int len)
+ {
+@@ -429,6 +482,7 @@
+ 	int16_t *reg_data;
+ 	u16 reg_val;
+ 	u8 reg_addr;
++	bool legacy;
+ 
+ 	if (!len || !data) {
+ 		dev_err(aw_dev->dev, "reg data is null or len is 0");
+@@ -443,9 +497,12 @@
+ 		return -EINVAL;
+ 	}
+ 
++	legacy = aw88263s_match_top_music(aw88261, data, len);
+ 	for (i = 0; i < data_len; i += 2) {
+ 		reg_addr = reg_data[i];
+ 		reg_val = reg_data[i + 1];
++		if (legacy && i == 2 && reg_addr == AW88261_SYSCTRL_REG)
++			reg_val &= AW_PID_2032_ULS_MODE_MASK;
+ 
+ 
+         if (aw_dev->chip_id == AW88263S_CHIP_ID && reg_addr == AW88261_SYSINTM_REG) {
+@@ -536,7 +593,10 @@
+         if (ret) return ret;
+         vol_desc->init_volume = read_vol;
+         vol_desc->ctl_volume = read_vol;
+-        return aw88263s_v9_volume_set(aw_dev, vol_desc->mute_volume);
++        ret = aw88263s_v9_volume_set(aw_dev, vol_desc->mute_volume);
++        if (!ret)
++            aw88261->media_legacy_applied = legacy;
++        return ret;
+     }
+ 
+ 	if (aw_dev->prof_cur != aw_dev->prof_index &&
+@@ -545,27 +605,6 @@
+ 
+ 	/* keep min volume and propagate a failed final mute-volume write */
+ 	return aw88261_dev_set_volume(aw_dev, vol_desc->mute_volume);
+-}
+-
+-static int aw88261_dev_get_prof_name(struct aw_device *aw_dev, int index, char **prof_name)
+-{
+-	struct aw_prof_info *prof_info = &aw_dev->prof_info;
+-	struct aw_prof_desc *prof_desc;
+-
+-	if ((index >= aw_dev->prof_info.count) || (index < 0)) {
+-		dev_err(aw_dev->dev, "index[%d] overflow count[%d]",
+-			index, aw_dev->prof_info.count);
+-		return -EINVAL;
+-	}
+-
+-	prof_desc = &aw_dev->prof_info.prof_desc[index];
+-
+-	if (!prof_info->prof_name_list || !prof_info->prof_name_list[prof_desc->id])
+-		return -EINVAL;
+-
+-	*prof_name = prof_info->prof_name_list[prof_desc->id];
+-
+-	return 0;
+ }
+ 
+ static int aw88261_dev_get_prof_data(struct aw_device *aw_dev, int index,
+@@ -1698,4 +1737,4 @@
+ MODULE_DESCRIPTION("ASoC AW88261 Smart PA Driver");
+ MODULE_LICENSE("GPL v2");
+ 
+-MODULE_VERSION("r56.aw88263s4-v9");
++MODULE_VERSION("r56.aw88263s5-uls");
+--- a/aw88261.h
++++ b/aw88261.h
+@@ -621,6 +621,9 @@
+ 	bool stream_muted;
+ 	bool suspended;
+ 	bool profile_dirty;
++	/* Serialized by lock. Only the synchronous media trigger sets request. */
++	bool media_legacy_request;
++	bool media_legacy_applied;
+ 	enum aw88263s_power_state power_state;
+ 	unsigned long start_deadline;
+ 	unsigned int generation;
+--- a/aw88263s-lifecycle.h
++++ b/aw88263s-lifecycle.h
+@@ -184,7 +184,12 @@
+     WRITE_ONCE(aw->playback_triggered, true);
+     cancel_delayed_work_sync(&aw->start_work);
+     mutex_lock(&aw->lock);
++    /* Only this call is reached through aw88263s_sync_media_start().
++     * Keep one selection for the entire bounded retry loop.
++     */
++    aw->media_legacy_request = READ_ONCE(marble_top_legacy);
+     ret = aw88263s_start_requested(aw) ? aw88263s_start_locked(aw) : 0;
++    aw->media_legacy_request = false;
+     if (ret) {
+         aw88263s_power_down_locked(aw);
+         aw->profile_dirty = true;
+--- a/aw88263s-v9-registers.h
++++ b/aw88263s-v9-registers.h
+@@ -104,14 +104,22 @@
+ 	return ret ? ret : aw88263s_v9_fade_in(dev);
+ }
+ 
++/* SYSINT is read-to-clear. Reuse the original pair of reads exactly. */
++static int aw88263s_v9_read_pair(struct aw_device *dev, unsigned int *first,
++				 unsigned int *second)
++{
++	int ret = regmap_read(dev->regmap, AW88261_SYSINT_REG, first);
++
++	if (ret)
++		return ret;
++	return regmap_read(dev->regmap, AW88261_SYSINT_REG, second);
++}
++
+ static int aw88263s_v9_clear_interrupts(struct aw_device *dev)
+ {
+ 	unsigned int ignored;
+-	int ret = regmap_read(dev->regmap, AW88261_SYSINT_REG, &ignored);
+-
+-	if (ret)
+-		return ret;
+-	return regmap_read(dev->regmap, AW88261_SYSINT_REG, &ignored);
++
++	return aw88263s_v9_read_pair(dev, &ignored, &ignored);
+ }
+ 
+ static int aw88263s_v9_mode1_pll(struct aw_device *dev)
+@@ -271,13 +279,15 @@
+ static int aw88263s_v9_stop_transaction(struct aw88261 *aw)
+ {
+ 	struct aw_device *dev = aw->aw_pa;
+-	int first = 0, ret;
++	unsigned int flags = 0, next = 0;
++	int first = 0, ret, read_rc;
+ 
+ 	if (dev->status == AW88261_DEV_PW_OFF)
+ 		return 0;
+ 	dev->status = AW88261_DEV_PW_OFF;
+ #define V9_STOP(call) do { ret = (call); if (!first) first = ret; } while (0)
+-	V9_STOP(aw88263s_v9_clear_interrupts(dev));
++	read_rc = aw88263s_v9_read_pair(dev, &flags, &next);
++	first = read_rc;
+ 	V9_STOP(aw88263s_v9_mask(aw, false));
+ 	V9_STOP(aw88263s_v9_mute(dev, true));
+ 	V9_STOP(aw88263s_v9_tx(aw, false));
+@@ -286,6 +296,11 @@
+ 	V9_STOP(aw88263s_v9_update(dev, AW88261_SYSCTRL_REG, BIT(0), BIT(0)));
+ #undef V9_STOP
+ 	aw->power_state = AW88263S_OFF;
++	if (aw->generation)
++		dev_info(dev->dev,
++			 "marble_aw_stop|channel=%u|generation=%u|legacy=%u|read_rc=%d|sysint=0x%04x|second=0x%04x|stop_rc=%d\n",
++			 dev->channel, aw->generation, aw->media_legacy_applied,
++			 read_rc, flags, next, first);
+ 	return first;
+ }
+ 

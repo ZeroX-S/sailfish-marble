@@ -1,0 +1,18 @@
+[Unit]
+Description=Prepare the verified Marble GPU devices and Halium display mounts
+DefaultDependencies=no
+Requires=mount-android.service
+After=mount-android.service
+Before=droid-hal-init.service shutdown.target
+PartOf=droid-hal-init.service
+Conflicts=shutdown.target
+ConditionPathExists=/marble-net/sidecar-root
+ConditionPathExists=/var/lib/marble-halium/hwc2/assets/libsdedrm.so
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/marble-halium-hwc2/prepare-sidecar-hwc2-lxc.sh start
+ExecStop=/usr/libexec/marble-halium-hwc2/prepare-sidecar-hwc2-lxc.sh stop
+TimeoutStartSec=95
+TimeoutStopSec=20

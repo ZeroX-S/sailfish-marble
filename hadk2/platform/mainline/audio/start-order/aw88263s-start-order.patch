@@ -1,0 +1,118 @@
+--- a/sound/soc/codecs/aw88261.c
++++ b/sound/soc/codecs/aw88261.c
+@@ -17,6 +17,7 @@
+ #include <linux/regulator/consumer.h>
+ #include <linux/workqueue.h>
+ #include <sound/soc.h>
++#include <sound/soc-dpcm.h>
+ #include <sound/pcm_params.h>
+ #include <sound/tlv.h>
+ #include "aw88261.h"
+@@ -773,6 +774,31 @@
+ 	return aw88263s_mute_stream(aw, mute);
+ }
+ 
++/* Only the ordinary Marble media FE has the matching BE-before-FE order. */
++static bool aw88263s_sync_media_start(struct snd_pcm_substream *substream)
++{
++	struct snd_soc_pcm_runtime *be = snd_soc_substream_to_rtd(substream);
++	struct snd_soc_dpcm *dpcm;
++
++	if (!of_machine_is_compatible("xiaomi,marble") ||
++	    substream->stream != SNDRV_PCM_STREAM_PLAYBACK)
++		return false;
++	for_each_dpcm_fe(be, substream->stream, dpcm) {
++		struct snd_soc_dai_link *link = dpcm->fe->dai_link;
++		struct snd_pcm_substream *fe;
++
++		if (!link->dynamic || link->no_pcm || link->id != 0)
++			continue;
++		/* A connected but idle media FE must not select a voice trigger. */
++		if (dpcm->fe->dpcm[substream->stream].runtime_update != SND_SOC_DPCM_UPDATE_FE)
++			continue;
++		fe = snd_soc_dpcm_get_substream(dpcm->fe, substream->stream);
++		if (fe && fe->runtime == substream->runtime)
++			return true;
++	}
++	return false;
++}
++
+ static int aw88261_trigger(struct snd_pcm_substream *substream, int cmd,
+ 			   struct snd_soc_dai *dai)
+ {
+@@ -781,6 +807,11 @@
+ 	if (substream->stream == SNDRV_PCM_STREAM_CAPTURE ||
+ 	    aw->aw_pa->chip_id != AW88263S_CHIP_ID)
+ 		return 0;
++	if (cmd == SNDRV_PCM_TRIGGER_START && aw88263s_sync_media_start(substream)) {
++		if (!substream->pcm->nonatomic)
++			return -EWOULDBLOCK;
++		return aw88263s_start_sync(aw);
++	}
+ 	return aw88263s_trigger(aw, cmd);
+ }
+ 
+@@ -1618,4 +1649,4 @@
+ MODULE_DESCRIPTION("ASoC AW88261 Smart PA Driver");
+ MODULE_LICENSE("GPL v2");
+ 
+-MODULE_VERSION("r56.aw88263s2");
++MODULE_VERSION("r56.aw88263s3");
+--- a/sound/soc/codecs/aw88263s-lifecycle.h
++++ b/sound/soc/codecs/aw88263s-lifecycle.h
+@@ -308,6 +308,55 @@
+ 	}
+ }
+ 
++/*
++ * Marble's ordinary media BE is started before its FE submits PCM. Its
++ * nonatomic trigger can wait here, like the vendor/PAL startup path, so
++ * deferred work can never expose a partially started short sound.
++ */
++static int aw88263s_start_sync(struct aw88261 *aw)
++{
++	int ret;
++
++	ret = aw88263s_trigger(aw, SNDRV_PCM_TRIGGER_START);
++	if (ret)
++		return ret;
++	cancel_delayed_work_sync(&aw->start_work);
++	mutex_lock(&aw->lock);
++	/* A deliberately disabled route retains its intent for a later DAPM on. */
++	if (!aw88263s_start_requested(aw)) {
++		ret = 0;
++		goto out;
++	}
++
++	for (;;) {
++		if (!aw88263s_start_requested(aw)) {
++			ret = -ECANCELED;
++			break;
++		}
++		if (time_after_eq(jiffies, aw->start_deadline)) {
++			ret = -ETIMEDOUT;
++			break;
++		}
++		aw->start_attempts++;
++		ret = aw88263s_start_locked(aw);
++		if (ret != -EAGAIN)
++			break;
++		usleep_range(AW88263S_CLOCK_POLL_MS * 1000,
++			     AW88263S_CLOCK_POLL_MS * 1000 + 50);
++	}
++	if (ret) {
++		aw88263s_power_down_locked(aw);
++		aw->profile_dirty = true;
++		if (ret != -ECANCELED)
++			aw->power_state = AW88263S_FAULT;
++		dev_err(aw->aw_pa->dev, "lifecycle synchronous start failed: %d, gen=%u\n",
++			ret, aw->generation);
++	}
++out:
++	mutex_unlock(&aw->lock);
++	return ret;
++}
++
+ static int aw88263s_component_suspend(struct aw88261 *aw)
+ {
+ 	/* ASoC only calls this for a component whose active paths permit suspend. */

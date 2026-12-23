@@ -1,0 +1,95 @@
+#!/bin/busybox sh
+# Marble hadk2, early init. Only the selected PV may be activated. Route
+# pre-handoff failures back to the existing key-only RAM recovery.
+set -eu
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+bb() { /bin/busybox "$@"; }
+bb mount -t devtmpfs devtmpfs /dev
+bb mount -t proc proc /proc
+bb mount -t sysfs sysfs /sys
+bb mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /run
+pv=/dev/sda33
+uevent=/sys/class/block/sda33/uevent
+root=/dev/mapper/sailfish-root
+clkscale=/sys/bus/platform/devices/1d84000.ufshc/clkscale_enable
+identified=0
+protect_device(){
+    if ! bb blockdev --setro "$1" || [ "$(bb blockdev --getro "$1")" != 1 ];then
+        printf '<3>marble-lvm2: block protection failed %s\n' "$1" >/dev/kmsg
+        printf '%s\n' "$1" >> /run/marble-protection-failed
+    fi
+}
+rescue(){
+    reason=$1
+    # No UI, formatting, automatic repair or fallback partition selection.
+    printf '<3>marble-lvm2: %s\n' "$reason" > /dev/kmsg
+    printf '%s\n' "$reason" > /run/marble-recovery-reason
+    if bb grep -q ' /sysroot ' /proc/mounts;then
+        bb umount /sysroot || bb mount -o remount,ro /sysroot || :
+    fi
+    if [ "$identified" = 1 ];then
+        # vgchange also activates home and any retained system volume.
+        # Protect each direct mapping on the identified PV independently.
+        # Use devtmpfs names even if vgmknodes did not create the aliases.
+        for node in /sys/block/dm-*;do
+            [ -e "$node/slaves/sda33" ] || continue
+            protect_device "/dev/${node##*/}"
+        done
+        [ ! -b "$root" ] || protect_device "$root"
+        protect_device "$pv"
+    fi
+    exec /bin/busybox sh /recovery "$reason"
+}
+scale_off(){
+    [ ! -w "$clkscale" ] || printf '0\n' > "$clkscale" || rescue ufs-clkscale
+}
+scale_off
+attempt=0
+until [ -b "$pv" ] && [ -r "$uevent" ];do
+    attempt=$((attempt + 1))
+    [ "$attempt" -lt 60 ] || rescue userdata-not-found
+    bb sleep 1
+done
+bb grep -Fxq PARTNAME=userdata "$uevent" || rescue userdata-partname-mismatch
+identified=1
+scale_off
+# A recovery path cannot depend on an unbounded LVM command completing.
+bb timeout -k 2 20 /bin/lvm vgchange -ay --devices "$pv" sailfish || rescue lvm-activation
+bb timeout -k 2 12 /bin/lvm vgmknodes --devices "$pv" sailfish || rescue lvm-nodes
+[ -b "$root" ] || rescue root-lv-missing
+# Inspect only the expected root. Avoid journal replay on a rejected FS.
+bb mount -t ext4 -o ro,noload,nosuid,nodev,noexec "$root" /sysroot || rescue root-inspection
+validate_root(){
+    init=/usr/lib/systemd/systemd
+    [ -f "/sysroot$init" ] && [ ! -L "/sysroot$init" ] || rescue systemd-missing
+    # noexec would make test -x fail. Read permissions from the inode instead.
+    mode=$(bb stat -c %a "/sysroot$init") || rescue systemd-mode
+    [ "$((0$mode & 0111))" -ne 0 ] || rescue systemd-not-executable
+    os=/sysroot/etc/sailfish-release
+    [ -f "$os" ] && [ ! -L "$os" ] && bb grep -Fxq ID=sailfishos "$os" || rescue root-identity
+    bb grep -Fxq VERSION_ID=5.3.0.26 "$os" || rescue root-release
+    version=$(bb uname -r)
+    [ "$version" = 7.2.8-marble-hadk2 ] || rescue kernel-release
+    dep=/sysroot/lib/modules/$version/modules.dep
+    [ -f "$dep" ] && [ -s "$dep" ] && [ ! -L "$dep" ] || rescue root-abi
+    # Pin the two release executables and the candidate's module index.
+    # On an intentional upgrade this image and its pins must be rebuilt together.
+    printf '%s  %s\n' 9216fbd353e6d3c06af0aad313a316b71925c03292738c3ed7299970c47356df "$dep" |bb sha256sum -s -c - || rescue root-abi-digest
+    printf '%s  %s\n' 5c12b61c2395fa7e6b060b15c36a398b6a95216291c4f6f5c9151343cc3da943 "/sysroot$init" |bb sha256sum -s -c - || rescue systemd-digest
+    [ -f /sysroot/lib/ld-linux-aarch64.so.1 ] && [ ! -L /sysroot/lib/ld-linux-aarch64.so.1 ] || rescue loader-missing
+    printf '%s  %s\n' 83add66d202ed35692e204cdeaccecc4cff9b05e1c1828eeeb0e65216ecddc0b /sysroot/lib/ld-linux-aarch64.so.1 |bb sha256sum -s -c - || rescue loader-digest
+}
+validate_root
+bb umount /sysroot || rescue root-inspection-umount
+bb mount -t ext4 -o rw,noatime "$root" /sysroot || rescue root-mount
+# Revalidate after any ext4 journal replay and before switch_root.
+validate_root
+[ -x "/sysroot$init" ] || rescue systemd-not-executable
+for fs in dev proc sys run;do
+    [ -d "/sysroot/$fs" ] && [ ! -L "/sysroot/$fs" ] || rescue missing-mountpoint
+done
+bb touch /run/marble-hardware
+for fs in dev proc sys run;do
+    bb mount -o move "/$fs" "/sysroot/$fs"
+done
+exec /bin/busybox switch_root /sysroot "$init"

@@ -1,0 +1,8 @@
+[Unit]
+Description=Read-only Marble Halium peripheral check for %i
+ConditionPathExists=/run/marble-halium-dedicated-kernel
+
+[Service]
+Type=oneshot
+TimeoutStartSec=20s
+ExecStart=/usr/libexec/marble-halium-peripherals/probe.sh %i

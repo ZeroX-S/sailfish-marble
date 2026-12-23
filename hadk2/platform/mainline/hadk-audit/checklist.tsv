@@ -1,0 +1,26 @@
+line	item	result	evidence	detail
+39	DSME 温度接口	异常	missing.log	电池、核心和表面温度都返回 -9999。qcom-battmgr-bat 读到 242，热区为 24200，均对应 24.2°C。未发现 DSME 温度配置。
+48	MCE 内存压力	异常	hadk-items.log	接口返回 unknown。无 /dev/memnotify 和旧 cgroup v1 事件入口。内核 PSI 可读，MCE 尚未给出有效级别。
+55	硬件看门狗	异常	system.log	支持框架和 QCOM_WDT 模块，未开启 NOWAYOUT，未发现 /dev/watchdog。没有触发故障重启。
+64	USB 连接与充电检测	部分	hadk-items.log	usb-moded 运行，当前为 charging_only，MCE 检测充电。未切换 PC 传输模式。
+66	USB 工厂诊断	可选未测	system.log	本轮未启用工厂诊断。
+69	USB gadget 与 MTP	部分	stack.log	已安装 buteo-mtp，内核包含 FunctionFS。没有进行 PC 端文件往返。
+72	SSU 设备与版本一致性	通过	stack.log	两个接口的型号、品牌、发行跟踪值、flavour 与 domain 一致。latest 是更新跟踪值，系统实际为 5.3.0.26。
+75	振动驱动	通过	hw-feature-sources.log	SPMI 触觉设备已绑定，已有实体反馈记录。本轮未主动触发振动。
+78	整机挂起	未验证	hadk-items.log	内核可选 s2idle、deep，当前选择 deep，成功与失败均为 0，未进入已验证的整机休眠。
+82	IPHB 计划唤醒	未验证	final-state.log	timed 和 IPHB socket 存在，未做挂起后的定时唤醒。
+85	音量键策略与组合键	部分	profile.log	输入节点与按键声明存在，未验证息屏音量策略和双键截图。按用户要求保留音频版本。
+89	电源键策略	部分	hw-feature-sources.log	实体电源键驱动存在，未做长按菜单、误双击及强制关机验证。
+95	休眠中的距离感应	未验证	sensor-awake.log	亮屏有新样本，无法外推至整机挂起。
+98	环境光	异常	sensor-chain.log	两轮亮屏遮放时原始光照均零回调，环境光等级均只有零时间戳，SensorFW 查询为 (0,0)。
+103	指示灯	待定	system.log	仅见白色闪光灯，未确认本机是否有独立通知灯。不能将闪光灯当作通知灯。
+107	通话距离灭屏	未验证	sensor-live2.log	普通传感器有数据，未拨号或进行通话中的遮挡测试。
+110	CSD 设备与测试集	异常	device-gaps.log	发现硬件声明不完整，未找到 csd 命令。隔离试装后可识别 22 项，尚未验证工厂及老化测试集。
+116	引导设置和槽位	部分	final-state.log	当前 A 槽启动成功，主备 GPT 校验通过。自定义 FIT 与恢复路径仍需单独验证。
+118	双击唤醒	部分	hadk-items.log	配置和既有适配存在，未完成单击不唤醒、双击唤醒及口袋防误触对照。
+120	内核 zram 支持	通过	profile.log	CONFIG_ZRAM=y，有 zram0。检查项限于内核能力，磁盘大小为 0，系统没有活动交换空间。
+122	开关机告警	异常	boot-proof.log	本次有 ADC 通道缺失、Iris 固件加载失败及 EGL 子驱动查找告警。历史图形错误仍需追踪。
+125	Android 与 usb-moded 边界	部分	hadk-items.log	当前 gadget 和宿主模式可见，Android adbd 未运行。未证明所有 init 脚本与插拔状态无争用。
+129	触摸报告	部分	hw-feature-sources.log	Goodix SPI 驱动及真实输入节点已识别。保留按住屏幕亮灭、多指及坐标验收。
+131	关机充电与闹钟	未验证	hadk-items.log	未关机，未触发 actdead 或测试闹钟。
+135	额外文件系统	部分	system.log	Btrfs、F2FS、NFS 内建，UDF 可加载，现用内核未启用 CIFS。没有执行远程挂载。

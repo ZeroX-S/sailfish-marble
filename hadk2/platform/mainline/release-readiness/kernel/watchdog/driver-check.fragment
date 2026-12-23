@@ -1,0 +1,3 @@
+# Offline compile only. Do not automatically load a watchdog on the handset.
+CONFIG_GUNYAH_WATCHDOG=m
+CONFIG_WATCHDOG_SYSFS=y

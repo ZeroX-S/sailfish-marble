@@ -1,0 +1,62 @@
+Subject: expose the connected mainline rear camera to Sailfish Qt
+
+Keep the existing NV12 socket transport and camerabin wrapper. Report the
+available lens and mark the native worker's BT.601 NV12 output.
+
+diff --git a/marblecamsrc.c b/marblecamsrc.c
+--- a/marblecamsrc.c
++++ b/marblecamsrc.c
+@@ -72,7 +72,7 @@
+ 
+ enum { PROP_DEVICE = 1, PROP_MAX_ZOOM };
+ #define RAW_MODE(w,h) "video/x-raw,format=NV12,width=" #w ",height=" #h \
+-    ",framerate=(fraction){30/1,0/1},pixel-aspect-ratio=1/1"
++    ",framerate=(fraction){30/1,0/1},pixel-aspect-ratio=1/1,colorimetry=bt601"
+ static GstStaticPadTemplate pad = GST_STATIC_PAD_TEMPLATE("src", GST_PAD_SRC, GST_PAD_ALWAYS,
+     GST_STATIC_CAPS(RAW_MODE(640,480) ";" RAW_MODE(1280,960) ";" RAW_MODE(1280,720) ";"
+                     RAW_MODE(1920,1080) ";" RAW_MODE(1920,1440)));
+@@ -107,7 +107,6 @@
+ static char src_device_id(MarbleSrc *src)
+ {
+     if (!g_strcmp0(src->device, "0")) return '0';
+-    if (!g_strcmp0(src->device, "1")) return '1';
+     return 0;
+ }
+ 
+@@ -751,7 +750,8 @@
+ 
+ static gboolean flash_supported(GObject *obj)
+ {
+-    return camera_id(obj) == 0;
++    (void)obj;
++    return FALSE;
+ }
+ 
+ static void set_light(GObject *obj, gboolean flash, gboolean torch)
+@@ -809,8 +809,8 @@
+ static void photo_set_autofocus(GstPhotography *photo, gboolean on)
+ {
+     if (!on) return;
+-    /* Camera3 runs continuous AF in hardware. Complete QCamera::searchAndLock()
+-     * immediately so jolla-camera shutter press does not hang in Searching. */
++    /* This source exposes no actuator controls. Complete the lock request
++     * so the application can continue with the current sensor focus. */
+     GstStructure *st = gst_structure_new(GST_PHOTOGRAPHY_AUTOFOCUS_DONE,
+         "status", G_TYPE_INT, GST_PHOTOGRAPHY_FOCUS_STATUS_SUCCESS, NULL);
+     gst_element_post_message(GST_ELEMENT(photo),
+@@ -965,7 +965,7 @@
+     oc->set_property = camera_set;
+     oc->get_property = camera_get;
+     g_object_class_install_property(oc, PROP_CAMERA_ID, g_param_spec_int("camera-device", "Camera ID",
+-        "Logical Camera3 ID", 0, 1, 0, G_PARAM_READWRITE));
++        "Logical camera ID", 0, 0, 0, G_PARAM_READWRITE));
+     g_object_class_install_property(oc, PROP_ANGLE, g_param_spec_int("sensor-mount-angle", "Mount angle",
+         "Sensor mount angle in degrees", 0, 359, 90, G_PARAM_READABLE));
+     g_object_class_install_property(oc, PROP_DIRECTION, g_param_spec_int("sensor-direction", "Facing",
+@@ -1069,5 +1069,5 @@
+     return gst_element_register(plugin, "marblecamsrc", GST_RANK_NONE, marble_src_get_type()) &&
+         gst_element_register(plugin, "marblecamerabin", GST_RANK_NONE, type);
+ }
+-GST_PLUGIN_DEFINE(GST_VERSION_MAJOR, GST_VERSION_MINOR, marblecamera, "Marble Camera3 capture",
++GST_PLUGIN_DEFINE(GST_VERSION_MAJOR, GST_VERSION_MINOR, marblecamera, "Marble mainline camera capture",
+     plugin_init, "3.0", "LGPL", PACKAGE, "https://sailfishos.org/")

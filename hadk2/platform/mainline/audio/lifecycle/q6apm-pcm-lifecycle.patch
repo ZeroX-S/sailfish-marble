@@ -1,0 +1,398 @@
+Subject: ASoC: q6apm: bound PCM queues and rebuild them on suspend recovery
+
+Queue/credit and RESET handling is adapted from Perry Dale's proposed
+2026-11-20 series (GPL-2.0 kernel code):
+https://lists.openwall.net/linux-kernel/2026/11/20/3275
+https://lists.openwall.net/linux-kernel/2026/11/20/3277
+The native voice guards, START gate, full-prepare resume policy and
+fault handling are local adaptations, verified separately offline.
+
+--- a/sound/soc/qcom/qdsp6/q6apm-dai.c
++++ b/sound/soc/qcom/qdsp6/q6apm-dai.c
+@@ -56,6 +56,7 @@
+ 	Q6APM_STREAM_IDLE = 0,
+ 	Q6APM_STREAM_STOPPED,
+ 	Q6APM_STREAM_RUNNING,
++	Q6APM_STREAM_READY,
+ };
+ 
+ struct q6apm_dai_rtd {
+@@ -77,6 +78,9 @@
+ 	uint64_t copied_total;
+ 	uint16_t bits_per_sample;
+ 	snd_pcm_uframes_t queue_ptr;
++	unsigned int in_flight;
++	bool graph_faulted;
++	struct device *dev;
+ 	bool next_track;
+ 	enum stream_state state;
+ 	struct q6apm_graph *graph;
+@@ -91,7 +95,6 @@
+ static const struct snd_pcm_hardware q6apm_dai_hardware_capture = {
+ 	.info =                 (SNDRV_PCM_INFO_MMAP | SNDRV_PCM_INFO_BLOCK_TRANSFER |
+ 				 SNDRV_PCM_INFO_MMAP_VALID | SNDRV_PCM_INFO_INTERLEAVED |
+-				 SNDRV_PCM_INFO_PAUSE | SNDRV_PCM_INFO_RESUME |
+ 				 SNDRV_PCM_INFO_NO_REWINDS | SNDRV_PCM_INFO_SYNC_APPLPTR |
+ 				 SNDRV_PCM_INFO_BATCH),
+ 	.formats =              (SNDRV_PCM_FMTBIT_S16_LE | SNDRV_PCM_FMTBIT_S24_LE),
+@@ -111,7 +114,6 @@
+ static const struct snd_pcm_hardware q6apm_dai_hardware_playback = {
+ 	.info =                 (SNDRV_PCM_INFO_MMAP | SNDRV_PCM_INFO_BLOCK_TRANSFER |
+ 				 SNDRV_PCM_INFO_MMAP_VALID | SNDRV_PCM_INFO_INTERLEAVED |
+-				 SNDRV_PCM_INFO_PAUSE | SNDRV_PCM_INFO_RESUME |
+ 				 SNDRV_PCM_INFO_NO_REWINDS | SNDRV_PCM_INFO_SYNC_APPLPTR |
+ 				 SNDRV_PCM_INFO_BATCH),
+ 	.formats =              (SNDRV_PCM_FMTBIT_S16_LE | SNDRV_PCM_FMTBIT_S24_LE),
+@@ -128,6 +130,8 @@
+ 	.fifo_size =            0,
+ };
+ 
++static int q6apm_dai_queue_playback(struct snd_pcm_substream *substream);
++
+ static void event_handler(uint32_t opcode, uint32_t token, void *payload, void *priv)
+ {
+ 	struct q6apm_dai_rtd *prtd = priv;
+@@ -138,17 +142,29 @@
+ 		snd_pcm_period_elapsed(substream);
+ 		break;
+ 	case APM_CLIENT_EVENT_CMD_EOS_DONE:
+-		prtd->state = Q6APM_STREAM_STOPPED;
++		scoped_guard(pcm_stream_lock_irqsave, substream)
++			prtd->state = Q6APM_STREAM_STOPPED;
+ 		break;
+ 	case APM_CLIENT_EVENT_DATA_WRITE_DONE:
+-		snd_pcm_period_elapsed(substream);
++		scoped_guard(pcm_stream_lock_irqsave, substream) {
++			if (prtd->in_flight) {
++				prtd->in_flight--;
++				snd_pcm_period_elapsed_under_stream_lock(substream);
++				/* The returned buffer may be needed for data already written. */
++				q6apm_dai_queue_playback(substream);
++			}
++		}
+ 
+ 		break;
+ 	case APM_CLIENT_EVENT_DATA_READ_DONE:
+-		snd_pcm_period_elapsed(substream);
+-		if (prtd->state == Q6APM_STREAM_RUNNING)
+-			q6apm_read(prtd->graph);
+-
++		scoped_guard(pcm_stream_lock_irqsave, substream) {
++			snd_pcm_period_elapsed_under_stream_lock(substream);
++			if (prtd->state == Q6APM_STREAM_RUNNING &&
++			    q6apm_read(prtd->graph) < 0) {
++				prtd->state = Q6APM_STREAM_STOPPED;
++				snd_pcm_stop(substream, SNDRV_PCM_STATE_XRUN);
++			}
++		}
+ 		break;
+ 	default:
+ 		break;
+@@ -278,9 +294,10 @@
+ {
+ 	struct snd_pcm_runtime *runtime = substream->runtime;
+ 	struct q6apm_dai_rtd *prtd = runtime->private_data;
+-	struct audioreach_module_config cfg;
++	struct audioreach_module_config cfg = {};
+ 	struct device *dev = component->dev;
+ 	struct q6apm_dai_data *pdata;
++	bool graph_prepared;
+ 	int ret;
+ 
+ 	if (marble_voice_fe(snd_soc_substream_to_rtd(substream)))
+@@ -294,6 +311,9 @@
+ 		dev_err(dev, "%s: private data null or audio client freed\n", __func__);
+ 		return -EINVAL;
+ 	}
++	/* A timed-out graph command cannot safely be treated as a later successful stop. */
++	if (prtd->graph_faulted)
++		return -EIO;
+ 
+ 	cfg.direction = substream->stream;
+ 	cfg.sample_rate = runtime->rate;
+@@ -301,13 +321,29 @@
+ 	cfg.bit_width = prtd->bits_per_sample;
+ 	cfg.fmt = SND_AUDIOCODEC_PCM;
+ 	audioreach_set_default_channel_mapping(cfg.channel_map, runtime->channels);
+-	if (prtd->state) {
+-		/* clear the previous setup if any  */
+-		q6apm_graph_stop(prtd->graph);
+-		q6apm_free_fragments(prtd->graph, substream->stream);
++	/* Block .ack and completion callbacks before replacing graph buffers. */
++	snd_pcm_stream_lock_irq(substream);
++	graph_prepared = prtd->state != Q6APM_STREAM_IDLE;
++	prtd->state = Q6APM_STREAM_STOPPED;
++	prtd->queue_ptr = 0;
++	snd_pcm_stream_unlock_irq(substream);
++
++	if (graph_prepared) {
++		ret = q6apm_graph_stop(prtd->graph);
++		if (ret < 0) {
++			prtd->graph_faulted = true;
++			return ret;
++		}
++		ret = q6apm_free_fragments(prtd->graph, substream->stream);
++		if (ret < 0)
++			return ret;
+ 	}
+ 
+ 	prtd->last_pos_index = 0;
++	/* The graph gets a new set of buffers and starts with none queued. */
++	snd_pcm_stream_lock_irq(substream);
++	prtd->in_flight = 0;
++	snd_pcm_stream_unlock_irq(substream);
+ 	prtd->pcm_count = snd_pcm_lib_period_bytes(substream);
+ 	if (q6apm_is_graph_in_push_pull_mode(prtd->graph)) {
+ 		if (prtd->pcm_size != prtd->push_pull_size) {
+@@ -340,6 +376,7 @@
+ 	ret = q6apm_graph_media_format_pcm(prtd->graph, &cfg);
+ 	if (ret < 0) {
+ 		dev_err(dev, "%s: CMD Format block failed\n", __func__);
++		prtd->graph_faulted = true;
+ 		return ret;
+ 	}
+ 
+@@ -347,31 +384,124 @@
+ 	ret = q6apm_graph_media_format_shmem(prtd->graph, &cfg);
+ 	if (ret < 0) {
+ 		dev_err(dev, "Failed to set media format %d\n", ret);
++		prtd->graph_faulted = true;
+ 		return ret;
+ 	}
+ 
+ 	ret = q6apm_graph_prepare(prtd->graph);
+ 	if (ret) {
+ 		dev_err(dev, "Failed to prepare Graph %d\n", ret);
++		prtd->graph_faulted = true;
+ 		return ret;
+ 	}
+ 
+ 	ret = q6apm_graph_start(prtd->graph);
+ 	if (ret) {
+ 		dev_err(dev, "Failed to Start Graph %d\n", ret);
++		prtd->graph_faulted = true;
+ 		return ret;
+ 	}
+-	if (!q6apm_is_graph_in_push_pull_mode(prtd->graph)) {
+-		if (substream->stream == SNDRV_PCM_STREAM_CAPTURE) {
+-			int i;
+-			/* Queue the buffers for Capture ONLY after graph is started */
+-			for (i = 0; i < runtime->periods; i++)
+-				q6apm_read(prtd->graph);
++	/* Playback data is not submitted until the ALSA START transition. */
++	snd_pcm_stream_lock_irq(substream);
++	prtd->state = substream->stream == SNDRV_PCM_STREAM_PLAYBACK ?
++		Q6APM_STREAM_READY : Q6APM_STREAM_RUNNING;
++	snd_pcm_stream_unlock_irq(substream);
++
++	if (!q6apm_is_graph_in_push_pull_mode(prtd->graph) &&
++	    substream->stream == SNDRV_PCM_STREAM_CAPTURE) {
++		unsigned int i;
++
++		for (i = 0; i < runtime->periods; i++) {
++			ret = q6apm_read(prtd->graph);
++			if (ret < 0) {
++				snd_pcm_stream_lock_irq(substream);
++				prtd->state = Q6APM_STREAM_STOPPED;
++				snd_pcm_stream_unlock_irq(substream);
++				return ret;
++			}
+ 		}
+ 	}
+ 
+-	/* Now that graph as been prepared and started update the internal state accordingly */
+-	prtd->state = Q6APM_STREAM_RUNNING;
++	return 0;
++}
++
++/* Keep the next DSP buffer at the same ring offset after an ALSA reset. */
++static void q6apm_dai_align_queue(struct snd_pcm_substream *substream)
++{
++	struct snd_pcm_runtime *runtime = substream->runtime;
++	struct q6apm_dai_rtd *prtd = runtime->private_data;
++	snd_pcm_uframes_t hw_ptr = runtime->status->hw_ptr;
++	snd_pcm_uframes_t ahead;
++
++	ahead = (prtd->queue_ptr % runtime->buffer_size + runtime->buffer_size -
++		 hw_ptr % runtime->buffer_size) % runtime->buffer_size;
++	if (!ahead && snd_pcm_running(substream) && prtd->in_flight == runtime->periods)
++		ahead = runtime->buffer_size;
++
++	prtd->queue_ptr = (hw_ptr + ahead) % runtime->boundary;
++}
++
++/* The ALSA stream lock protects the queue and the DSP-owned period count. */
++static int q6apm_dai_queue_playback(struct snd_pcm_substream *substream)
++{
++	struct snd_pcm_runtime *runtime = substream->runtime;
++	struct q6apm_dai_rtd *prtd = runtime->private_data;
++	snd_pcm_sframes_t ahead, pending, held;
++	int i, ret, avail_periods;
++
++	if (prtd->state != Q6APM_STREAM_RUNNING)
++		return 0;
++
++	switch (runtime->state) {
++	case SNDRV_PCM_STATE_PREPARED: /* START runs before the core changes state. */
++	case SNDRV_PCM_STATE_RUNNING:
++	case SNDRV_PCM_STATE_DRAINING:
++		break;
++	default:
++		return 0;
++	}
++
++	if (prtd->in_flight > runtime->periods) {
++		prtd->state = Q6APM_STREAM_STOPPED;
++		snd_pcm_stop(substream, SNDRV_PCM_STATE_XRUN);
++		return -EPIPE;
++	}
++
++	ahead = prtd->queue_ptr - runtime->status->hw_ptr;
++	if (ahead < 0)
++		ahead += runtime->boundary;
++	if (ahead > (snd_pcm_sframes_t)runtime->buffer_size) {
++		q6apm_dai_align_queue(substream);
++		ahead = prtd->queue_ptr - runtime->status->hw_ptr;
++		if (ahead < 0)
++			ahead += runtime->boundary;
++	}
++
++	held = snd_pcm_playback_hw_avail(runtime);
++	/* A stale/moved application pointer must never create a queue burst. */
++	if (held < 0 || held > (snd_pcm_sframes_t)runtime->buffer_size)
++		return 0;
++	pending = held - ahead;
++	if (pending <= 0)
++		return 0;
++
++	avail_periods = min_t(snd_pcm_sframes_t, pending / runtime->period_size,
++			      (snd_pcm_sframes_t)runtime->periods -
++			      (snd_pcm_sframes_t)prtd->in_flight);
++	for (i = 0; i < avail_periods; i++) {
++		ret = q6apm_write_async(prtd->graph, prtd->pcm_count, 0, 0, NO_TIMESTAMP);
++		if (ret < 0) {
++			dev_err(prtd->dev, "Error queuing playback buffer %d\n", ret);
++			/* A failed send advances the core buffer index: prepare must resync. */
++			prtd->state = Q6APM_STREAM_STOPPED;
++			snd_pcm_stop(substream, SNDRV_PCM_STATE_XRUN);
++			return ret;
++		}
++		prtd->in_flight++;
++		prtd->queue_ptr += runtime->period_size;
++		if (prtd->queue_ptr >= runtime->boundary)
++			prtd->queue_ptr -= runtime->boundary;
++	}
+ 
+ 	return 0;
+ }
+@@ -380,27 +510,39 @@
+ {
+ 	struct snd_pcm_runtime *runtime = substream->runtime;
+ 	struct q6apm_dai_rtd *prtd = runtime->private_data;
+-	int i, ret = 0, avail_periods;
+ 
+ 	if (marble_voice_fe(snd_soc_substream_to_rtd(substream)))
+ 		return 0;
+-
+ 	if (q6apm_is_graph_in_push_pull_mode(prtd->graph))
+ 		return 0;
+-
+-	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
+-		avail_periods = (runtime->control->appl_ptr - prtd->queue_ptr)/runtime->period_size;
+-		for (i = 0; i < avail_periods; i++) {
+-			ret = q6apm_write_async(prtd->graph, prtd->pcm_count, 0, 0, NO_TIMESTAMP);
+-			if (ret < 0) {
+-				dev_err(component->dev, "Error queuing playback buffer %d\n", ret);
+-				return ret;
+-			}
+-			prtd->queue_ptr += runtime->period_size;
+-		}
+-	}
+-
+-	return ret;
++	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
++		return q6apm_dai_queue_playback(substream);
++
++	return 0;
++}
++
++static int q6apm_dai_ioctl(struct snd_soc_component *component,
++			   struct snd_pcm_substream *substream,
++			   unsigned int cmd, void *arg)
++{
++	struct snd_pcm_runtime *runtime = substream->runtime;
++	struct q6apm_dai_rtd *prtd = runtime->private_data;
++	int ret;
++
++	/* VoiceMMode1 has its own PCM contract and no q6apm_dai_rtd. */
++	if (marble_voice_fe(snd_soc_substream_to_rtd(substream)))
++		return snd_pcm_lib_ioctl(substream, cmd, arg);
++
++	ret = snd_pcm_lib_ioctl(substream, cmd, arg);
++	if (ret < 0 || cmd != SNDRV_PCM_IOCTL1_RESET ||
++	    substream->stream != SNDRV_PCM_STREAM_PLAYBACK ||
++	    q6apm_is_graph_in_push_pull_mode(prtd->graph))
++		return ret;
++
++	guard(pcm_stream_lock_irq)(substream);
++	q6apm_dai_align_queue(substream);
++
++	return 0;
+ }
+ 
+ static int q6apm_dai_trigger(struct snd_soc_component *component,
+@@ -415,17 +557,24 @@
+ 
+ 	switch (cmd) {
+ 	case SNDRV_PCM_TRIGGER_START:
++		if (prtd->state != Q6APM_STREAM_READY &&
++		    prtd->state != Q6APM_STREAM_RUNNING)
++			return -EBADFD;
++		prtd->state = Q6APM_STREAM_RUNNING;
++		if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK &&
++		    !q6apm_is_graph_in_push_pull_mode(prtd->graph))
++			ret = q6apm_dai_queue_playback(substream);
++		break;
++	case SNDRV_PCM_TRIGGER_STOP:
++	case SNDRV_PCM_TRIGGER_SUSPEND:
++		/* Old appl_ptr remains valid until prepare; never reset just queue_ptr. */
++		prtd->state = Q6APM_STREAM_STOPPED;
++		break;
+ 	case SNDRV_PCM_TRIGGER_RESUME:
+ 	case SNDRV_PCM_TRIGGER_PAUSE_RELEASE:
+-		break;
+-	case SNDRV_PCM_TRIGGER_STOP:
+-		/* TODO support be handled via SoftPause Module */
+-		prtd->state = Q6APM_STREAM_STOPPED;
+-		prtd->queue_ptr = 0;
+-		prtd->last_pos_index = 0;
+-		break;
+-	case SNDRV_PCM_TRIGGER_SUSPEND:
+ 	case SNDRV_PCM_TRIGGER_PAUSE_PUSH:
++		/* There is no DSP SoftPause/retained-resume implementation. */
++		ret = -ENOSYS;
+ 		break;
+ 	default:
+ 		ret = -EINVAL;
+@@ -467,6 +616,7 @@
+ 		return -ENOMEM;
+ 
+ 	spin_lock_init(&prtd->lock);
++	prtd->dev = dev;
+ 	prtd->substream = substream;
+ 	prtd->graph = q6apm_graph_open(dev, event_handler, prtd, graph_id, substream->stream);
+ 	if (IS_ERR(prtd->graph)) {
+@@ -1108,6 +1258,7 @@
+ 	.pointer	= q6apm_dai_pointer,
+ 	.trigger	= q6apm_dai_trigger,
+ 	.ack		= q6apm_dai_ack,
++	.ioctl		= q6apm_dai_ioctl,
+ 	.compress_ops	= &q6apm_dai_compress_ops,
+ 	.use_dai_pcm_id = true,
+ 	.remove_order   = SND_SOC_COMP_ORDER_EARLY,
+@@ -1160,3 +1311,5 @@
+ 
+ MODULE_DESCRIPTION("Q6APM dai driver");
+ MODULE_LICENSE("GPL");
++
++MODULE_VERSION("r56.7.lifecycle1");

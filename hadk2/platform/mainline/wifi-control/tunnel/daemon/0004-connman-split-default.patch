@@ -1,0 +1,25 @@
+Subject: [PATCH] connection: keep split VPNs out of default gateway selection
+
+When only IPv4 has a physical gateway a dual-stack split tunnel must
+not be made the IPv6 default. Leave explicit provider routes, active
+transport routes and non-split gateway handling in place.
+
+--- a/src/connection.c
++++ b/src/connection.c
+@@ -436,6 +436,16 @@
+ 	int status6 = 0;
+ 	bool do_ipv4 = false;
+ 	bool do_ipv6 = false;
++
++	/* Absence of an underlay gateway (e.g. IPv6 on an IPv4-only
++	 * carrier) must not turn a split VPN into the default. This also
++	 * covers a later re-election from rtnetlink notifications.
++	 */
++	if (connman_service_get_type(data->service) == CONNMAN_SERVICE_TYPE_VPN &&
++			__connman_service_is_split_routing(data->service)) {
++		DBG("skip split VPN default type %d", type);
++		return;
++	}
+ 
+ 	if (type == CONNMAN_IPCONFIG_TYPE_IPV4)
+ 		do_ipv4 = true;

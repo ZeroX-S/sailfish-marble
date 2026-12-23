@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Load with mer-hybris/android at 4a43daf7abbd3913efb45b8b8772f8549d074f25. -->
+<manifest>
+  <project name="LineageOS/android_device_xiaomi_marble" path="device/xiaomi/marble"
+           remote="github" revision="26084bb24e12977140921aa02dbd29eb2432ba6d" upstream="refs/heads/lineage-22.2" />
+  <project name="LineageOS/android_device_xiaomi_sm8450-common" path="device/xiaomi/sm8450-common"
+           remote="github" revision="ba5d180baef0e8f74547843a1e6041b389c8209d" upstream="refs/heads/lineage-22.2" />
+  <project name="LineageOS/android_hardware_xiaomi" path="hardware/xiaomi"
+           remote="github" revision="f5b202281aab561d622274bcc4f9758993bbbd51" upstream="refs/heads/lineage-22.2" />
+  <project name="LineageOS/android_kernel_xiaomi_sm8450" path="kernel/xiaomi/sm8450"
+           remote="github" revision="992742f9cdcc5ba27e07464a5b2c6a8474ffd1f0" upstream="refs/heads/lineage-22.2" />
+  <project name="LineageOS/android_kernel_xiaomi_sm8450-devicetrees" path="kernel/xiaomi/sm8450-devicetrees"
+           remote="github" revision="71accbf6ec3c0b99dc6616db2bfb8db609e4b20c" upstream="refs/heads/lineage-22.2" />
+  <project name="LineageOS/android_kernel_xiaomi_sm8450-modules" path="kernel/xiaomi/sm8450-modules"
+           remote="github" revision="eeab9528c72c99a6d54e8b5831f66f9f5bb329a7" upstream="refs/heads/lineage-22.2" />
+  <extend-project name="mer-hybris/hybris-boot" path="hybris/hybris-boot"
+                  revision="f0d723b685faef56df0c864e97ce2774b066c89c" upstream="refs/heads/a16" />
+  <extend-project name="mer-hybris/hybris-patches" path="hybris-patches"
+                  revision="bd0dcc61277d80deb9cb0e71e6414ad7fcc750ae" upstream="refs/heads/hybris-22.2" />
+  <!-- The original android15 ref is absent upstream. Use the maintained Android 15 camera-proxy base. -->
+  <extend-project name="sailfishos/droidmedia" path="external/droidmedia"
+                  revision="d0285f585f2bb1c0ece089ce5037626e3e352219" upstream="refs/heads/android15-cameraproxy" />
+</manifest>

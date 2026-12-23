@@ -1,0 +1,19 @@
+[Unit]
+Description=Marble Android Camera3 and media services
+BindsTo=droid-hal-init.service
+After=droid-hal-init.service
+ConditionPathExists=/marble-net/sidecar-root
+ConditionPathExists=/sys/firmware/devicetree/base/chosen/marble,halium-camera
+
+[Service]
+Type=notify
+NotifyAccess=main
+RuntimeDirectory=marble-halium-camera
+RuntimeDirectoryMode=0700
+ExecStart=/bin/sh /usr/libexec/marble-halium-camera/start
+TimeoutStartSec=55s
+TimeoutStopSec=24s
+LimitCORE=0
+
+[Install]
+WantedBy=marble-halium-development.target

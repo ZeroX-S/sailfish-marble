@@ -1,0 +1,11 @@
+add:on early-init
+add:    symlink /sys/class/power_supply/qcom-battmgr-bat/capacity /dev/marble-health-qcom-battmgr-capacity
+add:
+add:# Sailfish owns charging and alarms. The Android clients need read access.
+copy 1 1
+add:    interface android.hardware.health@2.1::IHealth default
+add:    interface android.hardware.health@2.0::IHealth default
+add:    class hal
+add:    disabled
+add:    oneshot
+copy 3 4

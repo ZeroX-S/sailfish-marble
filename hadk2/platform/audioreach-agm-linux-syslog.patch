@@ -1,0 +1,64 @@
+--- a/service/inc/public/agm/utils.h
++++ b/service/inc/public/agm/utils.h
+@@ -28,8 +28,16 @@
+ **/
+ 
+ #ifndef __UTILS_H__
++#include <stdint.h>
+ #include "ar_osal_error.h"
+ 
++#ifdef AGM_USE_SYSLOG
++#include <syslog.h>
++#define AGM_LOGE(fmt,...) syslog(LOG_ERR, "%s: " fmt, __func__, ##__VA_ARGS__)
++#define AGM_LOGD(fmt,...) syslog(LOG_DEBUG, "%s: " fmt, __func__, ##__VA_ARGS__)
++#define AGM_LOGI(fmt,...) syslog(LOG_INFO, "%s: " fmt, __func__, ##__VA_ARGS__)
++#define AGM_LOGV(fmt,...) syslog(LOG_DEBUG, "%s: " fmt, __func__, ##__VA_ARGS__)
++#else
+ #ifdef FEATURE_IPQ_OPENWRT
+ #include <audio_utils/log.h>
+ #else
+@@ -41,6 +49,8 @@
+ #define AGM_LOGI(arg,...) ALOGI("%s: %d "  arg, __func__, __LINE__, ##__VA_ARGS__)
+ #define AGM_LOGV(arg,...) ALOGV("%s: %d "  arg, __func__, __LINE__, ##__VA_ARGS__)
+ 
++#endif
++
+ /*convert osal error codes to lnx error codes*/
+ int ar_err_get_lnx_err_code(uint32_t error);
+ /*helper to print errors in string form*/
+--- a/service/Makefile.am
++++ b/service/Makefile.am
+@@ -30,17 +30,19 @@
+ 
+ lib_LTLIBRARIES = libagm.la
+ libagm_la_SOURCES = $(agm_sources)
+-libagm_la_LIBADD = -ltinyalsa -lar_osal -lar_gsl -lats -laudio_log_utils
++libagm_la_LIBADD = -ltinyalsa -lar_osal -lar_gsl -lats
+ # libagm_la_CFLAGS += -DCARD_STATE_UNSUPPORTED
+-
+-libagm_la_LIBADD += -laudio_log_utils
+ 
+ libagm_la_CFLAGS = $(AM_CFLAGS) -DACDB_PATH=\"/etc/acdbdata/\" -DACDB_DELTA_FILE_PATH="/data/audio/delta"
+ if USE_SYSLOG
+-libagm_la_CFLAGS += -DAGM_USE_SYSLOG
++libagm_la_CFLAGS += -D_GNU_SOURCE -DAGM_USE_SYSLOG -include string.h
++else
++libagm_la_LIBADD += -laudio_log_utils
+ endif
+ libagm_la_CFLAGS += -DAGM_MEMLOG_UNSUPPORTED -DCARD_STATE_UNSUPPORTED
+ 
+ libagm_la_CFLAGS += -D__unused=__attribute__\(\(__unused__\)\)
++if USE_GLIB
+ libagm_la_CFLAGS += @GLIB_CFLAGS@ -Dstrlcpy=g_strlcpy -Dstrlcat=g_strlcat -include glib.h
++endif
+ libagm_la_LDFLAGS = -module -shared -avoid-version
+--- a/service/src/session_obj.c
++++ b/service/src/session_obj.c
+@@ -37,6 +37,7 @@
+ #include <string.h>
+ #include <agm/session_obj.h>
+ #include <agm/utils.h>
++#include <limits.h>
+ 
+ #ifdef DYNAMIC_LOG_ENABLED
+ #include <log_xml_parser.h>

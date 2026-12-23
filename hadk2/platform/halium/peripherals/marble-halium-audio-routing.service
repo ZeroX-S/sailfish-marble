@@ -1,0 +1,13 @@
+[Unit]
+Description=Route Marble PulseAudio through the Android audio HAL
+After=pulseaudio.service
+PartOf=pulseaudio.service
+ConditionPathExists=/run/marble-halium-audio/boot-id
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/marble-halium-audio/activate-sidecar-audio.sh
+ExecStop=/usr/libexec/marble-halium-audio/activate-sidecar-audio.sh stop
+TimeoutStartSec=20
+TimeoutStopSec=15

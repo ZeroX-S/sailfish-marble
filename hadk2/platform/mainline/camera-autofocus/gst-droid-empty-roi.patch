@@ -1,0 +1,20 @@
+--- a/gst/droidcamsrc/gstdroidcamsrc.c
++++ b/gst/droidcamsrc/gstdroidcamsrc.c
+@@ -949,7 +949,7 @@ gst_droidcamsrc_handle_roi_event (GstDroidCamSrc * src,
+     }
+   }
+ 
+-  if (reset_focus_areas) {
++  if (reset_focus_areas || focus_areas->len == 0) {
+     gst_droidcamsrc_params_set_string (src->dev->params, "focus-areas",
+         "(0,0,0,0,0)");
+   } else {
+@@ -957,7 +957,7 @@ gst_droidcamsrc_handle_roi_event (GstDroidCamSrc * src,
+     SET_ROI_PARAM (focus_areas, "focus-areas");
+   }
+ 
+-  if (reset_metering_areas) {
++  if (reset_metering_areas || metering_areas->len == 0) {
+     gst_droidcamsrc_params_set_string (src->dev->params, "metering-areas",
+         "(0,0,0,0,0)");
+   } else {

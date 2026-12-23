@@ -1,0 +1,15 @@
+--- a/mce-sensorfw.c
++++ b/mce-sensorfw.c
+@@ -1543,6 +1543,12 @@
+                                 DBUS_TYPE_INVALID) )
+         goto EXIT;
+ 
++    /* The on-change ALS may not have delivered its first event yet.
++     * Acknowledge the well-formed reply without turning its empty
++     * (timestamp=0, value=0) snapshot into a darkness notification. */
++    if( !tck )
++        return true;
++
+     const sfw_sample_als_t sample = {
+         .als_timestamp = tck,
+         .als_value     = val,

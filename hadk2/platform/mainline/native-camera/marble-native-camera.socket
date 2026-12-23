@@ -1,0 +1,15 @@
+[Unit]
+Description=Marble mainline viewfinder for Jolla Camera
+Wants=ohmd.service
+After=ohmd.service
+ConditionPathExists=/usr/share/applications/jolla-camera.desktop
+ConditionPathIsDirectory=/usr/share/jolla-camera
+
+[Socket]
+ListenStream=/usr/share/jolla-camera/marble.sock
+SocketMode=0660
+SocketUser=root
+SocketGroup=video
+Accept=no
+Backlog=8
+RemoveOnStop=yes

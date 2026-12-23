@@ -1,0 +1,177 @@
+Subject: [PATCH] wifi: ath11k: opt in to a limited idle status interval on Marble
+
+The WCN6855 servicing both per-pdev monitor status rings polls even when
+neither one has a status descriptor. After four empty polls, request 20 ms.
+Always use the stock 10 ms value on activity, DMA retry and resume. No
+change to the default interval on other systems or when the switch is off.
+Intended for a matched, private kernel build. No support for mixing modules.
+--- a/drivers/net/wireless/ath/ath11k/core.h
++++ b/drivers/net/wireless/ath/ath11k/core.h
+@@ -990,6 +990,8 @@
+ 	struct ath11k_targ_cap target_caps;
+ 	u32 ext_service_bitmap[WMI_SERVICE_EXT_BM_SIZE];
+ 	bool pdevs_macaddr_valid;
++	bool marble_mon_idle;
++	u8 mon_empty_polls;
+ 
+ 	struct ath11k_hw_params hw_params;
+ 
+--- a/drivers/net/wireless/ath/ath11k/dp_rx.c
++++ b/drivers/net/wireless/ath/ath11k/dp_rx.c
+@@ -7,6 +7,8 @@
+ #include <linux/fips.h>
+ #include <linux/ieee80211.h>
+ #include <linux/kernel.h>
++#include <linux/moduleparam.h>
++#include <linux/of.h>
+ #include <linux/skbuff.h>
+ #include "core.h"
+ #include "debug.h"
+@@ -306,16 +308,70 @@
+ 	return ab->hw_params.hw_ops->rx_desc_mpdu_start_addr2(desc);
+ }
+ 
++/* Default off. The device tree alone never opts a device into this trial. */
++static bool marble_mon_idle;
++module_param(marble_mon_idle, bool, 0444);
++MODULE_PARM_DESC(marble_mon_idle,
++		 "Allow short idle RX status backoff on Marble WCN6855");
++
++static bool ath11k_dp_marble_enabled(const struct ath11k_base *ab)
++{
++	return marble_mon_idle && !ath11k_ftm_mode &&
++	       !IS_ENABLED(CONFIG_ATH11K_DEBUGFS) &&
++	       of_machine_is_compatible("xiaomi,marble") &&
++	       (ab->hw_rev == ATH11K_HW_WCN6855_HW20 ||
++		ab->hw_rev == ATH11K_HW_WCN6855_HW21) &&
++	       !ab->hw_params.rxdma1_enable &&
++	       !ab->hw_params.supports_monitor &&
++	       !ab->hw_params.full_monitor_mode &&
++	       ab->hw_params.num_rxdma_per_pdev == 2;
++}
++
++static int ath11k_dp_rx_poll_mon_status(struct ath11k_base *ab, int mac_id,
++				       struct napi_struct *napi, int budget,
++				       bool *busy);
++
++static unsigned int ath11k_dp_mon_interval(struct ath11k_base *ab, bool busy)
++{
++	u8 streak = READ_ONCE(ab->mon_empty_polls);
++
++	if (busy || test_bit(ATH11K_FLAG_RECOVERY, &ab->dev_flags) ||
++	    test_bit(ATH11K_FLAG_CRASH_FLUSH, &ab->dev_flags) ||
++	    test_bit(ATH11K_FLAG_UNREGISTERING, &ab->dev_flags)) {
++		WRITE_ONCE(ab->mon_empty_polls, 0);
++		return ATH11K_MON_TIMER_INTERVAL;
++	}
++
++	/* Always poll both rings. Never defer indefinitely on an idle CPU. */
++	if (streak < 4) {
++		streak++;
++		WRITE_ONCE(ab->mon_empty_polls, streak);
++	}
++
++	return streak == 4 ? 2 * ATH11K_MON_TIMER_INTERVAL :
++			     ATH11K_MON_TIMER_INTERVAL;
++}
++
+ static void ath11k_dp_service_mon_ring(struct timer_list *t)
+ {
+ 	struct ath11k_base *ab = timer_container_of(ab, t, mon_reap_timer);
++	unsigned int ms = ATH11K_MON_TIMER_INTERVAL;
++	bool busy = false;
+ 	int i;
+ 
+-	for (i = 0; i < ab->hw_params.num_rxdma_per_pdev; i++)
+-		ath11k_dp_rx_process_mon_rings(ab, i, NULL, DP_MON_SERVICE_BUDGET);
+-
+-	mod_timer(&ab->mon_reap_timer, jiffies +
+-		  msecs_to_jiffies(ATH11K_MON_TIMER_INTERVAL));
++	for (i = 0; i < ab->hw_params.num_rxdma_per_pdev; i++) {
++		if (ab->marble_mon_idle)
++			ath11k_dp_rx_poll_mon_status(ab, i, NULL,
++						     DP_MON_SERVICE_BUDGET, &busy);
++		else
++			ath11k_dp_rx_process_mon_rings(ab, i, NULL,
++						       DP_MON_SERVICE_BUDGET);
++	}
++
++	if (ab->marble_mon_idle)
++		ms = ath11k_dp_mon_interval(ab, busy);
++
++	mod_timer(&ab->mon_reap_timer, jiffies + msecs_to_jiffies(ms));
+ }
+ 
+ static int ath11k_dp_purge_mon_ring(struct ath11k_base *ab)
+@@ -627,7 +683,8 @@
+ 	 * init reap timer for QCA6390.
+ 	 */
+ 	if (!ar->ab->hw_params.rxdma1_enable) {
+-		//init mon status buffer reap timer
++		ar->ab->marble_mon_idle = ath11k_dp_marble_enabled(ar->ab);
++		ar->ab->mon_empty_polls = 0;
+ 		timer_setup(&ar->ab->mon_reap_timer,
+ 			    ath11k_dp_service_mon_ring, 0);
+ 		return 0;
+@@ -5244,8 +5301,9 @@
+ 	}
+ }
+ 
+-int ath11k_dp_rx_process_mon_status(struct ath11k_base *ab, int mac_id,
+-				    struct napi_struct *napi, int budget)
++static int ath11k_dp_rx_poll_mon_status(struct ath11k_base *ab, int mac_id,
++				       struct napi_struct *napi, int budget,
++				       bool *busy)
+ {
+ 	struct ath11k *ar = ath11k_ab_to_ar(ab, mac_id);
+ 	enum hal_rx_mon_status hal_status;
+@@ -5264,6 +5322,11 @@
+ 
+ 	num_buffs_reaped = ath11k_dp_rx_reap_mon_status_ring(ab, mac_id, &budget,
+ 							     &skb_list);
++	/* An empty ring uses one peek. Repeated polls of an incomplete
++	 * DMA descriptor may also return zero, but consume more budget.
++	 */
++	if (busy && (num_buffs_reaped || budget != DP_MON_SERVICE_BUDGET - 1))
++		*busy = true;
+ 	if (!num_buffs_reaped)
+ 		goto exit;
+ 
+@@ -5334,6 +5397,12 @@
+ 	}
+ exit:
+ 	return num_buffs_reaped;
++}
++
++int ath11k_dp_rx_process_mon_status(struct ath11k_base *ab, int mac_id,
++				    struct napi_struct *napi, int budget)
++{
++	return ath11k_dp_rx_poll_mon_status(ab, mac_id, napi, budget, NULL);
+ }
+ 
+ static u32
+@@ -5779,7 +5848,8 @@
+ 
+ int ath11k_dp_rx_pktlog_start(struct ath11k_base *ab)
+ {
+-	/* start reap timer */
++	/* Recheck at the original cadence after resume. */
++	WRITE_ONCE(ab->mon_empty_polls, 0);
+ 	mod_timer(&ab->mon_reap_timer,
+ 		  jiffies + msecs_to_jiffies(ATH11K_MON_TIMER_INTERVAL));
+ 
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -6594,9 +6594,11 @@
+ 						       &tlv_filter);
+ 	}
+ 
+-	if (enable && !ar->ab->hw_params.rxdma1_enable)
++	if (enable && !ar->ab->hw_params.rxdma1_enable) {
++		WRITE_ONCE(ab->mon_empty_polls, 0);
+ 		mod_timer(&ar->ab->mon_reap_timer, jiffies +
+ 			  msecs_to_jiffies(ATH11K_MON_TIMER_INTERVAL));
++	}
+ 
+ 	return ret;
+ }

@@ -1,0 +1,76 @@
+Subject: [PATCH] kgsl: retain the read-only UBWC configuration
+
+Linux 7.2.8 returns a const UBWC configuration pointer. Preserve the
+qualifier in Adreno's cached pointer and each consumer. The driver only
+reads the UBWC configuration.
+
+diff --git a/adreno.c b/adreno.c
+--- a/adreno.c
++++ b/adreno.c
+@@ -2054,7 +2054,7 @@
+ #if (KERNEL_VERSION(6, 17, 0) <= LINUX_VERSION_CODE)
+ static int adreno_init_ubwc(struct adreno_device *adreno_dev)
+ {
+-	struct qcom_ubwc_cfg_data *cfg = qcom_ubwc_config_get_data();
++	const struct qcom_ubwc_cfg_data *cfg = qcom_ubwc_config_get_data();
+ 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
+ 	/* Extract the UBWC major version from ubwc_enc_version[31:28].
+ 	 * If cfg is NULL, default to KGSL_UBWC_NONE.
+diff --git a/adreno.h b/adreno.h
+--- a/adreno.h
++++ b/adreno.h
+@@ -931,7 +931,7 @@
+ 	/** @ubwc_cfg: Pointer to hold struct qcom_ubwc_cfg_data fetched from
+ 	 * qcom_ubwc_config_get_data() API
+ 	 */
+-	void *ubwc_cfg_data;
++	const void *ubwc_cfg_data;
+ 	/** @adreno_ubwc_props: Container of all UBWC props required to program NC_MODE_CNTL
+ 	 * registers
+ 	 */
+diff --git a/adreno_gen7.c b/adreno_gen7.c
+--- a/adreno_gen7.c
++++ b/adreno_gen7.c
+@@ -358,7 +358,7 @@
+ #if (KERNEL_VERSION(6, 17, 0) <= LINUX_VERSION_CODE)
+ static void gen7_calc_ubwc_config(struct adreno_device *adreno_dev)
+ {
+-	struct qcom_ubwc_cfg_data *cfg = (struct qcom_ubwc_cfg_data *)adreno_dev->ubwc_cfg_data;
++	const struct qcom_ubwc_cfg_data *cfg = adreno_dev->ubwc_cfg_data;
+ 	struct adreno_ubwc_props *ubwc_props = &adreno_dev->ubwc_props;
+ 
+ 	if (!cfg)
+diff --git a/adreno_gen8.c b/adreno_gen8.c
+--- a/adreno_gen8.c
++++ b/adreno_gen8.c
+@@ -1233,7 +1233,7 @@
+ #if (KERNEL_VERSION(6, 19, 0) <= LINUX_VERSION_CODE)
+ static void gen8_calc_ubwc_config(struct adreno_device *adreno_dev)
+ {
+-	struct qcom_ubwc_cfg_data *cfg = (struct qcom_ubwc_cfg_data *)adreno_dev->ubwc_cfg_data;
++	const struct qcom_ubwc_cfg_data *cfg = adreno_dev->ubwc_cfg_data;
+ 	struct adreno_ubwc_props *ubwc_props = &adreno_dev->ubwc_props;
+ 	u32 enc_ver;
+ 
+diff --git a/adreno_a6xx.c b/adreno_a6xx.c
+--- a/adreno_a6xx.c
++++ b/adreno_a6xx.c
+@@ -218,8 +218,7 @@
+ #if (KERNEL_VERSION(7, 3, 0) <= LINUX_VERSION_CODE)
+ static void a6xx_calc_ubwc_config(struct adreno_device *adreno_dev)
+ {
+-	const struct qcom_ubwc_cfg_data *cfg =
+-		(const struct qcom_ubwc_cfg_data *)adreno_dev->ubwc_cfg_data;
++	const struct qcom_ubwc_cfg_data *cfg = adreno_dev->ubwc_cfg_data;
+ 	struct adreno_ubwc_props *ubwc_props = &adreno_dev->ubwc_props;
+ 
+ 	if (!cfg)
+@@ -234,7 +233,7 @@
+ #elif (KERNEL_VERSION(6, 17, 0) <= LINUX_VERSION_CODE)
+ static void a6xx_calc_ubwc_config(struct adreno_device *adreno_dev)
+ {
+-	struct qcom_ubwc_cfg_data *cfg = (struct qcom_ubwc_cfg_data *)adreno_dev->ubwc_cfg_data;
++	const struct qcom_ubwc_cfg_data *cfg = adreno_dev->ubwc_cfg_data;
+ 	struct adreno_ubwc_props *ubwc_props = &adreno_dev->ubwc_props;
+ 
+ 	if (!cfg)

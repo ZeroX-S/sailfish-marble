@@ -1,0 +1,263 @@
+diff --git a/src/android/camera_device.cpp b/src/android/camera_device.cpp
+index 7596bbf..9934175 100644
+--- a/src/android/camera_device.cpp
++++ b/src/android/camera_device.cpp
+@@ -800,7 +800,7 @@ CameraDevice::createFrameBuffer(const buffer_handle_t camera3buffer,
+ 				int androidFormat, uint64_t usage)
+ {
+ 	CameraBuffer buf(camera3buffer, pixelFormat, size, PROT_READ, androidFormat, usage);
+-	if (!buf.isValid() || buf.chromaVU()) {
++	if (!buf.isValid() || buf.fd(0) < 0 || buf.chromaVU()) {
+ 		LOG(HAL, Error) << "Unsupported direct CameraBuffer layout";
+ 		return nullptr;
+ 	}
+@@ -1299,8 +1299,10 @@ void CameraDevice::requestComplete(Request *request)
+  */
+ void CameraDevice::completeDescriptor(Camera3RequestDescriptor *descriptor)
+ {
+-	for (auto &buffer : descriptor->buffers_)
++	for (auto &buffer : descriptor->buffers_) {
++		buffer.dstBuffer.reset();
+ 		buffer.internalBuffer.reset();
++	}
+ 	MutexLocker lock(descriptorsMutex_);
+ 	descriptor->complete_ = true;
+ 
+diff --git a/src/android/mm/generic_camera_buffer.cpp b/src/android/mm/generic_camera_buffer.cpp
+index ddb4c0e..0379b2a 100644
+--- a/src/android/mm/generic_camera_buffer.cpp
++++ b/src/android/mm/generic_camera_buffer.cpp
+@@ -13,7 +13,8 @@
+ #if __has_include(<vndk/hardware_buffer.h>)
+ #include <dlfcn.h>
+ #include <system/graphics.h>
+-#include <vndk/hardware_buffer.h>
++#include <android/hardware_buffer.h>
++#include <android/rect.h>
+ #endif
+ #include <sys/mman.h>
+ #include <unistd.h>
+@@ -61,7 +62,8 @@ private:
+ 
+ 	void map();
+ #if __has_include(<vndk/hardware_buffer.h>)
+-	bool importNV12(buffer_handle_t handle, const Size &size, int format, uint64_t usage);
++	bool importMapped(buffer_handle_t handle, PixelFormat format, const Size &size, uint64_t usage);
++	buffer_handle_t mapperHandle_ = nullptr;
+ #endif
+ 
+ 	int fd_;
+@@ -99,8 +101,8 @@ CameraBuffer::Private::Private([[maybe_unused]] CameraBuffer *cameraBuffer,
+ 
+ 		if (fd_ != -1) {
+ #if __has_include(<vndk/hardware_buffer.h>)
+-			if (pixelFormat == formats::NV12 &&
+-			    importNV12(camera3Buffer, size, androidFormat, usage))
++			if (androidFormat && (pixelFormat == formats::NV12 || pixelFormat == formats::MJPEG) &&
++			    importMapped(camera3Buffer, pixelFormat, size, usage))
+ 				return;
+ #endif
+ 			error_ = -EINVAL;
+@@ -158,79 +160,105 @@ CameraBuffer::Private::Private([[maybe_unused]] CameraBuffer *cameraBuffer,
+ }
+ 
+ #if __has_include(<vndk/hardware_buffer.h>)
+-bool CameraBuffer::Private::importNV12(buffer_handle_t handle, const Size &size, int format, uint64_t usage)
++namespace {
++
++struct MapperApi {
++	void *library = dlopen("libui.so", RTLD_NOW | RTLD_LOCAL);
++	/* Android 12 VNDK methods. android::Rect has the same layout as ARect. */
++	void *(*get)() = reinterpret_cast<decltype(get)>(dlsym(
++		library, "_ZN7android9SingletonINS_19GraphicBufferMapperEE11getInstanceEv"));
++	int32_t (*lockYuv)(void *, buffer_handle_t, uint32_t, const ARect &, android_ycbcr *) =
++		reinterpret_cast<decltype(lockYuv)>(dlsym(
++			library, "_ZN7android19GraphicBufferMapper9lockYCbCrEPK13native_handlejRKNS_4RectEP13android_ycbcr"));
++	int32_t (*lockBlob)(void *, buffer_handle_t, uint32_t, const ARect &, void **, int32_t *, int32_t *) =
++		reinterpret_cast<decltype(lockBlob)>(dlsym(
++			library, "_ZN7android19GraphicBufferMapper4lockEPK13native_handlejRKNS_4RectEPPvPiS9_"));
++	int32_t (*unlock)(void *, buffer_handle_t) =
++		reinterpret_cast<decltype(unlock)>(dlsym(library, "_ZN7android19GraphicBufferMapper6unlockEPK13native_handle"));
++	int32_t (*width)(void *, buffer_handle_t, uint64_t *) =
++		reinterpret_cast<decltype(width)>(dlsym(library, "_ZN7android19GraphicBufferMapper8getWidthEPK13native_handlePm"));
++	int32_t (*height)(void *, buffer_handle_t, uint64_t *) =
++		reinterpret_cast<decltype(height)>(dlsym(library, "_ZN7android19GraphicBufferMapper9getHeightEPK13native_handlePm"));
++	int32_t (*size)(void *, buffer_handle_t, uint64_t *) =
++		reinterpret_cast<decltype(size)>(dlsym(library, "_ZN7android19GraphicBufferMapper17getAllocationSizeEPK13native_handlePm"));
++};
++
++const MapperApi &mapperApi()
+ {
+-	struct WindowApi {
+-		void *library = dlopen("libnativewindow.so", RTLD_NOW | RTLD_LOCAL);
+-		decltype(&AHardwareBuffer_createFromHandle) create =
+-			reinterpret_cast<decltype(create)>(dlsym(library, "AHardwareBuffer_createFromHandle"));
+-		/* The Android 12 GraphicBuffer methods also support YCbCr locking for
+-		 * HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED allocations.
+-		 */
+-		void *(*graphicBuffer)(AHardwareBuffer *) =
+-			reinterpret_cast<decltype(graphicBuffer)>(dlsym(
+-				library, "_ZN7android13GraphicBuffer19fromAHardwareBufferEP15AHardwareBuffer"));
+-		int32_t (*lock)(void *, uint32_t, android_ycbcr *) =
+-			reinterpret_cast<decltype(lock)>(dlsym(
+-				library, "_ZN7android13GraphicBuffer9lockYCbCrEjP13android_ycbcr"));
+-		decltype(&AHardwareBuffer_unlock) unlock =
+-			reinterpret_cast<decltype(unlock)>(dlsym(library, "AHardwareBuffer_unlock"));
+-		decltype(&AHardwareBuffer_release) release =
+-			reinterpret_cast<decltype(release)>(dlsym(library, "AHardwareBuffer_release"));
+-	};
+-	static const WindowApi api;
+-	if (!api.library || !api.create || !api.graphicBuffer || !api.lock || !api.unlock || !api.release ||
+-	    (usage & AHARDWAREBUFFER_USAGE_PROTECTED_CONTENT) || !format ||
+-	    size.width % 2 || size.height % 2)
+-		return false;
++	static const MapperApi api;
++	return api;
++}
+ 
+-	AHardwareBuffer_Desc description{};
+-	description.width = size.width;
+-	description.height = size.height;
+-	description.layers = 1;
+-	description.format = format;
+-	description.usage = usage;
+-	description.stride = size.width;
+-	AHardwareBuffer *buffer = nullptr;
+-	const int rc = api.create(&description, handle,
+-				  AHARDWAREBUFFER_CREATE_FROM_HANDLE_METHOD_CLONE, &buffer);
+-	if (rc || !buffer) {
+-		LOG(HAL, Error) << "AHardwareBuffer import returned " << rc;
+-		return false;
+-	}
++} /* namespace */
+ 
+-	android_ycbcr planes{};
+-	const int lock = api.lock(api.graphicBuffer(buffer), AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN, &planes);
+-	const size_t stride = planes.ystride;
+-	const uintptr_t y = reinterpret_cast<uintptr_t>(planes.y);
+-	const uintptr_t cb = reinterpret_cast<uintptr_t>(planes.cb);
+-	const uintptr_t cr = reinterpret_cast<uintptr_t>(planes.cr);
+-	const uintptr_t chroma = std::min(cb, cr);
+-	const bool interleaved = std::max(cb, cr) - chroma == 1;
+-	const int unlock = lock ? 0 : api.unlock(buffer, nullptr);
+-	api.release(buffer);
+-
+-	const uint64_t lumaSize = static_cast<uint64_t>(stride) * size.height;
+-	const uint64_t chromaSize = lumaSize / 2;
+-	bufferLength_ = lseek(fd_, 0, SEEK_END);
+-	if (lock || unlock || planes.chroma_step != 2 ||
+-	    stride != PixelFormatInfo::info(formats::NV12).stride(size.width, 0, 8) ||
+-	    planes.cstride != stride ||
+-	    !y || chroma <= y || !interleaved || chroma - y < lumaSize ||
+-	    chroma - y > std::numeric_limits<unsigned int>::max() ||
+-	    lumaSize > std::numeric_limits<unsigned int>::max() ||
+-	    bufferLength_ < 0 || chroma - y + chromaSize > static_cast<uint64_t>(bufferLength_)) {
+-		LOG(HAL, Error) << "Unsupported native NV12 buffer layout: lock=" << lock
+-				<< " Y stride=" << stride << " UV stride=" << planes.cstride
+-				<< " interleaved=" << interleaved << " VU=" << (cr < cb);
++bool CameraBuffer::Private::importMapped(buffer_handle_t handle, PixelFormat format,
++					 const Size &size, uint64_t usage)
++{
++	const MapperApi &api = mapperApi();
++	if (!api.library || !api.get || !api.unlock ||
++	    (usage & AHARDWAREBUFFER_USAGE_PROTECTED_CONTENT) || !(flags_ & PROT_WRITE))
+ 		return false;
+-	}
+ 
+-	planeInfo_ = {
+-		{ static_cast<unsigned int>(stride), 0, static_cast<unsigned int>(lumaSize) },
+-		{ static_cast<unsigned int>(stride), static_cast<unsigned int>(chroma - y), static_cast<unsigned int>(chromaSize) },
+-	};
+-	chromaVU_ = cr < cb;
++	void *mapper = api.get();
++	uint32_t cpuUsage = AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN;
++	if (format == formats::MJPEG) {
++		uint64_t width = 0, height = 0, length = 0;
++		if (!api.lockBlob || !api.width || !api.height || !api.size ||
++		    api.width(mapper, handle, &width) || api.height(mapper, handle, &height) ||
++		    api.size(mapper, handle, &length) || !width || !height || !length ||
++		    width > INT32_MAX || height > INT32_MAX ||
++		    length > std::numeric_limits<unsigned int>::max())
++			return false;
++
++		ARect bounds{ 0, 0, static_cast<int32_t>(width), static_cast<int32_t>(height) };
++		void *data = nullptr;
++		if (api.lockBlob(mapper, handle, cpuUsage, bounds, &data, nullptr, nullptr))
++			return false;
++		if (!data) {
++			api.unlock(mapper, handle);
++			return false;
++		}
++
++		planeInfo_.push_back({ 0, 0, static_cast<unsigned int>(length) });
++		planes_.emplace_back(static_cast<uint8_t *>(data), length);
++		bufferLength_ = length;
++	} else {
++		if (!api.lockYuv || size.width % 2 || size.height % 2 ||
++		    size.width > INT32_MAX || size.height > INT32_MAX)
++			return false;
++
++		ARect bounds{ 0, 0, static_cast<int32_t>(size.width), static_cast<int32_t>(size.height) };
++		android_ycbcr layout{};
++		int ret = api.lockYuv(mapper, handle, cpuUsage, bounds, &layout);
++		if (ret) {
++			LOG(HAL, Error) << "Android mapper YCbCr lock returned " << ret;
++			return false;
++		}
++		const uintptr_t cb = reinterpret_cast<uintptr_t>(layout.cb);
++		const uintptr_t cr = reinterpret_cast<uintptr_t>(layout.cr);
++		const uint64_t ySize = static_cast<uint64_t>(layout.ystride) * size.height;
++		const uint64_t cSize = static_cast<uint64_t>(layout.cstride) * (size.height / 2);
++		if (!layout.y || !cb || !cr || layout.chroma_step != 2 ||
++		    std::max(cb, cr) - std::min(cb, cr) != 1 ||
++		    layout.ystride < size.width || layout.cstride < size.width ||
++		    ySize > std::numeric_limits<unsigned int>::max() ||
++		    cSize > std::numeric_limits<unsigned int>::max()) {
++			LOG(HAL, Error) << "Unsupported Android mapper YCbCr layout";
++			api.unlock(mapper, handle);
++			return false;
++		}
++
++		planeInfo_ = {
++			{ static_cast<unsigned int>(layout.ystride), 0, static_cast<unsigned int>(ySize) },
++			{ static_cast<unsigned int>(layout.cstride), 0, static_cast<unsigned int>(cSize) },
++		};
++		chromaVU_ = cr < cb;
++		planes_.emplace_back(static_cast<uint8_t *>(layout.y), ySize);
++		planes_.emplace_back(reinterpret_cast<uint8_t *>(std::min(cb, cr)), cSize);
++	}
++	mapperHandle_ = handle;
++	fd_ = -1;
++	mapped_ = true;
+ 	return true;
+ }
+ #endif
+@@ -242,6 +270,12 @@ int CameraBuffer::Private::fd(unsigned int plane) const
+ 
+ CameraBuffer::Private::~Private()
+ {
++#if __has_include(<vndk/hardware_buffer.h>)
++	if (mapperHandle_) {
++		const MapperApi &api = mapperApi();
++		api.unlock(api.get(), mapperHandle_);
++	}
++#endif
+ }
+ 
+ unsigned int CameraBuffer::Private::numPlanes() const
+diff --git a/src/android/yuv/post_processor_yuv.cpp b/src/android/yuv/post_processor_yuv.cpp
+index 3397e08..b03bba4 100644
+--- a/src/android/yuv/post_processor_yuv.cpp
++++ b/src/android/yuv/post_processor_yuv.cpp
+@@ -72,8 +72,9 @@ void PostProcessorYuv::process(Camera3RequestDescriptor::StreamBuffer *streamBuf
+ 	for (unsigned int plane = 0; plane < 2; ++plane) {
+ 		if (!plane || source.planes()[plane].fd.get() != source.planes()[0].fd.get())
+ 			syncs.emplace_back(source.planes()[plane].fd, DmaSyncer::SyncType::Read);
+-		if (!plane || destination->fd(plane) != destination->fd(0))
+-			syncs.emplace_back(SharedFD{ destination->fd(plane) }, DmaSyncer::SyncType::Write);
++		int fd = destination->fd(plane);
++		if (fd >= 0 && (!plane || fd != destination->fd(0)))
++			syncs.emplace_back(SharedFD{ fd }, DmaSyncer::SyncType::Write);
+ 	}
+ 	int ret = libyuv::NV12Scale(sourceMapped.planes()[0].data(),
+ 				    sourceStride_[0],

@@ -1,0 +1,123 @@
+#!/bin/sh
+set -eu
+cd /run
+phase=$(cat /run/marble-test-only)
+[ "$$" = 1 ]
+grep -Eq '^CapEff:[[:space:]]+0+2$' /proc/1/status
+grep -Eq '^CapBnd:[[:space:]]+0+2$' /proc/1/status
+grep -Eq '^NoNewPrivs:[[:space:]]+1$' /proc/1/status
+[ ! -e /sys/power ] && [ ! -e /dev/watchdog ] && [ ! -e /dev/snd ] && [ ! -e /run/dbus/system_bus_socket ] ||exit 6
+[ "$(awk 'NR>2{print $1}' /proc/net/dev)" = lo: ]
+[ "$(stat -f -c %T /proc/meminfo)" = tmpfs ] && [ "$(stat -f -c %T /proc/pressure/memory)" = tmpfs ]
+[ "$(stat -f -c %T /run/battery)" = sysfs ]
+cat > private.conf <<'CONF'
+<busconfig><type>system</type><listen>unix:path=/run/dbus/system_bus_socket</listen>
+<auth>EXTERNAL</auth><policy context="default"><allow user="root"/><allow own="*"/><allow send_destination="*"/><allow receive_sender="*"/></policy></busconfig>
+CONF
+trap 'rc=$?; if [ "$rc" != 0 ];then tail -6 /run/mce.log || :; tail -7 /run/dsme.log || :; tail -15 /run/signals || :;fi;exit "$rc"' EXIT
+dbus-daemon --config-file=/run/private.conf --fork --nopidfile
+read_mem(){ gdbus call --system --timeout 2 -d com.nokia.mce -o /com/nokia/mce/request -m com.nokia.mce.request.get_memory_level; }
+thermal(){ gdbus call --system --timeout 2 -d com.nokia.thermalmanager -o /com/nokia/thermalmanager -m "com.nokia.thermalmanager.$1"; }
+clock(){ cut -d' ' -f1 /proc/uptime; }
+inject(){
+ printf 'MemTotal: 1000000 kB\nMemAvailable: %s kB\n' "$1" >/run/meminfo
+ printf 'some avg10=%s avg60=0.00 avg300=0.00 total=100000\nfull avg10=%s avg60=0.00 avg300=0.00 total=50000\n' "$2" "$3" >/run/stalls
+ cmp /proc/meminfo /run/meminfo
+ cmp /proc/pressure/memory /run/stalls
+ echo "fixture=$phase|available=$1|some=$2|full=$3|t=$(clock)"
+}
+await_level(){
+ want=$1
+ for n in $(seq 1 28);do
+  v=$(read_mem)
+  if [ "$v" = "('$want',)" ];then
+   echo "level=$phase|value=$want|t=$(clock)"
+   return
+  fi
+  sleep 0.22
+ done
+ echo "miss=$want|reply=$v"
+ exit 22
+}
+hold_level(){
+ for n in $(seq 1 10);do
+  v=$(read_mem)
+  [ "$v" = "('$1',)" ] || { echo "hold_mismatch=$1|reply=$v";exit 23; }
+  sleep 0.27
+ done
+ echo "held=$phase|value=$1|reads=10|t=$(clock)"
+}
+temps(){
+ battery=$(thermal battery_temperature)
+ core=$(thermal core_temperature)
+ surface=$(thermal estimate_surface_temperature)
+ echo "thermal=$phase|when=$1|battery=$battery|core=$core|surface=$surface"
+ [ "$surface" = '(-9999,)' ]
+}
+ref(){
+ peak=$(for t in /sys/class/thermal/*/temp;do cat "$t";done |sort -n|tail -1)
+ echo "real=$phase|peak_mC=$peak|battery_dC=$(cat /run/battery)|t=$(clock)"
+}
+case "$phase" in
+ low) inject 20000 0.00 0.00;;
+ mixed) inject 70000 8.00 5.00;;
+ pressure) inject 750000 60.00 29.00;;
+esac
+dbus-monitor --system "type='signal',interface='com.nokia.mce.signal',path='/com/nokia/mce/signal'" >signals 2>&1 &
+watch=$!
+sleep 0.1
+kill -0 "$watch"
+ref
+/usr/libexec/marble-official/mce/mce --force-stderr -v >mce.log 2>&1 & m=$!
+/usr/sbin/dsme-server -l stderr -v debug -p /usr/lib64/dsme/startup.so >dsme.log 2>&1 & d=$!
+sleep 0.45
+kill -0 "$m";kill -0 "$d"
+grep -Fq /marble-mempsi.so /proc/$m/maps
+grep -Fq /marble-thermal.so /proc/$d/maps
+for pid in "$m" "$d";do
+ grep -Eq '^CapEff:[[:space:]]+0+2$' /proc/$pid/status
+ grep -Eq '^CapBnd:[[:space:]]+0+2$' /proc/$pid/status
+done
+echo "private_mce=$m|private_dsme=$d|mapped=2|scope=read-only-thermal"
+await_level warning
+temps first
+case "$phase" in
+ low)
+   [ "$battery" = '(-9999,)' ] && [ "$core" = '(-9999,)' ] || exit 31
+   ln -s /run/battery /sys/class/power_supply/qcom-battmgr-bat/temp
+   ln -s /run/late "$(cat /run/zone)"
+   echo "real_sensors_revealed=2|t=$(clock)"
+   ref
+   sleep 0.65
+   ref
+   await_level critical
+   ref;temps discovered
+   [ "$battery" != '(-9999,)' ] && [ "$core" != '(-9999,)' ] ||exit 32
+   inject 45000 0.00 0.00
+   hold_level critical
+   inject 75000 0.00 0.00
+   await_level warning
+   inject bad 0.00 0.00
+   await_level unknown
+   ;;
+ pressure)
+   [ "$battery" != '(-9999,)' ] && [ "$core" = '(-9999,)' ] ||exit 33
+   hold_level warning
+   temps duplicate
+   [ "$core" = '(-9999,)' ]
+   ;;
+ mixed)
+   [ "$battery" != '(-9999,)' ] && [ "$core" != '(-9999,)' ] ||exit 34
+   await_level critical
+   inject 85000 0.00 0.00
+   await_level warning
+   ;;
+esac
+inject 450000 0.00 0.00
+await_level normal
+sleep 0.15
+kill -0 "$m";kill -0 "$d";kill -0 "$watch"
+echo "final_pid=$m|thermal_pid=$d|memory=$(read_mem)"
+awk '/member=.*memory.*level/ {name=$NF;getline;print "signal="name"|value="$2}' /run/signals
+echo "phase=$phase|completed=1"
+

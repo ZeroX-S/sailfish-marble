@@ -1,0 +1,49 @@
+#!/bin/busybox sh
+set -eu
+bb() { /bin/busybox "$@"; }
+support=/android/marble-initrd
+# SSH requests for an interactive terminal need a live devpts instance.
+bb mkdir -p /dev/pts
+if ! bb grep -q ' /dev/pts devpts ' /proc/mounts;then
+    bb mount -t devpts -o nosuid,noexec,mode=620,ptmxmode=0666 devpts /dev/pts ||
+        printf '<3>marble-lvm2: devpts unavailable, command access only\n' >/dev/kmsg
+fi
+[ -e /dev/ptmx ] || bb ln -s pts/ptmx /dev/ptmx
+printf '<5>marble-lvm2: rescue-enter reason=%s\n' "${1:-unspecified}" > /dev/kmsg
+
+while IFS= read -r module; do
+    stem=${module%.ko}
+    sysname=$(printf '%s' "$stem" |bb tr '-' '_')
+    [ ! -d "/sys/module/$sysname" ] || continue
+    bb insmod "$support/modules/$module" ||
+        printf '<4>marble-lvm2: recovery module failed: %s\n' "$module" > /dev/kmsg
+done < "$support/modules.load"
+for role in /sys/class/usb_role/a600000*/role; do
+    [ -w "$role" ] || continue
+    printf 'device\n' > "$role" || :
+done
+# Boot-v10.6 uses a600000.usb. Retain its alternate witness-supported name.
+while :; do
+    for udc in a600000.usb a600000.dwc3; do
+        [ -d "/sys/class/udc/$udc" ] || continue
+        if bb sh "$support/usb-witness" netkeep "$udc"; then break 2; fi
+        bb umount /config || :
+    done
+    bb sleep 1
+done
+server=/bin/dropbearmulti
+state=/run/marble-ssh
+umask 077
+bb mkdir -p "$state" /var/log
+bb touch /var/log/lastlog
+bb chmod 600 /var/log/lastlog
+while :; do
+    if [ ! -s "$state/host-key" ]; then
+        if ! "$server" dropbearkey -t ed25519 -f "$state/host-key" >/dev/null;then
+            bb sleep 2
+            continue
+        fi
+    fi
+    "$server" dropbear -F -E -s -g -j -k -p 192.168.231.1:2222 \
+        -P "$state/dropbear.pid" -r "$state/host-key" || bb sleep 2
+done

@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+test -f /run/marble-hardware
+run=$(tr -d "-" < /proc/sys/kernel/random/boot_id)
+[ -f /run/marble-hardware ]
+[ "$(uname -r)" = 7.2.8-marble-hadk2 ]
+cd /usr/share/marble-hadk2-dual/ir
+bb=/usr/libexec/marble-official/busybox
+"$bb" sha256sum -s -c SHA256SUMS
+
+while IFS= read -r name; do
+    case "$name" in ''|*[!a-zA-Z0-9._-]*) exit 2 ;; esac
+    module=$(printf '%s' "${name%.ko}" | tr - _)
+    [ -d "/sys/module/$module" ] || "$bb" insmod "./$name" ||
+        [ -d "/sys/module/$module" ]
+done < modules.load
+
+udevadm settle --timeout=8
+test -c /dev/lirc0
+printf '%s\n' 'marble_r56_ir=ready|node=/dev/lirc0'

@@ -1,0 +1,12 @@
+{
+  "previous_library_sha256": "7c6022822055062e7991f5d072c2b7ed21cf6821b5aadaaa9687d213d360ae98",
+  "library_sha256": "a636937cca266d4b23ca04026fa167b8863033570624927392ab3e2b19853e97",
+  "cpp_sha256": "ca71ea3d3c0e522a5daa449f64b4dcfe364400f2ab35b1508f63efc82dfdb205",
+  "rpm_sha256": "9103aa3d60018596822616152ba800c203a7d91a220d411156278e12420679e9",
+  "build_base_rpm_sha256": "9b11fcdb1a03e16c58f7226eb58f6e8f9590970279d288264041a234a3e749e3",
+  "rear_preview_additional_rotation": 180,
+  "front_preview_additional_rotation": 0,
+  "replacement_warmup_ms": 180,
+  "fade_ms": 140,
+  "hold_max_ms": 2500
+}

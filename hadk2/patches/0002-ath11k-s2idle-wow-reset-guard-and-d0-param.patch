@@ -1,0 +1,280 @@
+--- a/drivers/net/wireless/ath/ath11k/core.h
++++ b/drivers/net/wireless/ath/ath11k/core.h
+@@ -1370,6 +1370,15 @@
+ 	return "unknown";
+ }
+ 
++static inline bool ath11k_core_in_reset(struct ath11k_base *ab)
++{
++	return ab->is_reset ||
++	       atomic_read(&ab->reset_count) > 0 ||
++	       test_bit(ATH11K_FLAG_CRASH_FLUSH, &ab->dev_flags) ||
++	       test_bit(ATH11K_FLAG_RECOVERY, &ab->dev_flags);
++}
++
++bool ath11k_core_wow_s2idle_only(struct ath11k_base *ab);
+ void ath11k_core_pm_notifier_unregister(struct ath11k_base *ab);
+ 
+ #endif /* _CORE_H_ */
+--- a/drivers/net/wireless/ath/ath11k/core.c
++++ b/drivers/net/wireless/ath/ath11k/core.c
+@@ -1251,6 +1251,11 @@
+ {
+ 	int ret;
+ 
++	if (ath11k_core_in_reset(ab)) {
++		ath11k_warn(ab, "deferring suspend while reset/recovery is in progress\n");
++		return -EBUSY;
++	}
++
+ 	ret = ath11k_core_continue_suspend_resume(ab);
+ 	if (ret <= 0)
+ 		return ret;
+@@ -1265,6 +1270,11 @@
+ int ath11k_core_suspend_late(struct ath11k_base *ab)
+ {
+ 	int ret;
++
++	if (ath11k_core_in_reset(ab)) {
++		ath11k_warn(ab, "deferring late suspend while reset/recovery is in progress\n");
++		return -EBUSY;
++	}
+ 
+ 	ret = ath11k_core_continue_suspend_resume(ab);
+ 	if (ret <= 0)
+@@ -2516,11 +2526,40 @@
+ 	ret = ath11k_core_reconfigure_on_crash(ab);
+ 	if (ret) {
+ 		ath11k_err(ab, "failed to reconfigure driver on crash recovery\n");
++		if (ab->is_reset) {
++			atomic_dec_if_positive(&ab->reset_count);
++			complete(&ab->reset_complete);
++			ab->is_reset = false;
++			clear_bit(ATH11K_FLAG_CRASH_FLUSH, &ab->dev_flags);
++			clear_bit(ATH11K_FLAG_RECOVERY, &ab->dev_flags);
++		}
+ 		return;
+ 	}
+ 
+-	if (ab->is_reset)
++	if (ab->is_reset) {
++		bool any_restarting = false;
++		int i;
++
++		for (i = 0; i < ab->num_radios; i++) {
++			struct ath11k *ar = ab->pdevs[i].ar;
++
++			if (ar && ar->state != ATH11K_STATE_OFF &&
++			    ar->state != ATH11K_STATE_FTM) {
++				any_restarting = true;
++				break;
++			}
++		}
++		if (!any_restarting) {
++			atomic_dec_if_positive(&ab->reset_count);
++			complete(&ab->reset_complete);
++			ab->is_reset = false;
++			atomic_set(&ab->fail_cont_count, 0);
++			clear_bit(ATH11K_FLAG_CRASH_FLUSH, &ab->dev_flags);
++			clear_bit(ATH11K_FLAG_RECOVERY, &ab->dev_flags);
++			ath11k_warn(ab, "cleared reset state after recovery with radios off\n");
++		}
+ 		complete_all(&ab->reconfigure_complete);
++	}
+ 
+ 	if (!ab->is_reset)
+ 		ath11k_core_post_reconfigure_recovery(ab);
+@@ -2577,6 +2616,8 @@
+ 
+ 	ath11k_dbg(ab, ATH11K_DBG_BOOT, "reset starting\n");
+ 
++	pm_stay_awake(ab->dev);
++	ab->actual_pm_policy = ab->pm_policy;
+ 	ab->is_reset = true;
+ 	atomic_set(&ab->recovery_count, 0);
+ 	reinit_completion(&ab->recovery_start);
+@@ -2599,6 +2640,9 @@
+ 	ath11k_hif_power_down(ab, false);
+ 	ath11k_hif_power_up(ab);
+ 
++	pm_wakeup_dev_event(ab->dev, 15000, false);
++	pm_relax(ab->dev);
++
+ 	ath11k_dbg(ab, ATH11K_DBG_BOOT, "reset started\n");
+ }
+ 
+@@ -2645,6 +2689,15 @@
+ 	return 0;
+ }
+ EXPORT_SYMBOL(ath11k_core_pre_init);
++
++bool ath11k_core_wow_s2idle_only(struct ath11k_base *ab)
++{
++	return ab->pm_policy == ATH11K_PM_DEFAULT &&
++	       ab->hif.bus == ATH11K_BUS_PCI &&
++	       (ab->hw_rev == ATH11K_HW_WCN6855_HW20 ||
++		ab->hw_rev == ATH11K_HW_WCN6855_HW21) &&
++	       of_machine_is_compatible("xiaomi,marble");
++}
+ 
+ static int ath11k_core_pm_notify(struct notifier_block *nb,
+ 				 unsigned long action, void *nouse)
+@@ -2658,6 +2711,10 @@
+ 		break;
+ 	case PM_HIBERNATION_PREPARE:
+ 		ab->actual_pm_policy = ATH11K_PM_DEFAULT;
++		break;
++	case PM_POST_SUSPEND:
++	case PM_POST_HIBERNATION:
++		ab->actual_pm_policy = ab->pm_policy;
+ 		break;
+ 	default:
+ 		break;
+--- a/drivers/net/wireless/ath/ath11k/wow.c
++++ b/drivers/net/wireless/ath/ath11k/wow.c
+@@ -4,6 +4,7 @@
+  * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+  */
+ 
++#include <linux/suspend.h>
+ #include <linux/delay.h>
+ 
+ #include "mac.h"
+@@ -675,7 +676,24 @@
+ 			  struct cfg80211_wowlan *wowlan)
+ {
+ 	struct ath11k *ar = hw->priv;
+-	int ret;
++	struct ath11k_base *ab = ar->ab;
++	bool s2idle_only = ath11k_core_wow_s2idle_only(ab);
++	int ret;
++
++	if (ath11k_core_in_reset(ab)) {
++		ath11k_warn(ab, "deferring wow suspend while reset/recovery is in progress\n");
++		return -EBUSY;
++	}
++
++	/* The suspend notifier runs before the target state is available.
++	 * Return 1 for mac80211's cold suspend when WoW is out of scope.
++	 */
++	if (s2idle_only &&
++	    (pm_suspend_target_state != PM_SUSPEND_TO_IDLE ||
++	     !ab->hw_params.supports_suspend || !hw->wiphy->wowlan ||
++	     !device_may_wakeup(ab->dev) ||
++	     !wowlan || (!wowlan->disconnect && !wowlan->magic_pkt)))
++		return 1;
+ 
+ 	ret = ath11k_mac_wait_tx_complete(ar);
+ 	if (ret) {
+@@ -754,6 +772,12 @@
+ 		ath11k_warn(ar->ab, "failed to suspend hif: %d\n", ret);
+ 		goto wakeup;
+ 	}
++
++	/* The wiphy suspends before its PCI parent. Switch policies only
++	 * after MHI suspend succeeds, keeping the cold fallback on failure.
++	 */
++	if (s2idle_only)
++		ab->actual_pm_policy = ATH11K_PM_WOW;
+ 
+ 	goto exit;
+ 
+@@ -851,6 +875,9 @@
+ 		}
+ 	}
+ 
++	if (ath11k_core_wow_s2idle_only(ar->ab))
++		ar->ab->actual_pm_policy = ar->ab->pm_policy;
++
+ 	mutex_unlock(&ar->conf_mutex);
+ 	return ret;
+ }
+--- a/drivers/net/wireless/ath/ath11k/pci.c
++++ b/drivers/net/wireless/ath/ath11k/pci.c
+@@ -8,6 +8,7 @@
+ #include <linux/msi.h>
+ #include <linux/pci.h>
+ #include <linux/of.h>
++#include <linux/suspend.h>
+ #include <linux/time.h>
+ #include <linux/vmalloc.h>
+ 
+@@ -1225,6 +1226,10 @@
+ 	ath11k_pci_power_down(ab, false);
+ }
+ 
++static bool ath11k_pci_wow_keep_d0;
++module_param_named(wow_keep_d0, ath11k_pci_wow_keep_d0, bool, 0644);
++MODULE_PARM_DESC(wow_keep_d0, "Keep PCIe endpoint and root port in D0 during s2idle WoW");
++
+ static __maybe_unused int ath11k_pci_pm_suspend(struct device *dev)
+ {
+ 	struct ath11k_base *ab = dev_get_drvdata(dev);
+@@ -1236,8 +1241,11 @@
+ 	}
+ 
+ 	ret = ath11k_core_suspend(ab);
+-	if (ret)
++	if (ret) {
+ 		ath11k_warn(ab, "failed to suspend core: %d\n", ret);
++		if (ret == -EBUSY)
++			return ret;
++	}
+ 
+ 	return 0;
+ }
+@@ -1265,8 +1273,11 @@
+ 	int ret;
+ 
+ 	ret = ath11k_core_suspend_late(ab);
+-	if (ret)
++	if (ret) {
+ 		ath11k_warn(ab, "failed to late suspend core: %d\n", ret);
++		if (ret == -EBUSY)
++			return ret;
++	}
+ 
+ 	/* Similar to ath11k_pci_pm_suspend(), we return success here
+ 	 * even error happens, to allow system suspend/hibernation survive.
+@@ -1284,6 +1295,32 @@
+ 		ath11k_warn(ab, "failed to early resume core: %d\n", ret);
+ 
+ 	return ret;
++}
++
++static __maybe_unused int ath11k_pci_pm_suspend_noirq(struct device *dev)
++{
++	struct ath11k_base *ab = dev_get_drvdata(dev);
++	struct pci_dev *pdev = to_pci_dev(dev);
++
++	if (ath11k_pci_wow_keep_d0 && ab &&
++	    ab->actual_pm_policy == ATH11K_PM_WOW &&
++	    pm_suspend_target_state == PM_SUSPEND_TO_IDLE)
++		pci_save_state(pdev);
++
++	return 0;
++}
++
++static __maybe_unused int ath11k_pci_pm_resume_noirq(struct device *dev)
++{
++	struct ath11k_base *ab = dev_get_drvdata(dev);
++	struct pci_dev *pdev = to_pci_dev(dev);
++
++	if (ath11k_pci_wow_keep_d0 && ab &&
++	    ab->actual_pm_policy == ATH11K_PM_WOW &&
++	    pdev->skip_bus_pm && pdev->current_state == PCI_D0)
++		pdev->state_saved = false;
++
++	return 0;
+ }
+ 
+ static const struct dev_pm_ops __maybe_unused ath11k_pci_pm_ops = {
+@@ -1291,6 +1328,8 @@
+ 				ath11k_pci_pm_resume)
+ 	SET_LATE_SYSTEM_SLEEP_PM_OPS(ath11k_pci_pm_suspend_late,
+ 				     ath11k_pci_pm_resume_early)
++	SET_NOIRQ_SYSTEM_SLEEP_PM_OPS(ath11k_pci_pm_suspend_noirq,
++				      ath11k_pci_pm_resume_noirq)
+ };
+ 
+ static struct pci_driver ath11k_pci_driver = {

@@ -1,0 +1,80 @@
+BOOT-01	部分	本次启动已到桌面，已有 82 帧亮屏取证。历史图形早期失败仍需复查。	boot-proof.log
+BOOT-02	历史	本轮没有再启动，未覆盖冷启动及 USB 重连。	final-state.log
+BOOT-03	部分	A 槽与 GPT 通过，B 槽三分区先前比对一致，无恢复演练。	final-state.log
+BOOT-04	部分	本次启动摘要已留存，跨启动待验。	final-state.log
+DISPLAY-01	部分	Adreno 730、HWC2、gralloc 和离屏像素回读通过。仍有图形告警。	boot-proof.log
+DISPLAY-02	部分	启动报告 8333333 ns，约 120 Hz。未做 60/120 Hz 切换和十次亮灭。	boot-proof.log
+DISPLAY-03	历史	1080×2400 模式已读，未核对挖孔和页面布局。	boot-proof.log
+DISPLAY-04	部分	相机和应用具备图形库映射，未验证前后台卡片外观。	stack.log
+INPUT-01	部分	Goodix 绑定，本轮用户亮屏转动，未验证触点数量与坐标。	coverage.log
+INPUT-02	部分	亮灭状态已观察，未建立按键与灭屏完整对应。	sensor-live2.log
+INPUT-03	部分	设备支持状态与服务名可见，未做双击对照。	hadk-items.log
+INPUT-04	未验	休眠成功记录为零，未强制挂起。	final-state.log
+POWER-01	部分	电池与 MCE 均报满电，未验证电量变化过程。	hadk-items.log
+POWER-02	部分	充电器和内核状态一致，未拔插线缆。	hadk-items.log
+POWER-03	未验	未进入关机充电。	hadk-items.log
+POWER-04	异常	内核温区存在，DSME 温度三项无效。	missing.log
+POWER-05	部分	已核对显示、镜头与传感器释放，不等于整机睡眠。	probe-running-camera.log
+STORAGE-01	部分	官方 LVM 布局和 home 配额启用，未做配额上限测试。	hadk-items.log
+STORAGE-02	部分	读取实际内存和卷，未核对设置页容量。	stack.log
+STORAGE-03	部分	六个 ext4 错误计数为零，根卷启动前检查仍需完善。	final-state.log
+UX-01	部分	桌面应用入口、可执行文件及 Sailjail 声明核对，没有逐个前台启动。	coverage.log
+UX-02	历史	已有真实词典与隔离输入验证，未向用户编辑器输入内容。	final-state.log
+UX-03	未验	未逐个打开设置页核对本地化。	coverage.log
+UX-04	未验	未重设首次启动或设备锁。	final-state.log
+UX-05	部分	FingerTerm 入口可解析，未验交互。	coverage.log
+UX-06	历史	已知应用环境有 HTTP/1 设置，未新增应用内网络往返。	stack.log
+UX-07	部分	timed 用户服务运行，未设置闹钟、振动或提示音。	final-state.log
+UX-08	历史	此前两个布局的隐藏字段回归通过，未实测笔画和符号。	final-state.log
+WIFI-01	部分	wlan0 为 up，当前 SSH 走该网络，未做断开重连。	sensor-health.log
+WIFI-02	未验	保留当前连接，未切换无线网络或重启。	sensor-health.log
+WIFI-03	未验	未切飞行模式或移动数据。	sensor-health.log
+WIFI-04	部分	VPN 服务存在，运行内核缺少多项 PPP、L2TP 和 netfilter 配置。	config-result.log
+CELL-01	部分	主卡可见，第二卡槽为空。	sensor-health.log
+CELL-02	部分	主卡已注册 NR，未测跨制式切换。	sensor-health.log
+CELL-03	部分	数据服务已附着，未断开 Wi-Fi 进行蜂窝独立验证。	sensor-health.log
+CELL-04	部分	IMS 和调制解调器服务运行，未呼叫。	coverage.log
+CELL-05	未验	未拨号、切路由或试音。	final-state.log
+CELL-06	未验	未收发真实短信。	sensor-health.log
+AUDIO-01	保留	保留候选 11。上次 10 轮分声道测试未见 0x0184。	final-state.log
+AUDIO-02	保留	未做长时间播放。	final-state.log
+AUDIO-03	保留	已核对功放和声卡绑定，不切换听筒。	coverage.log
+AUDIO-04	保留	未打开麦克风。	final-state.log
+AUDIO-05	未验	没有有线配件插拔与耳机测试。	hw-feature-sources.log
+AUDIO-06	保留	音量策略包文件核验通过，未调音量。	final-state.log
+AUDIO-07	保留	本轮未触发快门或系统音。	final-state.log
+AUDIO-08	部分	实体音量键节点存在，未按键。	hw-feature-sources.log
+AUDIO-09	保留	保留原有路由与增益，未验证蓝牙和来电恢复。	final-state.log
+BT-01	部分	有 hci0，BlueZ 报告 Powered=false，未强行打开。	sensor-health.log
+BT-02	未验	未配对或试连配件。	sensor-health.log
+BT-03	未验	未测蓝牙音频或通话。	sensor-health.log
+SENSOR-01	部分	两轮亮屏测得四路连续递增时间戳，未测方向校准误差。	sensor-awake.log
+SENSOR-02	部分	两轮方向传感器均有新数据，未核对应用旋转效果。	sensor-live2.log
+SENSOR-03	异常	两轮距离有新数据，光照没有有效新样本。	sensor-chain.log
+SENSOR-04	部分	HIDL 52 个条目，SensorFW 进程不变，光感和唤醒适配仍有异常。	hidl-list.log
+CAMERA-01	部分	三颗传感器已绑定，本轮未取景或拍照。	hw-feature-sources.log
+CAMERA-02	历史	已有方向修正，未实拍复核当前版。	probe-running-camera.log
+CAMERA-03	历史	此前软件编码路径有结果，无本轮录制。	device-gaps.log
+CAMERA-04	历史	已有跨镜头缩放测试，本轮未实测。	probe-running-camera.log
+CAMERA-05	待激活	磁盘 HAL 15，实际相机进程仍使用 HAL 14。	probe-running-camera.log
+CAMERA-06	部分	后台三传感器和马达均为 suspended。	probe-running-camera.log
+CAMERA-07	部分	Sailjail 应用入口和闪光节点可见，未切换权限或闪光。	coverage.log
+FP-01	部分	普通用户查询服务空闲状态成功。	probe-fingerprint-readiness.log
+FP-02	未验	未注册、枚举或删除指纹模板。	probe-fingerprint-readiness.log
+FP-03	未验	未测试正确与错误手指。	probe-fingerprint-readiness.log
+FP-04	未验	未改变 PIN，未进行设备锁失败测试。	probe-fingerprint-readiness.log
+EXTRA-01	部分	真实 NFC 适配器已枚举，未读标签。	hw-feature-sources.log
+EXTRA-02	部分	存在白色闪光灯节点，没有点亮。	hw-feature-sources.log
+EXTRA-03	部分	触觉驱动和输入节点已绑定，有此前用户反馈。	hw-feature-sources.log
+EXTRA-04	隔离	SPI 红外设备未绑定，没有 lirc0，保留既有隔离。	coverage.log
+GNSS-01	部分	定位服务与 Binder 包可见，未触发定位。	coverage.log
+GNSS-02	未验	没有本轮卫星定位。	coverage.log
+MEDIA-01	异常	Iris 注册了设备，但内核请求固件返回 -2。现用软件编码回退。	device-gaps.log
+MEDIA-02	历史	未新增多媒体播放和网络流测试。	final-state.log
+MEDIA-03	未验	未访问个人图库或改动 Tracker 索引。	coverage.log
+USB-01	部分	MTP 包已安装，当前仅充电，没有文件往返。	hadk-items.log
+USB-02	部分	SSH 正常，未切开发者 USB 模式。	hadk-items.log
+USB-03	未验	未做连接器拔插、充电及模式切换循环。	hadk-items.log
+RELEASE-01	异常	模块哈希一致，但主模块目录只有四个 .ko 在 RPM 中，抽取的相关包中有校验差异。	modules.log
+RELEASE-02	部分	SSU 基础字段一致，商店入口可用性和 OTA 仍未验证。	stack.log
+RELEASE-03	未验	未执行全新刷机、双重启、升级回退组合验收。	final-state.log

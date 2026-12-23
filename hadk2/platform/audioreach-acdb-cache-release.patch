@@ -1,0 +1,17 @@
+--- a/acdb/src/acdb_file_mgr.c
++++ b/acdb/src/acdb_file_mgr.c
+@@ -716,10 +716,13 @@
+     db_index = db_info->file_index;
+     ACDB_FM_DB_INFO_AT_INDEX(db_index) = NULL;
+     ws_info = ACDB_FM_WS_INFO_AT_INDEX(db_info->file_index);
++    acdb_buffer_t database_cache = { 0 };
++    database_cache.buffer = db_info->database_cache;
++    database_cache.size = db_info->database_cache_size;
++    AcbdInitUnloadInMemFile(&database_cache);
+     if (!IsNull(db_info->file_handle))
+         (void)ar_fclose(db_info->file_handle);
+ 
+-    AcbdInitUnloadInMemFile(db_info->database_cache);
+     ACDB_FREE(db_info);
+ 
+     if (!IsNull(ws_info))

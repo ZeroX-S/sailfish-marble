@@ -1,0 +1,12 @@
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-xiaomi-marble.dts b/arch/arm64/boot/dts/qcom/sm8475-xiaomi-marble.dts
+--- a/arch/arm64/boot/dts/qcom/sm8475-xiaomi-marble.dts
++++ b/arch/arm64/boot/dts/qcom/sm8475-xiaomi-marble.dts
+@@ -1181,3 +1181,8 @@
+ 		output-low;
+ 	};
+ };
++
++/* Stage the camera drivers without binding the board's camera clocks. */
++&camcc {
++	status = "disabled";
++};

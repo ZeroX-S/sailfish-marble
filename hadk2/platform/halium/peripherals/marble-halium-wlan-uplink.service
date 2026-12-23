@@ -1,0 +1,12 @@
+[Unit]
+Description=Acquire the Halium WLAN lease and share it with Sailfish ConnMan
+BindsTo=droid-hal-init.service
+Wants=connman.service
+After=droid-hal-init.service connman.service
+ConditionPathExists=/run/marble-halium-dedicated-kernel
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/marble-halium-wlan-client run
+ExecStopPost=/usr/libexec/marble-halium-wlan-client stop
+TimeoutStopSec=15

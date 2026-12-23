@@ -1,0 +1,36 @@
+tests	project	condition
+TouchSelfTest Touch MultiTouch SimultaneousTouches	INPUT-01	需要实体手指、边缘与多点测试，TouchAuto 另需匹配硬件自检接口
+ScreenAttachment Lcd	DISPLAY-01	实物屏幕、图案与贴合观察
+DoubleTap	INPUT-03	需要真实手指、遮挡与深睡，Goodix 配置不代表通过
+LcdBacklight	DISPLAY-02	需要背光观测和亮灭屏恢复
+SecondaryLcd	DISPLAY-01	本次内置 DSI 只看到一个面板，独立副屏待物料确认
+LightSensor ProxSensor	SENSOR-03	需要实物光照和遮挡，生产光感仍有已知异常
+GyroAndGSensor Ecompass Magnetometer	SENSOR-01	需要实体转动与采样，新鲜的方位数据不能替代全部轴
+HallDetect	SENSOR-04	需要霍尔硬件和磁体条件，未确认安装
+Fingerprint	FP-02	需本人手指和授权，不改现有模板
+Audio1Mic Audio2Mic	AUDIO-04	候选 11 固定，不录音
+AudioPlayMusicLoudspeaker AudioPlayStereoLoudspeaker AudioPlayMusicReceiver	AUDIO-03	候选 11 固定，不试音
+HeadsetDetect HeadsetButtons Headset AudioPlayMusicHeadset	AUDIO-05	需有线配件及音频授权，不试音或录音
+VideoPlayback VideoPlaybackVibrator	MEDIA-01,MEDIA-02	原厂测试可能带音轨，需授权
+FrontCamera BackCamera FrontBackCamera	CAMERA-01	待核对 HAL 版本和真实前后摄，保持当前会话
+FrontCameraReboot	BOOT-02,CAMERA-01	涉及重启和相机，未经授权禁止运行
+Wifi	WIFI-01	需保留独立救援通道并实测连接
+Bluetooth	BT-01	需蓝牙设备与真实无线环境
+Nfc	EXTRA-01	需真实标签
+GpsRadio GpsLock	GNSS-02	需定位许可和卫星接收条件
+CellInfo 2G 3G 4G 5G	CELL-02	需运营商覆盖与授权，注册状态不能替代逐制式实测
+FmRadio	-	射频硬件和天线未核实，保留硬件指南单项
+Battery Discharging BatteryResistance	POWER-01	需要受控电源、放电与电池状态核查
+UsbCharging	POWER-02	需实体线缆、供电源与拔插
+LED	-	PMIC 通道无法确认整机装有状态灯，白色闪光灯单列
+TOH	-	未发现 Jolla 外壳扩展能力，待接口或物料依据，不作豁免
+ButtonBacklight KeypadBacklight Keypad	INPUT-02	当前只见电源和音量键，背光及实体键盘待物料确认
+Vibrator	EXTRA-03	需实物确认振动和强度
+SdCard	STORAGE-01	需确认可拆卡槽及测试卡，内置 UFS 不计入
+Sim	CELL-01	第二卡槽当前无卡，需真实双卡
+Key	INPUT-02,AUDIO-08	需实际电源及音量键事件，避免触发音频或重启
+UsbOtg	USB-03	需独立救援和 OTG 配件
+Suspend	INPUT-04	仅有 SSU 默认值，需具备恢复保障和实际挂起计数
+Reboot	BOOT-02	仅有 SSU 默认值，不擅自重启
+Calibration	SENSOR-01	禁止擅自写入设备校准数据
+HwIdentifiers FactoryCode	RELEASE-01	保留工厂身份与授权边界，不读取或导出私有编号

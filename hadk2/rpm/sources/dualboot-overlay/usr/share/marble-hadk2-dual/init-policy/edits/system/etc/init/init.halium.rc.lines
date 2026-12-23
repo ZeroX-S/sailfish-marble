@@ -1,0 +1,7 @@
+copy 1 39
+copy 27 27
+add:# Marble Halium: host-controlled radio, inputs and power.
+copy 27 27
+add:# Marble Halium: native host lifecycle.
+copy 27 27
+add:# Marble Halium: charger mode belongs to Sailfish.

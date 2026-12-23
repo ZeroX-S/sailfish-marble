@@ -1,0 +1,13 @@
+[Unit]
+Description=Start the Marble Sailfish session on the verified Halium HWC2 backend
+Requires=droid-hal-init.service
+After=droid-hal-init.service
+ConditionPathExists=/marble-net/sidecar-root
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/marble-halium-hwc2/start-sidecar-hwc2-session.sh
+TimeoutStartSec=135
+
+[Install]
+WantedBy=marble-halium-development.target

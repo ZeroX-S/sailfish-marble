@@ -1,0 +1,43 @@
+--- a/src/egl/drivers/dri2/platform_wayland.c
++++ b/src/egl/drivers/dri2/platform_wayland.c
+@@ -2421,11 +2421,27 @@
+    if (!dri2_wl_surface_throttle(dri2_surf))
+       return EGL_FALSE;
+ 
++   int64_t ret;
+    if (n_rects) {
+-      kopperSwapBuffersWithDamage(dri2_surf->dri_drawable, __DRI2_FLUSH_CONTEXT | __DRI2_FLUSH_INVALIDATE_ANCILLARY, n_rects, rects);
++      ret = kopperSwapBuffersWithDamage(dri2_surf->dri_drawable, __DRI2_FLUSH_CONTEXT | __DRI2_FLUSH_INVALIDATE_ANCILLARY, n_rects, rects);
+    } else {
+-      kopperSwapBuffers(dri2_surf->dri_drawable, __DRI2_FLUSH_CONTEXT | __DRI2_FLUSH_INVALIDATE_ANCILLARY);
+-   }
++      ret = kopperSwapBuffers(dri2_surf->dri_drawable, __DRI2_FLUSH_CONTEXT | __DRI2_FLUSH_INVALIDATE_ANCILLARY);
++   }
++
++   if (ret < 0) {
++      /* A rejected present can leave a frame callback without a commit. */
++      if (dri2_surf->throttle_callback) {
++         wl_callback_destroy(dri2_surf->throttle_callback);
++         dri2_surf->throttle_callback = NULL;
++      }
++      return _eglError(EGL_BAD_SURFACE, "dri2_wl_kopper_swap_buffers");
++   }
++
++   /* Kopper presents through Vulkan WSI instead of going through the
++    * wl_surface_attach calls in the DRI2 and swrast swap paths. Report
++    * the drawable extent rather than a pending native resize request. */
++   dri2_surf->wl_win->attached_width = dri2_surf->base.Width;
++   dri2_surf->wl_win->attached_height = dri2_surf->base.Height;
+ 
+    dri2_surf->current = dri2_surf->back;
+    dri2_surf->back = NULL;
+@@ -2436,8 +2452,7 @@
+ static EGLBoolean
+ dri2_wl_kopper_swap_buffers(_EGLDisplay *disp, _EGLSurface *draw)
+ {
+-   dri2_wl_kopper_swap_buffers_with_damage(disp, draw, NULL, 0);
+-   return EGL_TRUE;
++   return dri2_wl_kopper_swap_buffers_with_damage(disp, draw, NULL, 0);
+ }
+ 
+ static EGLint

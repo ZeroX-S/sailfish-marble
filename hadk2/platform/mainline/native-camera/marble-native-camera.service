@@ -1,0 +1,13 @@
+[Unit]
+Description=Marble mainline camera source
+After=marble-native-camera.socket ohmd.service
+Requires=marble-native-camera.socket
+PartOf=marble-native-camera.socket
+
+[Service]
+Sockets=marble-native-camera.socket
+EnvironmentFile=/run/marble-native-camera/device.env
+ExecStart=/run/marble-native-camera/dispatch-camera /run/marble-native-camera/check-camera-grant /run/marble-native-camera/serve.sh
+UMask=0077
+KillMode=mixed
+TimeoutStopSec=10

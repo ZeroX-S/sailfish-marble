@@ -1,0 +1,8 @@
+[Unit]
+Description=Marble NFC service
+
+[Service]
+User=nfc
+Group=nfc
+NoNewPrivileges=yes
+ExecStart=/usr/sbin/nfcd -p /usr/lib64/nfcd/plugins -o syslog

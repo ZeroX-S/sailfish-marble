@@ -1,0 +1,28 @@
+From: Birk Skyum <birk.skyum@pm.me>
+Subject: [PATCH] i2c: qcom-cci: Reset the controller when it resumes
+
+Backport the v2 runtime-resume fix to Linux 7.2.8, where cci_init()
+returns void. An unpowered camera can stall the controller across a
+runtime suspend when the camera power domain stays on.
+
+Link: https://lkml.iu.edu/hypermail/linux/kernel/2612.0/02295.html
+Signed-off-by: Birk Skyum <birk.skyum@pm.me>
+
+diff --git a/drivers/i2c/busses/i2c-qcom-cci.c b/drivers/i2c/busses/i2c-qcom-cci.c
+--- a/drivers/i2c/busses/i2c-qcom-cci.c
++++ b/drivers/i2c/busses/i2c-qcom-cci.c
+@@ -488,8 +488,12 @@
+ 	if (ret)
+ 		return ret;
+ 
+-	cci_init(cci);
+-	return 0;
++	/* Clear controller state retained across a camera power cycle. */
++	ret = cci_reset(cci);
++	if (ret)
++		cci_disable_clocks(cci);
++
++	return ret;
+ }
+ 
+ static const struct dev_pm_ops qcom_cci_pm = {

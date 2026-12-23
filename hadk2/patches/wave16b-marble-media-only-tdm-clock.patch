@@ -1,0 +1,175 @@
+diff --git a/sound/soc/qcom/qdsp6/marble-tdm.h b/sound/soc/qcom/qdsp6/marble-tdm.h
+index b07b08c..8a17aec 100644
+--- a/sound/soc/qcom/qdsp6/marble-tdm.h
++++ b/sound/soc/qcom/qdsp6/marble-tdm.h
+@@ -4,6 +4,8 @@
+ 
+ /* q6apm-lpass-dais loads before the PRM provider in the Marble boot list. */
+ #define MARBLE_V9_TDM_ATTR_INVERT_NO_COUPLING	4
++struct clk;
++int marble_ter_tdm_prepare_media(struct clk *clk);
+ void marble_ter_tdm_clock_applied(bool inverted);
+ 
+ #endif
+diff --git a/sound/soc/qcom/qdsp6/q6prm-clocks.c b/sound/soc/qcom/qdsp6/q6prm-clocks.c
+index 083a486..763ddec 100644
+--- a/sound/soc/qcom/qdsp6/q6prm-clocks.c
++++ b/sound/soc/qcom/qdsp6/q6prm-clocks.c
+@@ -4,8 +4,11 @@
+ #include <dt-bindings/sound/qcom,q6dsp-lpass-ports.h>
+ #include <linux/err.h>
+ #include <linux/init.h>
++#include <linux/clk.h>
+ #include <linux/clk-provider.h>
+ #include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/sched.h>
+ #include <linux/device.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
+@@ -79,7 +82,29 @@ static const struct q6dsp_clk_init q6prm_clks[] = {
+ 
+ static bool marble_v9_tdm = true;
+ module_param(marble_v9_tdm, bool, 0600);
+-MODULE_PARM_DESC(marble_v9_tdm, "Use Marble V9 BCLK on the next full TDM clock prepare");
++MODULE_PARM_DESC(marble_v9_tdm, "Use Marble V9 BCLK on the next full media TDM clock prepare");
++
++/*
++ * CCF runs the provider's prepare callback synchronously in the caller.
++ * Keep the override scoped to this prepare, including against other tasks
++ * preparing clocks while CCF drops or acquires its own locks.
++ */
++static DEFINE_MUTEX(marble_tdm_prepare_lock);
++static struct task_struct *marble_tdm_media_task;
++
++int marble_ter_tdm_prepare_media(struct clk *clk)
++{
++	int ret;
++
++	mutex_lock(&marble_tdm_prepare_lock);
++	WRITE_ONCE(marble_tdm_media_task, current);
++	ret = clk_prepare_enable(clk);
++	WRITE_ONCE(marble_tdm_media_task, NULL);
++	mutex_unlock(&marble_tdm_prepare_lock);
++
++	return ret;
++}
++EXPORT_SYMBOL_GPL(marble_ter_tdm_prepare_media);
+ 
+ static int marble_q6prm_set_clock(struct device *dev, int id, int attr,
+ 				  int root, unsigned int rate)
+@@ -93,7 +118,8 @@ static int marble_q6prm_set_clock(struct device *dev, int id, int attr,
+ 	if (rate == MARBLE_TDM_BCLK_HZ &&
+ 	    attr == LPASS_CLK_ATTRIBUTE_COUPLE_NO &&
+ 	    root == Q6PRM_LPASS_CLK_ROOT_DEFAULT &&
+-	    READ_ONCE(marble_v9_tdm))
++	    READ_ONCE(marble_v9_tdm) &&
++	    READ_ONCE(marble_tdm_media_task) == current)
+ 		requested = MARBLE_V9_TDM_ATTR_INVERT_NO_COUPLING;
+ 
+ 	ret = q6prm_set_lpass_clock(dev, id, requested, root, rate);
+@@ -101,7 +127,7 @@ static int marble_q6prm_set_clock(struct device *dev, int id, int attr,
+ 	if (!rate)
+ 		return ret;
+ 	dev_info_ratelimited(dev,
+-			 "marble_tdm_bclk|id=%#x|rate=%u|attr=%d|root=%d|rc=%d\n",
++			 "marble_tdm_bclk|id=%#x|rate=%u|attr=%d|root=%d|rc=%d|version=r56.v9-bclk3-mediaonly\n",
+ 			 id, rate, requested, root, ret);
+ 	return ret;
+ }
+@@ -132,5 +158,5 @@ static struct platform_driver q6prm_clock_platform_driver = {
+ module_platform_driver(q6prm_clock_platform_driver);
+ 
+ MODULE_DESCRIPTION("Q6 Proxy Resource Manager LPASS clock driver");
+-MODULE_VERSION("r56.v9-bclk2");
++MODULE_VERSION("r56.v9-bclk3-mediaonly");
+ MODULE_LICENSE("GPL");
+diff --git a/sound/soc/qcom/sc8280xp.c b/sound/soc/qcom/sc8280xp.c
+index 86cc130..ccc56c3 100644
+--- a/sound/soc/qcom/sc8280xp.c
++++ b/sound/soc/qcom/sc8280xp.c
+@@ -4,6 +4,7 @@
+ #include <dt-bindings/sound/qcom,q6afe.h>
+ #include <linux/clk.h>
+ #include <linux/module.h>
++#include <linux/of.h>
+ #include <linux/platform_device.h>
+ #include <sound/soc.h>
+ #include <sound/soc-dapm.h>
+@@ -16,6 +17,7 @@
+ #include "common.h"
+ #include "sdw.h"
+ #include "marble-receiver.h"
++#include "qdsp6/marble-tdm.h"
+ #include "qdsp6/marble-voice-bridge.h"
+ 
+ #define SC8280XP_TDM_ACTIVE_SLOTS	2
+@@ -195,6 +197,33 @@ static bool sc8280xp_is_tdm(struct snd_soc_dai *cpu_dai)
+ 	return cpu_dai->id >= PRIMARY_TDM_RX_0 && cpu_dai->id <= QUINARY_TDM_TX_7;
+ }
+ 
++static bool marble_media_tdm_backend(struct snd_pcm_substream *substream,
++				     struct snd_soc_dai *cpu_dai)
++{
++	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
++	struct snd_soc_dpcm *dpcm;
++
++	if (cpu_dai->id != TERTIARY_TDM_RX_0 ||
++	    substream->stream != SNDRV_PCM_STREAM_PLAYBACK ||
++	    !of_machine_is_compatible("xiaomi,marble"))
++		return false;
++
++	/* dpcm_be_dai_startup() borrows the opening FE's PCM runtime
++	 * before invoking this BE's link startup.
++	 */
++	for_each_dpcm_fe(rtd, SNDRV_PCM_STREAM_PLAYBACK, dpcm) {
++		struct snd_pcm_substream *fe;
++
++		if (!marble_voice_fe(dpcm->fe))
++			continue;
++		fe = snd_soc_dpcm_get_substream(dpcm->fe, SNDRV_PCM_STREAM_PLAYBACK);
++		if (fe && fe->runtime == substream->runtime)
++			return false;
++	}
++
++	return true;
++}
++
+ static int sc8280xp_snd_startup(struct snd_pcm_substream *substream)
+ {
+ 	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
+@@ -209,8 +238,12 @@ static int sc8280xp_snd_startup(struct snd_pcm_substream *substream)
+ 
+ 		ret = clk_set_rate(data->tdm_bclk,
+ 				   data->tdm_rate * data->tdm_slots * data->tdm_slot_width);
+-		if (!ret)
+-			ret = clk_prepare_enable(data->tdm_bclk);
++		if (!ret) {
++			if (marble_media_tdm_backend(substream, cpu_dai))
++				ret = marble_ter_tdm_prepare_media(data->tdm_bclk);
++			else
++				ret = clk_prepare_enable(data->tdm_bclk);
++		}
+ 		if (ret) {
+ 			clk_disable_unprepare(data->tdm_vote);
+ 			return ret;
+@@ -466,7 +499,12 @@ static int marble_audio_late_probe(struct snd_soc_card *card)
+ 	if (ret)
+ 		return ret;
+ 	ret = marble_voice_routes(card);
+-	return ret ? ret : marble_media_trigger_order(card);
++	if (ret)
++		return ret;
++	ret = marble_media_trigger_order(card);
++	if (!ret)
++		dev_info(card->dev, "marble_audio|version=r56.media-start3-mediaonly\n");
++	return ret;
+ }
+ 
+ static int sc8280xp_platform_probe(struct platform_device *pdev)
+@@ -566,4 +604,4 @@ MODULE_AUTHOR("Srinivas Kandagatla <srinivas.kandagatla@linaro.org");
+ MODULE_DESCRIPTION("SC8280XP ASoC Machine Driver");
+ MODULE_LICENSE("GPL");
+ 
+-MODULE_VERSION("r56.media-start2");
++MODULE_VERSION("r56.media-start3-mediaonly");

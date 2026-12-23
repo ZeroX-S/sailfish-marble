@@ -1,0 +1,120 @@
+diff --git a/core/initialevdevaxes.h b/core/initialevdevaxes.h
+new file mode 100644
+--- /dev/null
++++ b/core/initialevdevaxes.h
+@@ -0,0 +1,31 @@
++#ifndef SENSORFW_INITIAL_EVDEV_AXES_H
++#define SENSORFW_INITIAL_EVDEV_AXES_H
++
++#include "config.h"
++#include <fcntl.h>
++#include <linux/input.h>
++#include <sys/ioctl.h>
++#include <unistd.h>
++
++// An evdev reader receives changes after opening the device. Read its current
++// absolute state before the reader thread starts, including unchanged axes.
++static inline bool readInitialAxes(const QString &sensor, int (&values)[3])
++{
++    const QByteArray path = SensorFrameworkConfig::configuration()->value(sensor + "/device").toByteArray();
++    if (path.isEmpty()) return false;
++    const int fd = open(path.constData(), O_RDONLY | O_CLOEXEC);
++    if (fd < 0) return false;
++    bool ok = true;
++    for (unsigned int i = 0; i < 3; ++i) {
++        struct input_absinfo axis;
++        if (ioctl(fd, EVIOCGABS(ABS_X + i), &axis) < 0) {
++            ok = false;
++            break;
++        }
++        values[i] = axis.value;
++    }
++    close(fd);
++    return ok;
++}
++
++#endif
+diff --git a/adaptors/accelerometeradaptor/accelerometeradaptor.cpp b/adaptors/accelerometeradaptor/accelerometeradaptor.cpp
+--- a/adaptors/accelerometeradaptor/accelerometeradaptor.cpp
++++ b/adaptors/accelerometeradaptor/accelerometeradaptor.cpp
+@@ -35,6 +35,7 @@
+ #include <linux/input.h>
+ #include <QMap>
+ #include "config.h"
++#include "initialevdevaxes.h"
+ 
+ #include "datatypes/utils.h"
+ 
+@@ -58,6 +59,16 @@
+ {
+     if (!powerStatePath_.isEmpty()) {
+         writeToFile(powerStatePath_, "1");
++    }
++    int axes[3];
++    if (!isRunning() && readInitialAxes(QStringLiteral("accelerometer"), axes)) {
++        for (unsigned int i = 0; i < 3; ++i) {
++            struct input_event sample = {};
++            sample.type = EV_ABS;
++            sample.code = ABS_X + i;
++            sample.value = axes[i];
++            interpretEvent(0, &sample);
++        }
+     }
+     return SysfsAdaptor::startSensor();
+ }
+diff --git a/adaptors/gyroscopeadaptor-evdev/gyroevdevadaptor.cpp b/adaptors/gyroscopeadaptor-evdev/gyroevdevadaptor.cpp
+--- a/adaptors/gyroscopeadaptor-evdev/gyroevdevadaptor.cpp
++++ b/adaptors/gyroscopeadaptor-evdev/gyroevdevadaptor.cpp
+@@ -28,6 +28,7 @@
+ 
+ #include "gyroevdevadaptor.h"
+ #include "config.h"
++#include "initialevdevaxes.h"
+ #include "logging.h"
+ #include <errno.h>
+ #include <fcntl.h>
+@@ -100,6 +101,16 @@
+     if (!powerStatePath_.isEmpty()) {
+         writeToFile(powerStatePath_, "1");
+     }
++    int axes[3];
++    if (!isRunning() && readInitialAxes(QStringLiteral("gyroscope"), axes)) {
++        for (unsigned int i = 0; i < 3; ++i) {
++            struct input_event sample = {};
++            sample.type = EV_ABS;
++            sample.code = ABS_X + i;
++            sample.value = axes[i];
++            interpretEvent(0, &sample);
++        }
++    }
+     if (SysfsAdaptor::startSensor()) {
+         return true;
+     }
+diff --git a/adaptors/magnetometeradaptor-evdev/magnetometerevdevadaptor.cpp b/adaptors/magnetometeradaptor-evdev/magnetometerevdevadaptor.cpp
+--- a/adaptors/magnetometeradaptor-evdev/magnetometerevdevadaptor.cpp
++++ b/adaptors/magnetometeradaptor-evdev/magnetometerevdevadaptor.cpp
+@@ -27,6 +27,7 @@
+ 
+ #include "magnetometerevdevadaptor.h"
+ #include "config.h"
++#include "initialevdevaxes.h"
+ #include "logging.h"
+ #include <errno.h>
+ #include <fcntl.h>
+@@ -99,6 +100,16 @@
+     if (!powerStatePath_.isEmpty()) {
+         writeToFile(powerStatePath_, "1");
+     }
++    int axes[3];
++    if (!isRunning() && readInitialAxes(QStringLiteral("magnetometer"), axes)) {
++        for (unsigned int i = 0; i < 3; ++i) {
++            struct input_event sample = {};
++            sample.type = EV_ABS;
++            sample.code = ABS_X + i;
++            sample.value = axes[i];
++            interpretEvent(0, &sample);
++        }
++    }
+     if (SysfsAdaptor::startSensor()) {
+         return true;
+     }

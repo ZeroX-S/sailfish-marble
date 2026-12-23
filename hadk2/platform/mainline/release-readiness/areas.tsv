@@ -1,0 +1,20 @@
+area	features	checklist	extra
+内核、固件与启动	BOOT,STORAGE,RELEASE	48,55,72,110,116,120,122,135	所有在用模块来源可核验，ABI 一致，安全启动与回退有记录
+显示	DISPLAY,MEDIA	98,122	HWC2、GPU、Wayland、libhybris 及应用全程无异常，切换刷新率可复核
+触控	INPUT-01,INPUT-03	118,129	多点、锁屏、边缘、待机和口袋误触
+独立指示灯	EXTRA-02	103	核对 BOM 或原厂设备树和服务，闪光灯须另验
+音频	AUDIO,CELL-05,BT-03,MEDIA-02	85	保持候选 11，按用户授权分场景验收
+NFC	EXTRA-01	-	真标签、开关和按需退出
+蓝牙	BT	-	连接、配对、协议、重连和关闭
+蜂窝	CELL	107	双卡、语音、短信、移动数据及通话灭屏
+无线局域网	WIFI	-	热点共享和 DHCP 客户端往返单独验收
+卫星定位	GNSS	-	室外首次定位、撤权及冷启动恢复
+相机	CAMERA,MEDIA-01	-	前后摄、录像、自动对焦及权限，禁用未授权录制
+传感器	SENSOR,FP	95,98,107	Android HAL、SensorFW、Qt 及系统策略逐层核查
+实体按键	INPUT-02,AUDIO-06,AUDIO-08,AUDIO-09	85,89	实体按键事件、策略及可见结果，核实是否存在独立 Home 键
+振动器	EXTRA-03	75	设备绑定及真实反馈
+触觉反馈	EXTRA-03,UX-07	75	强度、通知、静音与策略切换
+电源管理	POWER,INPUT-04	39,48,55,78,95,131	低功耗、温度采样、充电、挂起与恢复
+时钟与闹钟	INPUT-04,UX-07	82,131	RTC 唤醒、IPHB 与关机闹钟
+USB	USB,POWER-02	64,66,69,125	充电、MTP、开发者网络和安全回退
+FM 收音机	-	-	核实本机射频、耳机天线及原厂支持，缺少应用不能据以排除

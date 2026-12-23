@@ -1,0 +1,4 @@
+SUBSYSTEM=="drm", KERNEL=="card0", KERNELS=="ae00000.qcom,mdss_mdp", GROUP="defaultuser", MODE="0660"
+SUBSYSTEM=="kgsl", KERNEL=="kgsl-3d0", KERNELS=="3d00000.qcom,kgsl-3d0", GROUP="defaultuser", MODE="0660"
+SUBSYSTEM=="dma_heap", KERNEL=="system", GROUP="defaultuser", MODE="0660"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="goodix_ts", GROUP="defaultuser", MODE="0660"

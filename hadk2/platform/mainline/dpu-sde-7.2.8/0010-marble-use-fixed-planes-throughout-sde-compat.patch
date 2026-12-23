@@ -1,0 +1,61 @@
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.h
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.h
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.h
+@@ -55,6 +55,12 @@
+ 	ktime_compare(ktime_sub((A), (B)), ktime_set(0, 0))
+ 
+ extern bool dpu_use_virtual_planes;
++
++static inline bool dpu_planes_are_virtual(void)
++{
++	/* SDE advertises the SSPP assigned to each physical plane. */
++	return dpu_use_virtual_planes && !msm_marble_sde_enabled();
++}
+ 
+ struct dpu_kms {
+ 	struct msm_kms base;
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
+@@ -976,7 +976,7 @@
+ 			  type, catalog->sspp[i].features,
+ 			  catalog->sspp[i].features & BIT(DPU_SSPP_CURSOR));
+ 
+-		if (dpu_use_virtual_planes && !msm_marble_sde_enabled())
++		if (dpu_planes_are_virtual())
+ 			plane = dpu_plane_init_virtual(dev, type, (1UL << max_crtc_count) - 1);
+ 		else
+ 			plane = dpu_plane_init(dev, catalog->sspp[i].id, type,
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
+@@ -1543,7 +1543,7 @@
+ 	}
+ 
+ 	if (crtc_state->planes_changed || crtc_state->zpos_changed) {
+-		if (dpu_use_virtual_planes)
++		if (dpu_planes_are_virtual())
+ 			rc = dpu_crtc_reassign_planes(crtc, crtc_state);
+ 		else
+ 			rc = dpu_crtc_assign_planes(crtc, crtc_state);
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
+@@ -889,7 +889,7 @@
+ 
+ 	/* In non-virtual plane case, one mixer pair is always needed. */
+ 	num_lm = dpu_crtc_get_num_lm(crtc_state);
+-	if (dpu_use_virtual_planes)
++	if (dpu_planes_are_virtual())
+ 		num_stages = (num_lm + 1) / 2;
+ 	else
+ 		num_stages = 1;
+@@ -1372,7 +1372,7 @@
+ 			crtc_state = drm_atomic_get_new_crtc_state(state,
+ 								   plane_state->crtc);
+ 
+-		if (!dpu_use_virtual_planes)
++		if (!dpu_planes_are_virtual())
+ 			ret = dpu_plane_assign_resources(crtc, global_state,
+ 							 state, plane_state,
+ 							 crtc_state);

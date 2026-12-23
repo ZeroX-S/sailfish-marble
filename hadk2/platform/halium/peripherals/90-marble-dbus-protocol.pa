@@ -1,0 +1,2 @@
+# ngfd uses PulseAudio's per-user D-Bus socket.
+load-module module-dbus-protocol

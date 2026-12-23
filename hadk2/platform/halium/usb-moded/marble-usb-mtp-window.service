@@ -1,0 +1,9 @@
+[Unit]
+Description=Temporary Sailfish USB mode window with ECM recovery
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/marble-usb-mtp-window run
+ExecStopPost=/usr/libexec/marble-usb-mtp-window restore
+RuntimeMaxSec=160s
+TimeoutStopSec=65s

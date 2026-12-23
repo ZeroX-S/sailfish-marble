@@ -1,0 +1,14 @@
+diff --git a/syscall_filter.c b/syscall_filter.c
+--- a/syscall_filter.c
++++ b/syscall_filter.c
+@@ -786,8 +786,8 @@ int compile_file(const char *filename, FILE *policy_file,
+ 		}
+ 		/* Reuse |line| in the next getline() call. */
+ 	}
+-	/* getline(3) returned -1. This can mean EOF or the below errors. */
+-	if (errno == EINVAL || errno == ENOMEM) {
++	/* getline(3) returned -1. This can mean EOF or a read error. */
++	if (!feof(policy_file) || ferror(policy_file)) {
+ 		if (*arg_blocks) {
+ 			free_block_list(*arg_blocks);
+ 			*arg_blocks = NULL;

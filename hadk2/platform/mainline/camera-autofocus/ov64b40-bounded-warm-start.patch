@@ -1,0 +1,151 @@
+--- a/sensors/marble-sensor.h
++++ b/sensors/marble-sensor.h
+@@ -88,6 +88,8 @@
+ 	u16 max_gain;
+ 	bool af_supply;
+ 	bool publish_optional_route;
++	bool sequential_write;
++	u16 standby_ms;
+ 	struct marble_table init;
+ 	struct marble_table mode;
+ 	struct marble_table start;
+@@ -119,6 +121,8 @@
+ 	struct regulator *supplies[MARBLE_SUPPLIES];
+ 	unsigned long enabled;
+ 	bool streaming;
++	bool initialized;
++	u32 table_transfers;
+ 	struct of_changeset route;
+ };
+ 
+@@ -192,6 +196,37 @@
+ 	for (size_t i = 0; i < table->count; i++) {
+ 		const struct marble_register *reg = &table->registers[i];
+ 		int ret, value;
++		/* OV64B supports sequential byte writes. Preserve every address,
++		 * value, delay and operation boundary, respecting the CCI limit.
++		 */
++		if (sensor->cfg->sequential_write && reg->operation == MARBLE_WRITE &&
++		    reg->bytes == 1 && !reg->delay_us) {
++			const struct i2c_adapter_quirks *quirks = sensor->client->adapter->quirks;
++			u8 message[10];
++			unsigned int limit = sizeof(message) - 2, count = 1;
++			if (quirks && quirks->max_write_len) {
++				if (quirks->max_write_len < 3)
++					return -EOPNOTSUPP;
++				limit = min(limit, quirks->max_write_len - 2U);
++			}
++			put_unaligned_be16(reg->address, message);
++			message[2] = reg->value;
++			while (count < limit && i + count < table->count) {
++				const struct marble_register *next = &table->registers[i + count];
++				if (next->operation != MARBLE_WRITE || next->bytes != 1 ||
++				    next->delay_us || next->address != reg->address + count)
++					break;
++				message[2 + count] = next->value;
++				count++;
++			}
++			ret = i2c_master_send(sensor->client, message, count + 2);
++			sensor->table_transfers++;
++			if (ret != count + 2)
++				return dev_err_probe(&sensor->client->dev, ret < 0 ? ret : -EIO,
++						     "sequential register %04x\n", reg->address);
++			i += count - 1;
++			continue;
++		}
+ 
+ 		switch (reg->operation) {
+ 		case MARBLE_POLL:
+@@ -206,6 +241,7 @@
+ 			break;
+ 		default:
+ 			ret = marble_write(sensor, reg->address, reg->value, reg->bytes);
++			sensor->table_transfers++;
+ 			if (!ret && reg->delay_us)
+ 				fsleep(reg->delay_us);
+ 			break;
+@@ -279,7 +315,9 @@
+ 
+ static int marble_runtime_suspend(struct device *dev)
+ {
+-	return marble_power_off(to_marble_sensor(dev_get_drvdata(dev)));
++	struct marble_sensor *sensor = to_marble_sensor(dev_get_drvdata(dev));
++	sensor->initialized = false;
++	return marble_power_off(sensor);
+ }
+ 
+ static DEFINE_RUNTIME_DEV_PM_OPS(marble_pm_ops, marble_runtime_suspend, marble_runtime_resume, NULL);
+@@ -459,15 +497,24 @@
+ {
+ 	struct device *dev = &sensor->client->dev;
+ 	const struct marble_sensor_config *cfg = sensor->cfg;
++	u64 started = ktime_get_ns();
++	bool retained;
+ 	int ret;
+ 
+ 	ret = pm_runtime_resume_and_get(dev);
+ 	if (ret < 0)
+ 		return ret;
+ 
+-	ret = marble_write_table(sensor, &cfg->init);
+-	if (!ret)
+-		ret = marble_write_table(sensor, &cfg->mode);
++	retained = sensor->initialized;
++	sensor->table_transfers = 0;
++	ret = 0;
++	if (!retained) {
++		ret = marble_write_table(sensor, &cfg->init);
++		if (!ret)
++			ret = marble_write_table(sensor, &cfg->mode);
++		if (!ret)
++			sensor->initialized = true;
++	}
+ 	if (!ret)
+ 		ret = marble_apply_controls(sensor);
+ 	if (!ret)
+@@ -476,6 +523,9 @@
+ 		ret = marble_write_table(sensor, &cfg->start);
+ 	if (ret)
+ 		pm_runtime_put_sync_suspend(dev);
++	else if (cfg->sequential_write)
++		dev_info(dev, "marble_sensor_start=ready|retained=%d|elapsed_us=%llu|table_transfers=%u\n",
++			 retained, div_u64(ktime_get_ns() - started, 1000), sensor->table_transfers);
+ 	return ret;
+ }
+ 
+@@ -494,7 +544,12 @@
+ 	} else {
+ 		ret = marble_write_table(sensor, &sensor->cfg->stop);
+ 		sensor->streaming = false;
+-		pm_runtime_put_sync_suspend(&sensor->client->dev);
++		if (!ret && sensor->cfg->standby_ms) {
++			pm_runtime_mark_last_busy(&sensor->client->dev);
++			pm_runtime_put_autosuspend(&sensor->client->dev);
++		} else {
++			pm_runtime_put_sync_suspend(&sensor->client->dev);
++		}
+ 	}
+ out:
+ 	mutex_unlock(&sensor->lock);
+@@ -612,6 +667,10 @@
+ 	 * Runtime resume acquires the DT TITAN_TOP domain before MCLK. The ID
+ 	 * read is the only sensor I/O at probe.
+ 	 */
++	if (cfg->standby_ms) {
++		pm_runtime_set_autosuspend_delay(dev, cfg->standby_ms);
++		pm_runtime_use_autosuspend(dev);
++	}
+ 	pm_runtime_enable(dev);
+ 	ret = pm_runtime_resume_and_get(dev);
+ 	if (ret < 0)
+--- a/sensors/ov64b40.c
++++ b/sensors/ov64b40.c
+@@ -53,6 +53,8 @@
+ 	.default_exposure = 3584, .min_exposure = 8, .exposure_margin = 30,
+ 	.min_gain = 0x100, .max_gain = 0xff0,
+ 	.af_supply = true,
++	.sequential_write = true,
++	.standby_ms = 8000,
+ 	.init = MARBLE_TABLE(ov64b40_init),
+ 	.mode = MARBLE_TABLE(ov64b40_mode),
+ 	.start = MARBLE_TABLE(ov64b40_start),

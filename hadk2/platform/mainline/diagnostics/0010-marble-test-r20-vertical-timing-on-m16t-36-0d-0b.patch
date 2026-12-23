@@ -1,0 +1,23 @@
+diff --git a/drivers/gpu/drm/panel/panel-xiaomi-m16t-36-02-0a.c b/drivers/gpu/drm/panel/panel-xiaomi-m16t-36-02-0a.c
+--- a/drivers/gpu/drm/panel/panel-xiaomi-m16t-36-02-0a.c
++++ b/drivers/gpu/drm/panel/panel-xiaomi-m16t-36-02-0a.c
+@@ -337,15 +337,15 @@
+ };
+ 
+ static const struct drm_display_mode xiaomi_m16t_0b_mode = {
+-	.clock = (1080 + 48 + 4 + 64) * (2400 + 16 + 4 + 12) * 120 / 1000,
++	.clock = (1080 + 48 + 4 + 64) * (2400 + 20 + 2 + 10) * 120 / 1000,
+ 	.hdisplay = 1080,
+ 	.hsync_start = 1080 + 48,
+ 	.hsync_end = 1080 + 48 + 4,
+ 	.htotal = 1080 + 48 + 4 + 64,
+ 	.vdisplay = 2400,
+-	.vsync_start = 2400 + 16,
+-	.vsync_end = 2400 + 16 + 4,
+-	.vtotal = 2400 + 16 + 4 + 12,
++	.vsync_start = 2400 + 20,
++	.vsync_end = 2400 + 20 + 2,
++	.vtotal = 2400 + 20 + 2 + 10,
+ 	.width_mm = 70,
+ 	.height_mm = 154,
+ 	.type = DRM_MODE_TYPE_DRIVER,

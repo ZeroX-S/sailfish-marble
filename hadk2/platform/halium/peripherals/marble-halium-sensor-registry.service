@@ -1,0 +1,17 @@
+[Unit]
+Description=Marble Sensor DSP registry
+Requires=marble-halium-sensor-prepare.service
+After=marble-halium-sensor-prepare.service
+PartOf=droid-hal-init.service
+ConditionPathExists=/marble-net/sidecar-root
+
+[Service]
+Type=simple
+RuntimeDirectory=marble-halium-sensor-registry
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+ExecStartPre=/usr/bin/rm -f /run/marble-halium-sensor-registry/registry.log
+ExecStart=/usr/libexec/marble-halium-sensors/start-sidecar-sensors.sh registry
+ExecStartPost=/usr/libexec/marble-halium-sensors/start-sidecar-sensors.sh wait-registry
+TimeoutStartSec=35
+TimeoutStopSec=10

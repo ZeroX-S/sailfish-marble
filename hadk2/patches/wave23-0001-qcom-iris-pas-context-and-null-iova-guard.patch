@@ -1,0 +1,163 @@
+--- a/drivers/media/platform/qcom/iris/iris_core.h
++++ b/drivers/media/platform/qcom/iris/iris_core.h
+@@ -111,6 +111,8 @@
+ 
+ #define IRIS_ARP_SLOT_SIZE	SZ_256K
+ 
++struct qcom_scm_pas_context;
++
+ struct iris_core {
+ 	struct device				*dev;
+ 	void __iomem				*reg_base;
+@@ -156,6 +158,7 @@
+ 	struct platform_inst_fw_cap		inst_fw_caps_dec[INST_FW_CAP_MAX];
+ 	struct platform_inst_fw_cap		inst_fw_caps_enc[INST_FW_CAP_MAX];
+ 	struct iris_arp_pool			arp;
++	struct qcom_scm_pas_context		*pas_ctx;
+ };
+ 
+ int iris_core_init(struct iris_core *core);
+--- a/drivers/media/platform/qcom/iris/iris_firmware.c
++++ b/drivers/media/platform/qcom/iris/iris_firmware.c
+@@ -15,6 +15,32 @@
+ #define IRIS_PAS_ID				9
+ 
+ #define MAX_FIRMWARE_NAME_SIZE	128
++
++static void iris_fw_release_metadata(struct iris_core *core, bool shutdown_first)
++{
++	int ret;
++
++	if (!core->pas_ctx || !core->pas_ctx->ptr)
++		return;
++
++	if (shutdown_first) {
++		ret = qcom_scm_pas_shutdown(IRIS_PAS_ID);
++		if (ret) {
++			/*
++			 * Never hand a metadata page back to Linux CMA if TZ
++			 * did not confirm shutdown; touching an XPU-locked
++			 * page later triggers a synchronous external abort.
++			 */
++			dev_err(core->dev,
++				"pas shutdown failed (%d); retaining metadata buffer\n",
++				ret);
++			core->pas_ctx->ptr = NULL;
++			return;
++		}
++	}
++
++	qcom_scm_pas_metadata_release(core->pas_ctx);
++}
+ 
+ static int iris_load_fw_to_memory(struct iris_core *core, const char *fw_name)
+ {
+@@ -37,6 +63,18 @@
+ 	mem_phys = res.start;
+ 	res_size = resource_size(&res);
+ 
++	if (!core->pas_ctx) {
++		core->pas_ctx = devm_qcom_scm_pas_context_alloc(dev, IRIS_PAS_ID,
++								mem_phys, res_size);
++		if (IS_ERR(core->pas_ctx)) {
++			ret = PTR_ERR(core->pas_ctx);
++			core->pas_ctx = NULL;
++			return ret;
++		}
++	} else if (core->pas_ctx->ptr) {
++		iris_fw_release_metadata(core, true);
++	}
++
+ 	ret = request_firmware(&firmware, fw_name, dev);
+ 	if (ret)
+ 		return ret;
+@@ -53,8 +91,9 @@
+ 		goto err_release_fw;
+ 	}
+ 
+-	ret = qcom_mdt_load(dev, firmware, fw_name,
+-			    IRIS_PAS_ID, mem_virt, mem_phys, res_size, NULL);
++	ret = qcom_mdt_pas_load(core->pas_ctx, firmware, fw_name, mem_virt, NULL);
++	if (ret)
++		iris_fw_release_metadata(core, true);
+ 
+ 	memunmap(mem_virt);
+ err_release_fw:
+@@ -76,15 +115,18 @@
+ 
+ 	ret = iris_load_fw_to_memory(core, fwpath);
+ 	if (ret) {
+-		dev_err(core->dev, "firmware download failed\n");
+-		return -ENOMEM;
++		dev_err(core->dev, "firmware download failed: %d\n", ret);
++		return ret;
+ 	}
+ 
+ 	ret = qcom_scm_pas_auth_and_reset(IRIS_PAS_ID);
+ 	if (ret)  {
+ 		dev_err(core->dev, "auth and reset failed: %d\n", ret);
++		iris_fw_release_metadata(core, true);
+ 		return ret;
+ 	}
++
++	iris_fw_release_metadata(core, false);
+ 
+ 	for (i = 0; i < core->iris_platform_data->tz_cp_config_data_size; i++) {
+ 		cp_config = &core->iris_platform_data->tz_cp_config_data[i];
+@@ -104,7 +146,21 @@
+ 
+ int iris_fw_unload(struct iris_core *core)
+ {
+-	return qcom_scm_pas_shutdown(IRIS_PAS_ID);
++	int ret;
++
++	ret = qcom_scm_pas_shutdown(IRIS_PAS_ID);
++	if (core->pas_ctx && core->pas_ctx->ptr) {
++		if (!ret) {
++			qcom_scm_pas_metadata_release(core->pas_ctx);
++		} else {
++			dev_err(core->dev,
++				"fw unload shutdown failed (%d); retaining metadata buffer\n",
++				ret);
++			core->pas_ctx->ptr = NULL;
++		}
++	}
++
++	return ret;
+ }
+ 
+ int iris_set_hw_state(struct iris_core *core, bool resume)
+--- a/drivers/media/platform/qcom/iris/iris_hfi_gen2_response.c
++++ b/drivers/media/platform/qcom/iris/iris_hfi_gen2_response.c
+@@ -284,11 +284,12 @@
+ 	if (pkt)
+ 		dev_err(core->dev, "received system error of type %#x\n", pkt->type);
+ 
++	mutex_lock(&core->lock);
+ 	core->state = IRIS_CORE_ERROR;
+-
+-	mutex_lock(&core->lock);
+-	list_for_each_entry(instance, &core->instances, list)
++	list_for_each_entry(instance, &core->instances, list) {
++		iris_vb2_queue_error(instance);
+ 		iris_inst_change_state(instance, IRIS_INST_ERROR);
++	}
+ 	mutex_unlock(&core->lock);
+ 
+ 	schedule_delayed_work(&core->sys_error_handler, msecs_to_jiffies(10));
+--- a/drivers/media/platform/qcom/iris/iris_hfi_gen2_command.c
++++ b/drivers/media/platform/qcom/iris/iris_hfi_gen2_command.c
+@@ -1354,6 +1354,13 @@
+ 	u32 port;
+ 	int ret;
+ 
++	if (!buffer->device_addr) {
++		dev_warn_ratelimited(inst->core->dev,
++				     "refusing to queue buffer type %d with null device_addr\n",
++				     buffer->type);
++		return -EINVAL;
++	}
++
+ 	iris_hfi_gen2_get_buffer(inst->domain, buffer, &hfi_buffer, !inst->core->iris_platform_data->no_opb);
+ 	if (buffer->type == BUF_COMV) {
+ 		ret = iris_hfi_gen2_set_num_comv(inst);

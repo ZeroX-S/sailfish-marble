@@ -1,0 +1,241 @@
+diff --git a/src/libcamera/pipeline/simple/simple.cpp b/src/libcamera/pipeline/simple/simple.cpp
+index 35e0664..50faf81 100644
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -28,6 +28,7 @@
+ #include <libcamera/camera.h>
+ #include <libcamera/color_space.h>
+ #include <libcamera/control_ids.h>
++#include <libcamera/formats.h>
+ #include <libcamera/geometry.h>
+ #include <libcamera/pixel_format.h>
+ #include <libcamera/property_ids.h>
+@@ -1337,7 +1338,11 @@ CameraConfiguration::Status SimpleCameraConfiguration::validate()
+ 		 * related) but we don't have a better option at the moment. Then in any
+ 		 * case, perform the standard pixel format based color space adjustment.
+ 		 */
+-		if (!cfg.colorSpace) {
++		if (data_->swIsp_ && cfg.pixelFormat == formats::NV12) {
++			if (cfg.colorSpace && cfg.colorSpace != ColorSpace::Sycc)
++				status = Adjusted;
++			cfg.colorSpace = ColorSpace::Sycc;
++		} else if (!cfg.colorSpace) {
+ 			const PixelFormatInfo &info = PixelFormatInfo::info(cfg.pixelFormat);
+ 			switch (info.colourEncoding) {
+ 			case PixelFormatInfo::ColourEncodingRGB:
+@@ -1419,7 +1424,7 @@ CameraConfiguration::Status SimpleCameraConfiguration::validate()
+ 		else if (bufferCount > kNumBuffersMax)
+ 			cfg.bufferCount = kNumBuffersMax;
+ 
+-		if (cfg.bufferCount != bufferCount) {
++		if (bufferCount && cfg.bufferCount != bufferCount) {
+ 			LOG(SimplePipeline, Debug)
+ 				<< "Adjusting bufferCount from " << bufferCount
+ 				<< " to " << cfg.bufferCount;
+diff --git a/src/libcamera/software_isp/debayer_cpu.cpp b/src/libcamera/software_isp/debayer_cpu.cpp
+index 91867ba..b20341e 100644
+--- a/src/libcamera/software_isp/debayer_cpu.cpp
++++ b/src/libcamera/software_isp/debayer_cpu.cpp
+@@ -18,6 +18,11 @@
+ 
+ #include <linux/dma-buf.h>
+ 
++#if HAVE_SOFTISP_LIBYUV
++#include <libyuv/convert.h>
++#include <libyuv/planar_functions.h>
++#endif
++
+ #include <libcamera/base/thread.h>
+ 
+ #include <libcamera/formats.h>
+@@ -439,6 +444,9 @@ int DebayerCpu::getInputConfig(PixelFormat inputFormat, DebayerInputConfig &conf
+ 						   formats::BGR888,
+ 						   formats::XBGR8888,
+ 						   formats::ABGR8888 };
++#if HAVE_SOFTISP_LIBYUV
++	outputFormats.push_back(formats::NV12);
++#endif
+ 
+ 	if ((bayerFormat.bitDepth == 8 || bayerFormat.bitDepth == 10 || bayerFormat.bitDepth == 12) &&
+ 	    bayerFormat.packing == BayerFormat::Packing::None &&
+@@ -667,9 +675,26 @@ int DebayerCpu::configure(const StreamConfiguration &inputCfg,
+ 		return -EINVAL;
+ 	}
+ 
+-	int ret = setDebayerFunctions(inputCfg.pixelFormat,
+-				      outputCfg.pixelFormat,
+-				      ccmEnabled);
++	PixelFormat debayerFormat = outputCfg.pixelFormat;
++	outputPixelFormat_ = outputCfg.pixelFormat;
++	debayerStride_ = outputCfg.stride;
++#if HAVE_SOFTISP_LIBYUV
++	if (outputPixelFormat_ == formats::NV12) {
++		if (outputCfg.size.width % 2 || outputCfg.size.height % 2)
++			return -EINVAL;
++
++		/* libyuv RGB24 uses the B, G, R byte order of DRM RGB888. */
++		debayerFormat = formats::RGB888;
++		debayerStride_ = outputCfg.size.width * 3;
++		bgrFrame_.resize(static_cast<size_t>(debayerStride_) * outputCfg.size.height);
++		chroma_.resize(static_cast<size_t>(outputCfg.size.width) * outputCfg.size.height / 2);
++	} else {
++		bgrFrame_.clear();
++		chroma_.clear();
++	}
++#endif
++
++	int ret = setDebayerFunctions(inputCfg.pixelFormat, debayerFormat, ccmEnabled);
+ 	if (ret != 0)
+ 		return -EINVAL;
+ 
+@@ -826,7 +851,7 @@ void DebayerCpuThread::process(uint32_t frame, const uint8_t *src, uint8_t *dst)
+ 	src += (window.y + yStart_) * debayer_->inputConfig_.stride +
+ 	       window.x * debayer_->inputConfig_.bpp / 8;
+ 	/* Adjust dst for yStart_ */
+-	dst += yStart_ * debayer_->outputConfig_.stride;
++	dst += yStart_ * debayer_->debayerStride_;
+ 
+ 	if (debayer_->inputConfig_.patternSize.height == 2)
+ 		process2(frame, src, dst);
+@@ -841,7 +866,7 @@ void DebayerCpuThread::process(uint32_t frame, const uint8_t *src, uint8_t *dst)
+ 
+ void DebayerCpuThread::process2(uint32_t frame, const uint8_t *src, uint8_t *dst)
+ {
+-	unsigned int outputStride = debayer_->outputConfig_.stride;
++	unsigned int outputStride = debayer_->debayerStride_;
+ 	unsigned int inputStride = debayer_->inputConfig_.stride;
+ 	Rectangle &window = debayer_->window_;
+ 	unsigned int yEnd = yEnd_;
+@@ -907,7 +932,7 @@ void DebayerCpuThread::process2(uint32_t frame, const uint8_t *src, uint8_t *dst
+ 
+ void DebayerCpuThread::process4(uint32_t frame, const uint8_t *src, uint8_t *dst)
+ {
+-	unsigned int outputStride = debayer_->outputConfig_.stride;
++	unsigned int outputStride = debayer_->debayerStride_;
+ 	unsigned int inputStride = debayer_->inputConfig_.stride;
+ 
+ 	/*
+@@ -1064,12 +1089,23 @@ void DebayerCpu::process(uint32_t frame, FrameBuffer *input, FrameBuffer *output
+ 
+ 	MappedFrameBuffer in(input, MappedFrameBuffer::MapFlag::Read);
+ 	MappedFrameBuffer out(output, MappedFrameBuffer::MapFlag::Write);
+-	if (!in.isValid() || !out.isValid()) {
+-		LOG(Debayer, Error) << "mmap-ing buffer(s) failed";
++	const bool nv12 = outputPixelFormat_ == formats::NV12;
++	const unsigned int outputStride = outputConfig_.stride;
++	const size_t lumaSize = static_cast<size_t>(outputStride) * window_.height;
++	const bool outputValid = out.isValid() && (nv12
++		? out.planes().size() == 2 && out.planes()[0].size() >= lumaSize &&
++		  out.planes()[1].size() >= lumaSize / 2
++		: out.planes().size() == 1 && out.planes()[0].size() >= outputConfig_.frameSize);
++	if (!in.isValid() || !outputValid) {
++		LOG(Debayer, Error) << "Invalid CPU ISP frame buffer";
+ 		metadata.status = FrameMetadata::FrameError;
++		dmaSyncers.clear();
++		outputBufferReady.emit(output);
++		inputBufferReady.emit(input);
+ 		return;
+ 	}
+ 
++	uint8_t *pixels = nv12 ? bgrFrame_.data() : out.planes()[0].data();
+ 	stats_->startFrame(frame);
+ 
+ 	workPendingMutex_.lock();
+@@ -1079,7 +1115,7 @@ void DebayerCpu::process(uint32_t frame, FrameBuffer *input, FrameBuffer *output
+ 	for (auto &thread : threads_)
+ 		thread->invokeMethod(&DebayerCpuThread::process,
+ 				     ConnectionTypeQueued, frame,
+-				     in.planes()[0].data(), out.planes()[0].data());
++				     in.planes()[0].data(), pixels);
+ 
+ 	{
+ 		MutexLocker locker(workPendingMutex_);
+@@ -1088,7 +1124,29 @@ void DebayerCpu::process(uint32_t frame, FrameBuffer *input, FrameBuffer *output
+ 		});
+ 	}
+ 
+-	metadata.planes()[0].bytesused = out.planes()[0].size();
++	metadata.planes()[0].bytesused = nv12 ? lumaSize : outputConfig_.frameSize;
++#if HAVE_SOFTISP_LIBYUV
++	if (nv12) {
++		const unsigned int chromaWidth = window_.width / 2;
++		const unsigned int chromaHeight = window_.height / 2;
++		uint8_t *u = chroma_.data();
++		uint8_t *v = u + static_cast<size_t>(chromaWidth) * chromaHeight;
++
++		int ret = libyuv::RGB24ToJ420(bgrFrame_.data(), debayerStride_,
++					     out.planes()[0].data(), outputStride,
++					     u, chromaWidth, v, chromaWidth,
++					     window_.width, window_.height);
++		if (ret) {
++			LOG(Debayer, Error) << "Conversion to NV12 failed";
++			metadata.status = FrameMetadata::FrameError;
++		} else {
++			libyuv::MergeUVPlane(u, chromaWidth, v, chromaWidth,
++					    out.planes()[1].data(), outputStride,
++					    chromaWidth, chromaHeight);
++			metadata.planes()[1].bytesused = lumaSize / 2;
++		}
++	}
++#endif
+ 
+ 	dmaSyncers.clear();
+ 
+diff --git a/src/libcamera/software_isp/debayer_cpu.h b/src/libcamera/software_isp/debayer_cpu.h
+index ae57089..4ee50bb 100644
+--- a/src/libcamera/software_isp/debayer_cpu.h
++++ b/src/libcamera/software_isp/debayer_cpu.h
+@@ -153,6 +153,9 @@ private:
+ 	debayerFn debayer1_;
+ 	debayerFn debayer2_;
+ 	debayerFn debayer3_;
++	unsigned int debayerStride_;
++	std::vector<uint8_t> bgrFrame_;
++	std::vector<uint8_t> chroma_;
+ 	Rectangle window_;
+ 	std::unique_ptr<SwStatsCpu> stats_;
+ 	unsigned int xShift_; /* Offset of 0/1 applied to window_.x */
+diff --git a/src/libcamera/software_isp/meson.build b/src/libcamera/software_isp/meson.build
+index 15f9e40..1eec445 100644
+--- a/src/libcamera/software_isp/meson.build
++++ b/src/libcamera/software_isp/meson.build
+@@ -27,6 +27,11 @@ libcamera_internal_sources += files([
+     'swstats_cpu.cpp',
+ ])
+ 
++if libyuv_dep.found()
++    config_h.set('HAVE_SOFTISP_LIBYUV', 1)
++    libcamera_deps += [libyuv_dep]
++endif
++
+ if mesa_works
+     config_h.set('HAVE_DEBAYER_EGL', 1)
+     libcamera_internal_sources += files([
+diff --git a/src/libcamera/software_isp/software_isp.cpp b/src/libcamera/software_isp/software_isp.cpp
+index 627625b..7828727 100644
+--- a/src/libcamera/software_isp/software_isp.cpp
++++ b/src/libcamera/software_isp/software_isp.cpp
+@@ -24,6 +24,7 @@
+ #include <libcamera/stream.h>
+ 
+ #include "libcamera/internal/bayer_format.h"
++#include "libcamera/internal/formats.h"
+ #include "libcamera/internal/framebuffer.h"
+ #include "libcamera/internal/software_isp/debayer_params.h"
+ 
+@@ -323,6 +324,15 @@ int SoftwareIsp::exportBuffers(const Stream *stream, unsigned int count,
+ 	if (stream == nullptr)
+ 		return -EINVAL;
+ 
++	const StreamConfiguration &config = stream->configuration();
++	if (config.pixelFormat == formats::NV12) {
++		const PixelFormatInfo &info = PixelFormatInfo::info(config.pixelFormat);
++		return dmaHeap_.exportBuffers(count, {
++			info.planeSize(config.size.height, 0, config.stride),
++			info.planeSize(config.size.height, 1, config.stride),
++		}, buffers);
++	}
++
+ 	return dmaHeap_.exportBuffers(count, { debayer_->frameSize() }, buffers);
+ }
+ 

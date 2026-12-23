@@ -1,0 +1,119 @@
+diff --git a/adaptors/proximityadaptor-evdev/proximityadaptor-evdev.h b/adaptors/proximityadaptor-evdev/proximityadaptor-evdev.h
+--- a/adaptors/proximityadaptor-evdev/proximityadaptor-evdev.h
++++ b/adaptors/proximityadaptor-evdev/proximityadaptor-evdev.h
+@@ -78,6 +78,7 @@
+ 
+     DeviceAdaptorRingBuffer<ProximityData>*   proximityBuffer_;
+     ProximityState                            currentState_;
++    ProximityState                            previousState_;
+ 
+     void interpretEvent(int src, struct input_event *ev);
+     void commitOutput(struct input_event *ev);
+diff --git a/adaptors/proximityadaptor-evdev/proximityadaptor-evdev.cpp b/adaptors/proximityadaptor-evdev/proximityadaptor-evdev.cpp
+--- a/adaptors/proximityadaptor-evdev/proximityadaptor-evdev.cpp
++++ b/adaptors/proximityadaptor-evdev/proximityadaptor-evdev.cpp
+@@ -30,6 +30,8 @@
+ #include <fcntl.h>
+ #include <linux/input.h>
+ #include <string.h>
++#include <sys/ioctl.h>
++#include <unistd.h>
+ #include <logging.h>
+ #include "datatypes/utils.h"
+ #include "config.h"
+@@ -42,7 +44,8 @@
+ 
+ ProximityAdaptorEvdev::ProximityAdaptorEvdev(const QString& id) :
+     InputDevAdaptor(id, 1),
+-    currentState_(ProximityStateUnknown)
++    currentState_(ProximityStateUnknown),
++    previousState_(ProximityStateUnknown)
+ {
+     proximityBuffer_ = new DeviceAdaptorRingBuffer<ProximityData>(1);
+     setAdaptedSensor("proximity", "Proximity state", proximityBuffer_);
+@@ -71,23 +74,37 @@
+ 
+ void ProximityAdaptorEvdev::interpretSync(int src, struct input_event *ev)
+ {
+-    Q_UNUSED(src);
++    if (currentState_ == ProximityStateUnknown) {
++        const QByteArray path = SensorFrameworkConfig::configuration()->value("proximity/device").toByteArray();
++        const int fd = path.isEmpty() ? -1 : open(path.constData(), O_RDONLY | O_CLOEXEC);
++        if (fd >= 0) {
++            struct input_absinfo state;
++            if (ioctl(fd, EVIOCGABS(ABS_DISTANCE), &state) == 0) {
++                struct input_event initial = {};
++                initial.type = EV_ABS;
++                initial.code = ABS_DISTANCE;
++                initial.value = state.value;
++                interpretEvent(src, &initial);
++            }
++            close(fd);
++        }
++    }
+     commitOutput(ev);
+ }
+ 
+ void ProximityAdaptorEvdev::commitOutput(struct input_event *ev)
+ {
+-    static ProximityState oldState = ProximityStateUnknown;
+-
+-    if (currentState_ != oldState) {
++    if (currentState_ != ProximityStateUnknown && currentState_ != previousState_) {
+         qCInfo(lcSensorFw) << id() << "Proximity state change detected: " << currentState_;
+ 
+         ProximityData *proximityData = proximityBuffer_->nextSlot();
+ 
+         proximityData->timestamp_ = Utils::getTimeStamp(ev);
+-        proximityData->withinProximity_ = currentState_;
++        proximityData->withinProximity_ = currentState_ == ProximityStateClosed;
++        // The public Qt proximity backend treats zero as close.
++        proximityData->value_ = proximityData->withinProximity_ ? 0 : 1;
+ 
+-        oldState = currentState_;
++        previousState_ = currentState_;
+ 
+         proximityBuffer_->commit();
+         proximityBuffer_->wakeUpReaders();
+@@ -112,6 +129,10 @@
+     }
+ 
+     SysfsAdaptor::stopSensor();
++    if (!isRunning()) {
++        currentState_ = ProximityStateUnknown;
++        previousState_ = ProximityStateUnknown;
++    }
+ }
+ 
+ bool ProximityAdaptorEvdev::standby()
+diff --git a/sensors/proximitysensor/proximitysensor_a.cpp b/sensors/proximitysensor/proximitysensor_a.cpp
+--- a/sensors/proximitysensor/proximitysensor_a.cpp
++++ b/sensors/proximitysensor/proximitysensor_a.cpp
+@@ -29,6 +29,7 @@
+ ProximitySensorChannelAdaptor::ProximitySensorChannelAdaptor(QObject* parent) :
+     AbstractSensorChannelAdaptor(parent)
+ {
++    qDBusRegisterMetaType<Proximity>();
+ }
+ 
+ Unsigned ProximitySensorChannelAdaptor::proximity() const
+diff --git a/sensors/proximitysensor/proximitysensor.cpp b/sensors/proximitysensor/proximitysensor.cpp
+--- a/sensors/proximitysensor/proximitysensor.cpp
++++ b/sensors/proximitysensor/proximitysensor.cpp
+@@ -113,12 +113,11 @@
+ 
+ void ProximitySensorChannel::emitData(const ProximityData& value)
+ {
+-    previousValue_.timestamp_ = value.timestamp_;
++    const bool changed = !previousValue_.timestamp_ || value.value_ != previousValue_.value_
++        || value.withinProximity_ != previousValue_.withinProximity_;
++    previousValue_ = value;
+ 
+-    if (value.value_ != previousValue_.value_
+-            || value.withinProximity_ != previousValue_.withinProximity_) {
+-        previousValue_.value_ = value.value_;
+-        previousValue_.withinProximity_ = value.withinProximity_;
++    if (changed) {
+         writeToClients((const void *)&value, sizeof(ProximityData));
+     }
+ }

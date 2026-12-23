@@ -1,0 +1,62 @@
+diff --git a/drivers/gpu/drm/panel/panel-xiaomi-m16t-36-02-0a.c b/drivers/gpu/drm/panel/panel-xiaomi-m16t-36-02-0a.c
+--- a/drivers/gpu/drm/panel/panel-xiaomi-m16t-36-02-0a.c
++++ b/drivers/gpu/drm/panel/panel-xiaomi-m16t-36-02-0a.c
+@@ -28,6 +28,7 @@
+ 	struct gpio_desc *reset_gpio;
+ 	struct regulator_bulk_data supplies[3];
+ 	bool panel_0b;
++	bool backlight_sync_enabled;
+ };
+ 
+ static inline
+@@ -264,6 +265,7 @@
+ 		usleep_range(10000, 11000);
+ 
+ 	xiaomi_m16t_reset(ctx);
++	ctx->backlight_sync_enabled = false;
+ 
+ 	ret = ctx->panel_0b ? xiaomi_m16t_0b_on(ctx) : xiaomi_m16t_on(ctx);
+ 	if (ret < 0) {
+@@ -365,12 +367,42 @@
+ 	.get_modes = xiaomi_m16t_get_modes,
+ };
+ 
++static int xiaomi_m16t_0b_set_backlight_sync(struct xiaomi_m16t *ctx,
++					    bool enabled)
++{
++	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
++	unsigned long saved_flags = ctx->dsi->mode_flags;
++	u8 command[] = { 0xd0, 0x84, enabled ? 0x25 : 0x35 };
++
++	/* The stock 0b panel changes the SWire delay in LP mode. */
++	ctx->dsi->mode_flags |= MIPI_DSI_MODE_LPM;
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf0, 0xaa, 0x10);
++	mipi_dsi_dcs_write_buffer_multi(&dsi_ctx, command, sizeof(command));
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf0, 0xaa, 0x00);
++	ctx->dsi->mode_flags = saved_flags;
++	if (dsi_ctx.accum_err)
++		return dsi_ctx.accum_err;
++
++	ctx->backlight_sync_enabled = enabled;
++	dev_dbg(&ctx->dsi->dev, "Panel SWire sync %s\n",
++		enabled ? "enabled" : "disabled");
++	return 0;
++}
++
+ static int xiaomi_m16t_bl_update_status(struct backlight_device *bl)
+ {
+ 	struct mipi_dsi_device *dsi = bl_get_data(bl);
++	struct xiaomi_m16t *ctx = mipi_dsi_get_drvdata(dsi);
+ 	unsigned long saved_flags = dsi->mode_flags;
+ 	u16 brightness = backlight_get_brightness(bl);
++	bool sync_enabled = brightness > 327;
+ 	int ret;
++
++	if (ctx->panel_0b && ctx->backlight_sync_enabled != sync_enabled) {
++		ret = xiaomi_m16t_0b_set_backlight_sync(ctx, sync_enabled);
++		if (ret < 0)
++			return ret;
++	}
+ 
+ 	dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
+ 

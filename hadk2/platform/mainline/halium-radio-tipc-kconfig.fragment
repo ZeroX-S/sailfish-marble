@@ -1,0 +1,5 @@
+CONFIG_TIPC=m
+# CONFIG_TIPC_MEDIA_UDP is not set
+# CONFIG_TIPC_MEDIA_IB is not set
+# CONFIG_TIPC_CRYPTO is not set
+# CONFIG_TIPC_DIAG is not set

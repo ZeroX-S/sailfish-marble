@@ -1,0 +1,26 @@
+diff --git a/src/android/camera_device.cpp b/src/android/camera_device.cpp
+index 9934175..fc2bbd5 100644
+--- a/src/android/camera_device.cpp
++++ b/src/android/camera_device.cpp
+@@ -684,14 +684,17 @@ int CameraDevice::configureStreams(camera3_stream_configuration_t *stream_list)
+ #if HAVE_SOFTISP_LIBYUV && !defined(OS_CHROMEOS)
+ 		if (index < 0) {
+ 			for (size_t i = 0; i < streamConfigs.size(); ++i) {
+-				const auto &cfg = streamConfigs[i].config;
+-				if (cfg.pixelFormat != formats::NV12 || cfg.size.width < jpegStream->width ||
+-				    cfg.size.height < jpegStream->height)
++				auto &candidate = streamConfigs[i];
++				if (candidate.config.pixelFormat != formats::NV12 ||
++				    candidate.streams.front().type != CameraStream::Type::Internal)
+ 					continue;
+ 
++				/* Keep one software ISP stream. Its post-processors scale
++				 * either the preview or the JPEG to the requested size.
++				 */
++				candidate.config.size.expandTo({ jpegStream->width, jpegStream->height });
+ 				type = CameraStream::Type::Mapped;
+ 				index = i;
+-				streamConfigs[i].streams.front().stream->usage |= GRALLOC_USAGE_SW_READ_OFTEN;
+ 				break;
+ 			}
+ 		}

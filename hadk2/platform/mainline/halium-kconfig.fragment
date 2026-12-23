@@ -1,0 +1,23 @@
+# Keep the base Image's Android Binder IPC and binder.devices names.
+# The Halium startup helper mounts BinderFS and exposes those named devices.
+CONFIG_ANDROID_BINDERFS=y
+# Standard non-secure allocations through /dev/dma_heap/system.
+CONFIG_DMABUF_HEAPS=y
+CONFIG_DMABUF_HEAPS_SYSTEM=y
+# Sailfish ConnMan uses legacy IPv4 and IPv6 tables at service startup.
+CONFIG_NETFILTER_XTABLES=y
+CONFIG_NETFILTER_XTABLES_LEGACY=y
+CONFIG_NF_CONNTRACK=y
+CONFIG_NETFILTER_XT_MATCH_CONNTRACK=y
+CONFIG_NETFILTER_XT_MATCH_MULTIPORT=y
+CONFIG_IP_NF_IPTABLES=y
+CONFIG_IP_NF_IPTABLES_LEGACY=y
+CONFIG_IP_NF_FILTER=y
+CONFIG_IP_NF_MANGLE=y
+CONFIG_IP6_NF_IPTABLES=y
+CONFIG_IP6_NF_IPTABLES_LEGACY=y
+CONFIG_IP6_NF_FILTER=y
+CONFIG_IP6_NF_MANGLE=y
+CONFIG_IP6_NF_MATCH_RPFILTER=y
+# Sailfish quota@home uses a journaled VFS v0 quota file on the ext4 home volume.
+CONFIG_QFMT_V2=y

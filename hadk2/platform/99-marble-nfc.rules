@@ -1,0 +1,1 @@
+SUBSYSTEM=="qti-nfc", KERNEL=="nq-nci", OWNER="nfc", GROUP="nfc", MODE="0660"

@@ -1,0 +1,36 @@
+Subject: [PATCH] clk: qcom: gdsc: unlink GDSC children before external parents
+
+SM8450 and SM8475 CAMCC put their TITAN_TOP GDSC after its eight
+children in binding order. Removing the descriptors in reverse order
+tries to unlink TITAN_TOP from MMCX and MXC while it still has children.
+The genpd core rejects that with -EBUSY and warns on every CAMCC unload.
+
+Remove explicit GDSC child links before removing links to the clock
+controller's attached domains. Preserve the reverse registration order
+within each group, including partial registration cleanup.
+
+diff --git a/drivers/clk/qcom/gdsc.c b/drivers/clk/qcom/gdsc.c
+--- a/drivers/clk/qcom/gdsc.c
++++ b/drivers/clk/qcom/gdsc.c
+@@ -581,13 +581,16 @@
+ 	struct gdsc **scs = desc->scs;
+ 	int i;
+ 
+-	/* Remove subdomains */
++	/* Detach GDSC children before unlinking their roots from external domains. */
+ 	for (i = num - 1; i >= 0; i--) {
+-		if (!scs[i])
++		if (scs[i] && scs[i]->parent)
++			pm_genpd_remove_subdomain(scs[i]->parent, &scs[i]->pd);
++	}
++
++	for (i = num - 1; i >= 0; i--) {
++		if (!scs[i] || scs[i]->parent)
+ 			continue;
+-		if (scs[i]->parent)
+-			pm_genpd_remove_subdomain(scs[i]->parent, &scs[i]->pd);
+-		else if (!IS_ERR_OR_NULL(dev->pm_domain))
++		if (!IS_ERR_OR_NULL(dev->pm_domain))
+ 			pm_genpd_remove_subdomain(pd_to_genpd(dev->pm_domain), &scs[i]->pd);
+ 		else if (desc->pd_list)
+ 			gdsc_remove_subdomain_list(desc->pd_list, &scs[i]->pd);

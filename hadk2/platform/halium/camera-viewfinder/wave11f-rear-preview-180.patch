@@ -1,0 +1,93 @@
+--- a/marblevideobackend.cpp
++++ b/marblevideobackend.cpp
+@@ -68,6 +68,13 @@
+ // intermediate startup image. The bound is independent of scene brightness.
+ constexpr int TransitionWarmupMs = 180;
+ 
++int previewRotationForPosition(QCamera::Position position)
++{
++    // Board calibration requested for the two rear viewfinders. Keep this in
++    // presentation: capture buffers and JPEG/video orientation are separate.
++    return position == QCamera::BackFace ? 180 : 0;
++}
++
+ quint64 nextStreamSerial()
+ {
+     static std::atomic<quint64> next{1};
+@@ -436,18 +443,21 @@
+         }
+     }
+ 
+-    void setFrameGeometry(const QRectF &rect, int outputOrientation, const Frame &frame, bool mirror)
++    void setFrameGeometry(const QRectF &rect, int outputOrientation, const Frame &frame, bool mirror, int previewRotation = 0)
+     {
+         // Match Nemo's output-to-texture transform for the droidcamsrc mount tag.
+-        const int orientation = qNormalizedOrientation(outputOrientation - frame.orientation);
++        const int orientation = qNormalizedOrientation(outputOrientation - frame.orientation + previewRotation);
+         const bool quarterTurn = frame.orientation % 180 != 0;
+         const bool hMirror = (mirror && !quarterTurn) != frame.flipH;
+         const bool vMirror = mirror && quarterTurn;
+         if (m_orientation != orientation || m_horizontalMirror != hMirror || m_verticalMirror != vMirror)
+             qCInfo(marbleVideo) << "Marble preview transform" << "outputOrientation" << outputOrientation
+                                 << "frameOrientation" << frame.orientation << "frameFlipH" << frame.flipH
+-                                << "mirror" << mirror << "orientation" << orientation
++                                << "mirror" << mirror << "previewRotation" << previewRotation << "orientation" << orientation
+                                 << "hMirror" << hMirror << "vMirror" << vMirror;
++        if (m_orientation != orientation || m_horizontalMirror != hMirror || m_verticalMirror != vMirror)
++            qInfo("marble_viewfinder_preview_rotation=ready|tag=%d|output=%d|rear_correction=%d|render_rotation=%d|front_mirror=%d",
++                  frame.orientation, outputOrientation, previewRotation, orientation, mirror ? 1 : 0);
+         setBoundingRect(rect, orientation, hMirror, vMirror);
+     }
+ 
+@@ -739,7 +749,7 @@
+     }
+ 
+     void present(const FramePtr &frame, const QRectF &rect, int orientation,
+-                 bool mirror, const QVector<QPointer<QAbstractVideoFilter>> &filters, qreal progress)
++                 bool mirror, int previewRotation, const QVector<QPointer<QAbstractVideoFilter>> &filters, qreal progress)
+     {
+         if (m_live && (m_generation != frame->generation || m_stream != frame->stream))
+             freeze();
+@@ -754,7 +764,7 @@
+                   static_cast<unsigned long long>(m_generation), m_hold ? 1 : 0, m_hold ? TransitionWarmupMs : 0);
+         }
+         m_liveOpacity->setOpacity(m_hold ? progress : 1.0);
+-        m_live->setFrameGeometry(rect, orientation, *frame, mirror);
++        m_live->setFrameGeometry(rect, orientation, *frame, mirror, previewRotation);
+         m_live->setFrame(frame);
+         m_live->syncFilters(filters);
+         if (progress >= 1.0)
+@@ -895,7 +905,7 @@
+         if (!node)
+             node = new MarbleTransitionNode(q->window());
+         const qreal progress = qBound(qreal(0), qreal(m_fade.elapsed() - TransitionWarmupMs) / FadeMs, qreal(1));
+-        node->present(m_frame, adjustedViewport(), q->orientation(), m_mirror, m_filters, progress);
++        node->present(m_frame, adjustedViewport(), q->orientation(), m_mirror, m_previewRotation, m_filters, progress);
+         return node;
+     }
+ 
+@@ -969,9 +979,14 @@
+ 
+     void updateMirror()
+     {
+-        const bool mirror = m_camera && QCameraInfo(*m_camera).position() == QCamera::FrontFace;
+-        if (m_mirror != mirror) {
++        const QCameraInfo info = m_camera ? QCameraInfo(*m_camera) : QCameraInfo();
++        const bool mirror = m_camera && info.position() == QCamera::FrontFace;
++        const int previewRotation = m_camera ? previewRotationForPosition(info.position()) : 0;
++        if (m_mirror != mirror || m_previewRotation != previewRotation) {
+             m_mirror = mirror;
++            m_previewRotation = previewRotation;
++            qInfo("marble_camera_preview_calibration=ready|device=%s|position=%d|rotation=%d",
++                  qPrintable(info.deviceName()), int(info.position()), previewRotation);
+             m_frame.clear();
+             if (m_sink) {
+                 auto &state = *m_sink->state;
+@@ -993,6 +1008,7 @@
+     FramePtr m_frame; // GUI thread, also read while the GUI thread is blocked in scene-graph sync.
+     QVector<QPointer<QAbstractVideoFilter>> m_filters;
+     bool m_mirror = false;
++    int m_previewRotation = 0;
+ };
+ 
+ } // namespace

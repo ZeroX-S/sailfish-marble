@@ -1,0 +1,72 @@
+--- a/drivers/net/wireless/ath/ath11k/core.c
++++ b/drivers/net/wireless/ath/ath11k/core.c
+@@ -2646,6 +2646,15 @@
+ }
+ EXPORT_SYMBOL(ath11k_core_pre_init);
+ 
++bool ath11k_core_wow_s2idle_only(struct ath11k_base *ab)
++{
++	return ab->pm_policy == ATH11K_PM_DEFAULT &&
++	       ab->hif.bus == ATH11K_BUS_PCI &&
++	       (ab->hw_rev == ATH11K_HW_WCN6855_HW20 ||
++		ab->hw_rev == ATH11K_HW_WCN6855_HW21) &&
++	       of_machine_is_compatible("xiaomi,marble");
++}
++
+ static int ath11k_core_pm_notify(struct notifier_block *nb,
+ 				 unsigned long action, void *nouse)
+ {
+--- a/drivers/net/wireless/ath/ath11k/core.h
++++ b/drivers/net/wireless/ath/ath11k/core.h
+@@ -1370,6 +1370,7 @@
+ 	return "unknown";
+ }
+ 
++bool ath11k_core_wow_s2idle_only(struct ath11k_base *ab);
+ void ath11k_core_pm_notifier_unregister(struct ath11k_base *ab);
+ 
+ #endif /* _CORE_H_ */
+--- a/drivers/net/wireless/ath/ath11k/wow.c
++++ b/drivers/net/wireless/ath/ath11k/wow.c
+@@ -4,6 +4,7 @@
+  * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+  */
+ 
++#include <linux/suspend.h>
+ #include <linux/delay.h>
+ 
+ #include "mac.h"
+@@ -675,7 +676,19 @@
+ 			  struct cfg80211_wowlan *wowlan)
+ {
+ 	struct ath11k *ar = hw->priv;
+-	int ret;
++	struct ath11k_base *ab = ar->ab;
++	bool s2idle_only = ath11k_core_wow_s2idle_only(ab);
++	int ret;
++
++	/* The suspend notifier runs before the target state is available.
++	 * Return 1 for mac80211's cold suspend when WoW is out of scope.
++	 */
++	if (s2idle_only &&
++	    (pm_suspend_target_state != PM_SUSPEND_TO_IDLE ||
++	     !ab->hw_params.supports_suspend || !hw->wiphy->wowlan ||
++	     !device_may_wakeup(ab->dev) ||
++	     !wowlan || (!wowlan->disconnect && !wowlan->magic_pkt)))
++		return 1;
+ 
+ 	ret = ath11k_mac_wait_tx_complete(ar);
+ 	if (ret) {
+@@ -754,6 +767,12 @@
+ 		ath11k_warn(ar->ab, "failed to suspend hif: %d\n", ret);
+ 		goto wakeup;
+ 	}
++
++	/* The wiphy suspends before its PCI parent. Switch policies only
++	 * after MHI suspend succeeds, keeping the cold fallback on failure.
++	 */
++	if (s2idle_only)
++		ab->actual_pm_policy = ATH11K_PM_WOW;
+ 
+ 	goto exit;
+ 

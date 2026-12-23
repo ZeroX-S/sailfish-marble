@@ -1,0 +1,1952 @@
+{
+  "V9-RELEASE": {
+    "title": "V9 发布清单（完整实机资格为 false）",
+    "path": "/Users/zerox/WorkSpace/Sailfish OS/work/builds/release-v9/release-manifest.json",
+    "kind": "historical-manifest"
+  },
+  "V9-V8": {
+    "title": "V9 继承的 v8 来宾/打包验收",
+    "path": "/Users/zerox/WorkSpace/Sailfish OS/work/reports/build-release-v8.md",
+    "kind": "historical-guest"
+  },
+  "V9-AUDIT": {
+    "title": "V7–V9 同机历史与文件归属审计",
+    "path": "/Users/zerox/WorkSpace/Sailfish OS/work/reports/audit-v7-historical-gaps.md",
+    "kind": "historical-mixed"
+  },
+  "LIVE": {
+    "title": "本轮实机只读 inventory",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/v9-parity-20261216/v9-parity-current-inventory-complete.log",
+    "kind": "current-readiness"
+  },
+  "UX-PACKAGES": {
+    "title": "V9 官方 UX 包名对照",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/v9-parity-20261216/official-ux-comparison.json",
+    "kind": "package-inventory"
+  },
+  "UX-PROVIDERS": {
+    "title": "当前中文输入/HTTP/设备锁 provider 只读对照",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/v9-parity-20261216/v9-parity-ux-providers.log",
+    "kind": "current-readiness"
+  },
+  "BOOT-RESULT": {
+    "title": "启动画面第二版实机通过",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/boot-feedback-20261216/ACTUAL-R2-RESULT.md",
+    "kind": "current-physical"
+  },
+  "RECOVERY": {
+    "title": "安全基线实际恢复与重启结果",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/release-staging-20261220/retained/wave11i-ui-audio-ozwpswhz/readonly-rescue/live-recovery-20261216-194851/RECOVERY-RESULT.md",
+    "kind": "current-physical"
+  },
+  "W1": {
+    "title": "媒体/蓝牙/传感器早期实机边界",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/release-official-lvm2-v5/WAVE1-FIX-REPORT.md",
+    "kind": "historical-current-route"
+  },
+  "W6C": {
+    "title": "较早整机十二域回归与未完成项",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/release-official-lvm2-v5/WAVE6C-VERIFICATION-REPORT.md",
+    "kind": "historical-current-route"
+  },
+  "W8F": {
+    "title": "通话与 Mic/功放恢复证据",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/release-official-lvm2-v5/WAVE8F-MIC-PROOF-AND-AMP-FIX-REPORT.md",
+    "kind": "historical-current-route"
+  },
+  "W10A": {
+    "title": "正常应用/亮灭/终端与相机证据",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/release-official-lvm2-v5/WAVE10A-POLISH-FIXES-REPORT.md",
+    "kind": "historical-current-route"
+  },
+  "W11B": {
+    "title": "MCE 坐标与真实 evdev 验证边界",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/release-official-lvm2-v5/WAVE11B-FIXES-AND-VERIFY-REPORT.md",
+    "kind": "historical-current-route"
+  },
+  "W11D": {
+    "title": "原生容量与音频/相机/重启回归",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/release-official-lvm2-v5/WAVE11D-FINAL-VERIFICATION.md",
+    "kind": "historical-current-route"
+  },
+  "W11E": {
+    "title": "GNSS 生命周期与切镜、深睡边界",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/release-official-lvm2-v5/WAVE11E-FINAL-VERIFICATION.md",
+    "kind": "historical-current-route"
+  },
+  "W11F": {
+    "title": "用户要求的后摄 180° 修正及视觉边界",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/release-official-lvm2-v5/WAVE11F-FINAL-VERIFICATION.md",
+    "kind": "historical-current-route"
+  },
+  "W11G": {
+    "title": "统一缩放和 Cover 相机回归",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/release-official-lvm2-v5/WAVE11G-UNIFIED-ZOOM-VERIFICATION.md",
+    "kind": "historical-current-route"
+  },
+  "W11H": {
+    "title": "主摄 AF、电量、有限待机最新实机证据",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/release-official-lvm2-v5/WAVE11H-CAMERA-POWER-VERIFICATION.md",
+    "kind": "historical-current-route"
+  },
+  "AUDIO-REVIEW": {
+    "title": "当前噪声待解决与候选 4 恢复验证方案",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/audio-resume-20261216/REVIEW.md",
+    "kind": "pending-candidate"
+  },
+  "FP-VOLUME": {
+    "title": "指纹与音量按键本轮只读准备状态",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/v9-parity-20261216/v9-parity-fingerprint-volume-readiness.log",
+    "kind": "current-readiness"
+  },
+  "PINYIN-CANDIDATE": {
+    "title": "五路径拼音恢复包与手机 dry run",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/pinyin-compat-20261216/rpm-review.json",
+    "kind": "prepared-not-installed"
+  },
+  "IMPLEMENTED-W1": {
+    "title": "首批实际安装、激活与验证记录",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/docs/marble-v9-parity-implementation-wave1.md",
+    "kind": "current-implementation-with-limits"
+  },
+  "FP-READY": {
+    "title": "修正后指纹普通用户/页面/能力准备检查",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/v9-parity-20261216/implementation-wave1/parity-fingerprint-ready-final.log",
+    "kind": "current-readiness-not-enrollment"
+  },
+  "WIFI-DATA": {
+    "title": "当前 Wi-Fi 绑定 HTTP/TLS 数据检查",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/v9-parity-20261216/implementation-wave1/parity-current-wifi-data.log",
+    "kind": "current-data-not-association"
+  },
+  "BOOT-REGRESSION": {
+    "title": "本轮启动全黑、MCE 重试修正版及根卷错误",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/boot-feedback-regression-20261217/REVIEW.md",
+    "kind": "current-regression-candidate-not-installed"
+  },
+  "BOOT-R3": {
+    "title": "跳过新备份后离线修复及 R3 启动画面实机通过",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/boot-feedback-regression-20261217/ACTUAL-R3-RESULT.md",
+    "kind": "current-physical-accepted"
+  },
+  "AUDIO5-RESULT": {
+    "title": "候选5实际顺序修正通过但用户确认噪声复发",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/audio-resume-20261216/ACTUAL-CANDIDATE5-RESULT.md",
+    "kind": "historical-current-route;acoustic-recurrence-confirmed"
+  },
+  "V9-POWER-AUDIT": {
+    "title": "V9供电/时钟/复位全链路静默对照与真实六profile回放",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/audio-resume-20261216/v9-power-audit-20261216T182400Z/REPORT.md",
+    "kind": "current-readonly-and-offline-source-test; electrical-cause-unproven"
+  },
+  "AUDIO6-V9-LIFECYCLE": {
+    "title": "V9复位/IRQ/启停候选6已部署；手动恢复音频后就绪，自动启动未通过、未试听",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/audio-v9-lifecycle-20261217/ACTUAL-RESULT.md",
+    "kind": "deployed-runtime-qualified-with-auto-boot-gap;acoustics-unverified"
+  },
+  "DAILY18": {
+    "title": "12 月 18 日实机状态和安装包完整性",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/usable-20261218/parity/current.log",
+    "kind": "phone-readiness"
+  },
+  "DAILY18-FP": {
+    "title": "普通用户可访问指纹服务，未读取指纹",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/usable-20261218/parity/fp.log",
+    "kind": "phone-readiness"
+  },
+  "DAILY18-WIFI": {
+    "title": "指定 wlan0 的 HTTP 和 HTTPS 往返",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/usable-20261218/parity/wifi.log",
+    "kind": "phone-data"
+  },
+  "DAILY18-KEY": {
+    "title": "音量插件与硬件路径安装结果",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/usable-20261218/keys/installed4.log",
+    "kind": "installed-pending-activation"
+  },
+  "DAILY18-QT": {
+    "title": "真实 Qt 输入插件，私有按键事件",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/usable-20261218/keys/qt-test.log",
+    "kind": "isolated-phone-test"
+  },
+  "DAILY18-PA": {
+    "title": "媒体与系统音量策略的隔离验证",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/usable-20261218/keys/pulse-role.log",
+    "kind": "isolated-phone-test"
+  },
+  "DAILY18-AF": {
+    "title": "对焦搜索离线验证",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/usable-20261218/focus/search.json",
+    "kind": "host-replay"
+  },
+  "DAILY18-INCIDENT": {
+    "title": "快门沙沙声复发及时间线",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/usable-20261218/audio/RESULT.md",
+    "kind": "user-and-device"
+  },
+  "DAILY18-TDM": {
+    "title": "候选 8 两端时钟和双功放验证",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/audio-v9-tdm-20261218/RESULT.md",
+    "kind": "deployed"
+  },
+  "DAILY18-BOOT": {
+    "title": "图形准备时序和下次启动修正",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/hwc2-recovery-20261218/RESULT.md",
+    "kind": "installed-pending-boot"
+  },
+  "DAILY18-CAM": {
+    "title": "相机 14 和音量首版安装记录",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/usable-20261218/tx-apply.log",
+    "kind": "installed-pending-activation"
+  },
+  "REBOOT18": {
+    "title": "本轮重启后后台清单",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/usable-20261218/parity/new-boot.log",
+    "kind": "real-phone-background"
+  },
+  "DAILY18-RESULT": {
+    "title": "日常使用修正和验收边界",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/usable-20261218/RESULT.md",
+    "kind": "real-phone-background"
+  },
+  "DAILY18-LIVE": {
+    "title": "桌面读键与音量状态",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/usable-20261218/keys/after-reboot.log",
+    "kind": "real-phone-background"
+  },
+  "DAILY18-HAL": {
+    "title": "HAL 14 相机服务实载摘要",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/usable-20261218/live-runtime.log",
+    "kind": "real-phone-background"
+  },
+  "DAILY18-GPU": {
+    "title": "显示准备与桌面接管",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/usable-20261218/background-after.log",
+    "kind": "real-phone-background"
+  },
+  "DAILY18-STATE": {
+    "title": "系统与用户服务复核",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/usable-20261218/background-verify.log",
+    "kind": "real-phone-background"
+  },
+  "PCM9-REPORT": {
+    "title": "音频候选 9 和分声道对照",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/audio-app-recurrence-20261218/RESULT.md",
+    "kind": "verified-activation"
+  },
+  "PCM8-APP": {
+    "title": "候选 8 的三轮诊断 App 噪声时间线",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/audio-app-recurrence-20261218/timeline.json",
+    "kind": "user-feedback-and-log"
+  },
+  "PCM9-LIVE": {
+    "title": "新启动的音频模块、时钟与功放",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/audio-app-recurrence-20261218/live.log",
+    "kind": "actual-loaded-build"
+  },
+  "PCM9-DAILY": {
+    "title": "候选 9 的整机后台状态",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/audio-app-recurrence-20261218/daily.log",
+    "kind": "readiness-only"
+  },
+  "PCM9-KEYS": {
+    "title": "音量键和主音量接口",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/audio-app-recurrence-20261218/keys.log",
+    "kind": "input-and-api-only"
+  },
+  "PCM9-BOOT": {
+    "title": "本次开机服务、内核告警和图形状态",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/audio-app-recurrence-20261218/boot-state.log",
+    "kind": "system-health"
+  },
+  "PCM9-CAM": {
+    "title": "候选 9 启动后相机进程的实载文件校验",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/audio-app-recurrence-20261218/runtime.log",
+    "kind": "loaded-runtime"
+  },
+  "PCM9-MANUAL": {
+    "title": "分声道对照播放与听感标记",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/audio-app-recurrence-20261218/compare-latest.json",
+    "kind": "manual-test-log"
+  },
+  "PCM9-MARKS": {
+    "title": "真实听感标记、声道和时序偏差对照",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/audio-app-recurrence-20261218/MANUAL.md",
+    "kind": "user-and-log"
+  },
+  "TDM10": {
+    "title": "候选 10 实机报告",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/audio-right-path-20261218/RESULT.md",
+    "kind": "device-report"
+  },
+  "TDM10-LIVE": {
+    "title": "候选 10 实际驱动与外放配置",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/audio-right-path-20261218/check-live.log",
+    "kind": "loaded-runtime"
+  },
+  "TDM10-ACDB": {
+    "title": "V9 媒体路由、时隙与数据线",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/audio-right-path-20261218/media-map.json",
+    "kind": "offline-comparison"
+  },
+  "TDM10-BOOT": {
+    "title": "候选 10 启动与后台状态",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/audio-right-path-20261218/probe-daily-readiness.log",
+    "kind": "system-health"
+  },
+  "TDM10-GPU": {
+    "title": "本次首次图形准备失败与备用流程恢复",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/audio-right-path-20261218/graphics/RESULT.md",
+    "kind": "diagnostic-report"
+  },
+  "TDM10-KEYS": {
+    "title": "桌面的音量输入与档位",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/audio-right-path-20261218/keys.log",
+    "kind": "loaded-runtime"
+  },
+  "TDM10-CAM": {
+    "title": "相机进程实际加载的库",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/audio-right-path-20261218/runtime.log",
+    "kind": "loaded-runtime"
+  },
+  "TDM10-HEARING": {
+    "title": "候选 10 首轮噪声与后续正常外放的对照",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/audio-right-path-20261218/manual-1950/RESULT.md",
+    "kind": "manual-test-log"
+  },
+  "REOPEN-10": {
+    "title": "正常与噪声实机对照",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/audio-reopen-20261218/RESULT.md",
+    "kind": "device-report"
+  },
+  "REOPEN-REG": {
+    "title": "两颗功放原有读写与送音顺序",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/audio-reopen-20261218/paired.json",
+    "kind": "trace"
+  },
+  "REOPEN-GAIN": {
+    "title": "独立音量修正的 48 组模拟",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/audio-reopen-20261218/gain-only-host.json",
+    "kind": "offline-comparison"
+  },
+  "TOP11": {
+    "title": "候选 11 安装和实机复核",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/audio-reopen-20261218/ACTIVATION.md",
+    "kind": "system-health"
+  },
+  "TOP11-LIVE": {
+    "title": "实际驱动和双功放停流记录",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/audio-reopen-20261218/live-recheck.log",
+    "kind": "system-health"
+  },
+  "TOP11-BOOT": {
+    "title": "候选 11 启动状态",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/audio-reopen-20261218/probe-daily-readiness.log",
+    "kind": "system-health"
+  },
+  "TOP11-MANUAL": {
+    "title": "候选 11 分声道十轮与八次功放启停对照",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/audio-reopen-20261218/manual-2027/RESULT.md",
+    "kind": "manual-test-log"
+  },
+  "DAILY11": {
+    "title": "保留音频候选 11 的日常功能更新",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/daily-after11-20261218/RESULT.md",
+    "kind": "report"
+  },
+  "DAILY11-VERIFY": {
+    "title": "启动、软件包和文件系统核验",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/daily-after11-20261218/final-check.log",
+    "kind": "runtime"
+  },
+  "DAILY11-AUDIO": {
+    "title": "音频驱动与桌面进程保持不变",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/daily-after11-20261218/probe-preserved-audio11.log",
+    "kind": "runtime"
+  },
+  "DAILY11-BOOT": {
+    "title": "启动结果留存与定时补采",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/daily-after11-20261218/boot/apply.log",
+    "kind": "runtime"
+  },
+  "DAILY11-B": {
+    "title": "B 槽三分区与已知摘要对照",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/daily-after11-20261218/final-b-slot-readonly.log",
+    "kind": "read-only"
+  },
+  "DAILY11-HOME": {
+    "title": "实际挂载、应用环境与卡片插件",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/daily-after11-20261218/features.log",
+    "kind": "read-only"
+  },
+  "DAILY11-QUOTA": {
+    "title": "用户配额和服务状态",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/daily-after11-20261218/keep.log",
+    "kind": "read-only"
+  },
+  "DAILY11-PY": {
+    "title": "两个拼音布局的隐藏输入和延迟选词检查",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/daily-after11-20261218/pinyin/updated.log",
+    "kind": "isolated-editor"
+  },
+  "DAILY11-AF": {
+    "title": "主摄 HAL 14 扫描与确认记录",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/daily-after11-20261218/af/hal14-session.json",
+    "kind": "device-log"
+  },
+  "DAILY11-CAM": {
+    "title": "磁盘与运行库版本核对",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/daily-after11-20261218/runtime-ids.log",
+    "kind": "runtime"
+  },
+  "DAILY11-BASE": {
+    "title": "相机基础包三处差异纳管",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/daily-after11-20261218/base/review.json",
+    "kind": "package-delta"
+  },
+  "DAILY11-FP": {
+    "title": "普通用户的指纹服务访问",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/daily-after11-20261218/probe-fingerprint-readiness.log",
+    "kind": "read-only"
+  },
+  "HADK11": {
+    "title": "HADK 清单、libhybris 和驱动核对",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/hadk-after11-20261218/RESULT.md",
+    "kind": "hardware-audit"
+  },
+  "RC1": {
+    "title": "当前 7 个真机增量包和待激活项",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/adaptation-rc1-20261218/RESULT.md",
+    "kind": "mixed-report"
+  },
+  "RC1-HW": {
+    "title": "7 包及上游文件校验、模块运行状态",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/adaptation-rc1-20261218/system/installed-current.log",
+    "kind": "phone-replay"
+  },
+  "RC1-MEM": {
+    "title": "真实内存与温度读取、临时 PSI 监听回收",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/adaptation-rc1-20261218/sdk/live-candidate.log",
+    "kind": "phone-replay"
+  },
+  "RC1-SIM": {
+    "title": "构建机中隔离的 MCE 和 DSME 总线回放",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/adaptation-rc1-20261218/sdk/replay.log",
+    "kind": "offline-validation"
+  },
+  "RC1-ALS": {
+    "title": "原版与新光感通道的隔离对照",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/adaptation-rc1-20261218/als/comparison.json",
+    "kind": "offline-validation"
+  },
+  "RC1-SSC": {
+    "title": "TCS3701 息屏直接采样",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/adaptation-rc1-20261218/als/ssc-raw.log",
+    "kind": "phone-replay"
+  },
+  "RC1-APP": {
+    "title": "QtMultimedia 和已安装图库配置的普通用户对照",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/adaptation-rc1-20261218/video/cache-r2.log",
+    "kind": "phone-replay"
+  },
+  "RC1-IRIS": {
+    "title": "Iris 硬编码和硬解码往返",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/adaptation-rc1-20261218/video/first.log",
+    "kind": "phone-replay"
+  },
+  "RC1-MP4": {
+    "title": "两个 GStreamer 播放器的硬件解码和连续跳转",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/adaptation-rc1-20261218/video/installed-r2.log",
+    "kind": "phone-replay"
+  },
+  "RC1-SW": {
+    "title": "屏蔽硬件节点时两种播放路径的软件回退",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/adaptation-rc1-20261218/video/controls-r2.log",
+    "kind": "phone-replay"
+  },
+  "RC1-ABI": {
+    "title": "Iris 原版模块完整复现与候选对照编译",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/adaptation-rc1-20261218/kernel/r56.log",
+    "kind": "offline-validation"
+  },
+  "RC1-TX": {
+    "title": "整组模拟事务与两轮独立安装卸载",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/adaptation-rc1-20261218/system/combined-replay.log",
+    "kind": "phone-replay"
+  },
+  "RC1-SYSTEM": {
+    "title": "当前启动、A 槽和文件系统",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/adaptation-rc1-20261218/system/rc1-final.log",
+    "kind": "phone-replay"
+  },
+  "RC1-AUDIO": {
+    "title": "音频候选 11 未更改",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/adaptation-rc1-20261218/system/rc1-final-audio.log",
+    "kind": "phone-replay"
+  },
+  "RC1-BUILD": {
+    "title": "板级 Image、1393 个模块、QEMU 与独立 RPM 实测",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/kernel-abi-20261218/README.md",
+    "kind": "offline-kernel-verification"
+  },
+  "RC1-LOAD": {
+    "title": "版本校验、清单引用与同名模块核对",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/kernel-abi-20261218/guards.json",
+    "kind": "offline-analysis"
+  },
+  "RC1-HYBRIS": {
+    "title": "libhybris 单独加载、窗口对象及图形缓冲回读",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/hybris-closure-20261218/RESULT.md",
+    "kind": "isolated-phone-test"
+  },
+  "RC1-POWER": {
+    "title": "休眠和看门狗的实机差异及离线测试",
+    "kind": "mixed-scope",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/kernel-abi-20261218/POWER.md"
+  },
+  "RC1-ABI2": {
+    "title": "58,501 项模块导入校验及早期启动模块回放",
+    "kind": "offline-kernel-verification",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/kernel-abi-20261218/release-verification.json"
+  },
+  "RC1-QEMU": {
+    "title": "7.2.8-marble-hadk1 的 QEMU 启动及正反例",
+    "kind": "qemu-virt",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/kernel-abi-20261218/guest-final.log"
+  },
+  "MERGE": {
+    "title": "候选安装、脚本执行、回退与风险",
+    "kind": "integration",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/integration-20261219/RESULT.md"
+  },
+  "MERGE-BOOT": {
+    "title": "两次真实 LVM 激活及 systemd 交接",
+    "kind": "qemu-virt",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/boot-candidate-20261219/RESULT.md"
+  },
+  "MERGE-PM": {
+    "title": "MCE 自动休眠接口与新 ABI 启动",
+    "kind": "qemu-virt",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/kernel-power-20261219/RESULT.md"
+  },
+  "MERGE-GPU": {
+    "title": "六个联动 RPM 和图形读回",
+    "kind": "isolated-device",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/hybris-full-20261219/RESULT.md"
+  },
+  "MERGE-SCREEN": {
+    "title": "桌面缩放、挖孔及镜头标记",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/integration-20261219/display.log"
+  },
+  "MERGE-ROLL": {
+    "title": "最终组合在真机临时根的 RPM 升降级",
+    "kind": "isolated-device",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/integration-20261219/monitor/refreshed.log"
+  },
+  "MERGE-HW": {
+    "title": "服务与电源状态复验",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/integration-20261219/post-current.log"
+  },
+  "MERGE-ACT": {
+    "title": "温控、内存、光感激活状态",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/integration-20261219/post-next-start.log"
+  },
+  "MERGE-LED": {
+    "title": "原厂设备树的 LED 通道",
+    "kind": "factory-reference",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/integration-20261219/factory-led.json"
+  },
+  "MERGE-PSI": {
+    "title": "手机 PSI 两个监听器及真实热区正反对照",
+    "kind": "isolated-device",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/integration-20261219/monitor/RESULT.md"
+  },
+  "KGSL19": {
+    "title": "真实 KGSL 中断与修正版 Qt Wayland 复验",
+    "kind": "isolated-device",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/graphics-handoff-20261219/RESULT.md"
+  },
+  "KGSL19-RAW": {
+    "title": "独立渲染器的命令、像素与回退统计",
+    "kind": "isolated-device",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/graphics-handoff-20261219/reproducible.json"
+  },
+  "KGSL19-FINAL": {
+    "title": "生产桌面仍用原厂 Adreno 驱动的检查",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/graphics-handoff-20261219/release2-b/post.log"
+  },
+  "RESCUE19": {
+    "title": "修正版启动与 12 类失败后的 USB 救援",
+    "kind": "qemu-virt",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/rescue-20261219/RESULT.md"
+  },
+  "SLOTS19": {
+    "title": "A 槽前缀、GPT 和 B 槽全分区只读验证",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/rescue-20261219/slots02.log"
+  },
+  "IPHB19": {
+    "title": "普通用户 IPHB 短定时通知、合并与取消",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/heartbeat-20261219/RESULT.md"
+  },
+  "USBLVM19": {
+    "title": "双系统根安装、两种卷切换故障恢复与重新启动",
+    "kind": "qemu-virt",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/usb-archive-20261220/RESULT.md"
+  },
+  "USBLVM19-REP": {
+    "title": "独立磁盘复验和用户卷摘要复核",
+    "kind": "qemu-virt",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/release-staging-20261220/retained/usb-lab-20261219-rollback/repeated.json"
+  },
+  "MTP19": {
+    "title": "真实系统的重复开发者模式和隔离进程修正",
+    "kind": "live-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/mtp-20261219/RESULT.md"
+  },
+  "MTP19-RAW": {
+    "title": "手机临时根内两种程序和配置列表回退",
+    "kind": "live-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/mtp-20261219/phone4.log"
+  },
+  "QUOTA19": {
+    "title": "真机匿名文件计费、回收与 QEMU 限额",
+    "kind": "live-and-virt",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/quota-20261219/RESULT.md"
+  },
+  "USBNS19": {
+    "title": "Android init USB 规则和有效挂载边界",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/mtp-20261219/boundary.json"
+  },
+  "FS19": {
+    "title": "7 种本地文件系统及 NFS4、SMB3 回环试验",
+    "kind": "live-and-virt",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/filesystems-20261219/RESULT.md"
+  },
+  "SLEEP19": {
+    "title": "MCE、DSME 和普通用户的 QEMU 挂起与定时唤醒",
+    "kind": "qemu-virt",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/sleep-20261219/RESULT.md"
+  },
+  "WAKETIMER19": {
+    "title": "实际 DSME 定时器与挂起统计",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/sleep-20261219/capability.log"
+  },
+  "WAKEFIX19": {
+    "title": "两种定时器处理方案的时间和降级对照",
+    "kind": "qemu-virt",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/sleep-20261219/timing.json"
+  },
+  "V3PACK19": {
+    "title": "48 包安装、降级及两次虚拟系统交接",
+    "kind": "offline-and-virt",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/combined-20261219/RESULT.md"
+  },
+  "REPOS19": {
+    "title": "四仓库签名和 742 个 RPM 逐包核验",
+    "kind": "offline",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/signatures-20261219/RESULT.md"
+  },
+  "ROOT19": {
+    "title": "两次空根安装、厂商镜像与真实系统对照",
+    "kind": "offline-and-live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/standalone-20261219/RESULT.md"
+  },
+  "LAYOUT19": {
+    "title": "启动配置与异常回退测试",
+    "kind": "host-fixture",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/standalone-20261219/test-layout.json"
+  },
+  "DT2W19": {
+    "title": "实体 Goodix 与 MCE 的只读配置和唤醒统计",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/standalone-20261219/marble-wake-20261219-052101.log"
+  },
+  "DT2W19-CHECK": {
+    "title": "MCE 实际程序与候选包的双击配置核对",
+    "kind": "offline-and-live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/standalone-20261219/wake.json"
+  },
+  "IR19": {
+    "title": "红外隔离与 15 个系统服务状态",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/standalone-20261219/marble-boot-sources-20261219-051358.log"
+  },
+  "CLEAN19": {
+    "title": "内核构建标识差异、26 项警告和中断范围",
+    "kind": "offline",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/clean-kernel-20261219/RESULT.md"
+  },
+  "DEFAULTS19": {
+    "title": "空根 40 行校验差异归属和实机摘要",
+    "kind": "offline-and-live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/standalone-20261219/defaults.json"
+  },
+  "CHARGE19": {
+    "title": "普通供电、USB 状态及关机充电分支",
+    "kind": "live-and-offline",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/charge-20261219/RESULT.md"
+  },
+  "TYPEC19": {
+    "title": "原版 Type-C 电源误判、修正与历史异常",
+    "kind": "live-and-offline",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/usb-supply-20261219/RESULT.md"
+  },
+  "TYPEC19-RPM": {
+    "title": "手机隔离安装、23 例原程序对照和回退",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/usb-supply-20261219/usbc-rpm2-20261219-055502.log"
+  },
+  "TYPEC19-IN": {
+    "title": "真机供电、数据角色和两个电源接口",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/usb-supply-20261219/supply-20261219-054202.log"
+  },
+  "TYPEC19-48": {
+    "title": "第 4 版 48 包手机临时根升级和回退",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/usb-supply-20261219/integration/run1.log"
+  },
+  "TYPEC19-POST": {
+    "title": "原服务、系统清单、临时目录和候选 11 复查",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/usb-supply-20261219/supply-final-20261219-055928.log"
+  },
+  "THERM19": {
+    "title": "DSME 延迟测点、MCE 内存通知与温度通道核对",
+    "kind": "live-and-offline",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/monitor-lifecycle-20261219/RESULT.md"
+  },
+  "THERM19-SIG": {
+    "title": "手机隔离进程与受控内存读数、真实温度",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/monitor-lifecycle-20261219/verified.json"
+  },
+  "THERM19-ADC": {
+    "title": "八路原厂测点的设备树与主线模块证据",
+    "kind": "offline",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/monitor-lifecycle-20261219/adc.json"
+  },
+  "THERM19-FIT": {
+    "title": "设备树观测候选与救援启动配对核对",
+    "kind": "offline",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/monitor-lifecycle-20261219/board-verified.json"
+  },
+  "ALS19": {
+    "title": "独立环境光读取器、SensorFW 与两个 Qt 接口",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/sensor-events-20261219/RESULT.md"
+  },
+  "ALS19-MCE": {
+    "title": "低负载构建、亮度对照及回退范围",
+    "kind": "mixed-report",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/sensor-events-20261219/POLICY.md"
+  },
+  "ALS19-CHECK": {
+    "title": "七次隔离亮度对照和单包回退",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/sensor-events-20261219/verified-policy.json"
+  },
+  "ALS19-48": {
+    "title": "第 6 版 48 包组合及回退记录",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/sensor-events-20261219/policy-joint/run.log"
+  },
+  "ALS19-ACT": {
+    "title": "生产服务亮屏时的空快照及映射",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/sensor-events-20261219/mce6-live-20261219-074259.log"
+  },
+  "ALS19-POST": {
+    "title": "两个临时根与生产进程、背光和光感对照",
+    "kind": "mixed-report",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/sensor-events-20261219/verified-joint.json"
+  },
+  "ALS19-AUDIO": {
+    "title": "组合测试后候选 11 文件和进程复查",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/sensor-events-20261219/mce6-after-20261219-074253.log"
+  },
+  "BINDER19": {
+    "title": "Android 光感到 SensorFW 的实际传递与丢失点",
+    "kind": "live-and-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/als-binder-20261219/RESULT.md"
+  },
+  "BINDER19-IN": {
+    "title": "正常会话与临时待机请求的传感器对照",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/als-binder-20261219/als-events2-20261219-080538.log"
+  },
+  "BINDER19-OUT": {
+    "title": "转发实物样本后的私有 Qt 与 MCE 输出",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/als-binder-20261219/als-joined3-20261219-081254.log"
+  },
+  "BINDER19-AUDIT": {
+    "title": "十轮时间戳对齐和 90 个反例",
+    "kind": "offline",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/sensor-events-20261219/verified-binder.json"
+  },
+  "BINDER19-POST": {
+    "title": "系统服务、跟踪状态和音频候选 11 复核",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/als-binder-20261219/als-binder-final-20261219-081314.log"
+  },
+  "INIT19": {
+    "title": "Android 容器启动循环、影响与试验范围",
+    "kind": "live-and-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/android-init-20261219/RESULT.md"
+  },
+  "INIT19-POST": {
+    "title": "两类重复请求、客户进程和音频核对",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/android-init-20261219/init-post-20261219-082903.log"
+  },
+  "INIT19-ROLL": {
+    "title": "七处覆盖的逐项回退和 LXC 解析",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/android-init-20261219/verified.json"
+  },
+  "INIT19-CLASS": {
+    "title": "Android 启动类别、声明和潜在冲突",
+    "kind": "offline",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/android-init-20261219/catalog.json"
+  },
+  "INIT19-WATCH": {
+    "title": "包含容器诊断的七项普通启动判定",
+    "kind": "measured",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/integration-20261219/boot-readiness-android.json"
+  },
+  "HWAPI19": {
+    "title": "原厂健康接口与两版容器配置",
+    "kind": "live-and-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/init-handoff-20261219/RESULT.md"
+  },
+  "HWAPI19-HAL": {
+    "title": "六轮健康接口注册与 12 次电池读数",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/init-handoff-20261219/verified-health.json"
+  },
+  "HWAPI19-CLASS": {
+    "title": "启动规则与第 2 版恢复路径",
+    "kind": "live-and-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/init-handoff-20261219/verified.json"
+  },
+  "HWAPI19-RADIO": {
+    "title": "移动数据服务归属与第 3 版文件回退",
+    "kind": "live-and-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/init-handoff-20261219/verified-roles.json"
+  },
+  "HWAPI19-END": {
+    "title": "原容器、服务与候选 11 复查",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/init-handoff-20261219/final-status-20261219-090628.log"
+  },
+  "PKG19": {
+    "title": "第 7 版规则交付与 49 包回退",
+    "kind": "live-and-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/init-delivery-20261219/RESULT.md"
+  },
+  "PKG19-HOST": {
+    "title": "启动器归属和容器准备顺序",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/init-delivery-20261219/policy-inventory-20261219-091156.log"
+  },
+  "PKG19-TRIAL": {
+    "title": "两次原生打包及隔离生成核对",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/init-delivery-20261219/verified.json"
+  },
+  "PKG19-49": {
+    "title": "升级与基础根安装后双向回退",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/init-delivery-20261219/verified-joint.json"
+  },
+  "PKG19-RPM": {
+    "title": "49 包联合事务原始记录",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/init-delivery-20261219/joint1/run.log"
+  },
+  "PKG19-END": {
+    "title": "原系统的进程、启动和音频状态",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/init-delivery-20261219/delivery-final-20261219-092505.log"
+  },
+  "INIT19-JOBS": {
+    "title": "等待脚本与 BootControl 父子进程记录",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/init-delivery-20261219/verified-progress.json"
+  },
+  "INIT19-READY": {
+    "title": "容器进度与普通启动联合判定",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/integration-20261219/boot-readiness-progress.json"
+  },
+  "HOLD19": {
+    "title": "槽位确认时刻和试验根保护",
+    "kind": "live-and-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/confirmation-20261219/RESULT.md"
+  },
+  "HOLD19-STATE": {
+    "title": "确认服务的同启动记录",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/confirmation-20261219/confirm-state-20261219-093535.log"
+  },
+  "HOLD19-NATIVE": {
+    "title": "两轮条件检查和文件恢复",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/confirmation-20261219/verified.json"
+  },
+  "HOLD19-LAYOUT": {
+    "title": "实际启动链接与 34 步异常恢复",
+    "kind": "offline",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/confirmation-20261219/held-layout.json"
+  },
+  "WDT19": {
+    "title": "实机看门狗和 DSME 核对",
+    "kind": "live-and-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/watchdog-20261219/RESULT.md"
+  },
+  "WDT19-LIVE": {
+    "title": "主线设备树与看门狗注册状态",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/watchdog-20261219/board-wdt3-20261219-095904.log"
+  },
+  "WDT19-MODEL": {
+    "title": "看门狗恢复内存模型",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/watchdog-20261219/verified.json"
+  },
+  "WDT19-BOARD": {
+    "title": "原厂和主线设备树、Lineage 运行记录与现用模块核对",
+    "kind": "live-and-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/watchdog-20261219/hardware.json"
+  },
+  "WDT19-OWNER": {
+    "title": "DSME 实际程序、模块文件与候选 11",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/watchdog-20261219/watchdog-owner-20261219-101137.log"
+  },
+  "KMSG19": {
+    "title": "启动日志与亮屏事件复核",
+    "kind": "live-and-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/early-log-20261219/RESULT.md"
+  },
+  "KMSG19-RUN": {
+    "title": "运行中的日志读取器和临时根回退",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/early-log-20261219/verified.json"
+  },
+  "KMSG19-ARCH": {
+    "title": "初始内存盘、FIT 和加载器复核",
+    "kind": "offline",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/early-log-20261219/archive.json"
+  },
+  "KMSG19-POWER": {
+    "title": "普通与充电配置的临时根试验",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/early-log-20261219/view3/run.log"
+  },
+  "KMSG19-LOG": {
+    "title": "本次和历史内核日志的时间范围",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/early-log-20261219/journal-storage-20261219-101944.log"
+  },
+  "KMSG19-GPU": {
+    "title": "同一接收时钟下的 MCE 和 GPU 事件分组",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/early-log-20261219/timeline.json"
+  },
+  "KMSG19-RAW": {
+    "title": "内核和 MCE 状态时戳",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/early-log-20261219/kgsl-dual-20261219-103707.log"
+  },
+  "KMSG19-UNDO": {
+    "title": "从新引导文件反向重建上一版并逐字节比较",
+    "kind": "offline",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/early-log-20261219/reverse.json"
+  },
+  "WL19": {
+    "title": "真实 Lipstick 连接与应用渲染边界",
+    "kind": "live-and-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/graphics-client-20261219/RESULT.md"
+  },
+  "WL19-CTRL": {
+    "title": "生产合成器与共享格式",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/graphics-client-20261219/wl-ctrl1-20261219-104956.log"
+  },
+  "WL19-GL": {
+    "title": "客户端与私有 v3 窗口对照",
+    "kind": "live-and-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/graphics-client-20261219/verified.json"
+  },
+  "WL19-CALC": {
+    "title": "计算器程序、私有按键及焦点复验",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/graphics-client-20261219/verified-calc.json"
+  },
+  "WL19-COVER": {
+    "title": "计算器主画面、卡片与新输入行",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/graphics-client-20261219/calculator.png"
+  },
+  "WL19-END": {
+    "title": "生产桌面、历史错误和音频复核",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/graphics-client-20261219/client-verified-20261219-111309.log"
+  },
+  "HZ19": {
+    "title": "0b 面板双模式试验和风险",
+    "kind": "live-and-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/display-rates-20261219/RESULT.md"
+  },
+  "HZ19-LIVE": {
+    "title": "实际连接器与休眠时序",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/display-rates-20261219/refresh-live-20261219-112200.log"
+  },
+  "HZ19-TE": {
+    "title": "11 份旧启动的 HWC2 与同步信号",
+    "kind": "historical",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/display-rates-20261219/physical.json"
+  },
+  "HZ19-DT": {
+    "title": "原厂时序和临时设备树增删",
+    "kind": "offline",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/display-rates-20261219/panel.json"
+  },
+  "HZ19-RUN": {
+    "title": "两次独立构建与面板内存测试",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/display-rates-20261219/verified.json"
+  },
+  "HZ19-END": {
+    "title": "临时环境清理与候选 11",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/display-rates-20261219/refresh-final-20261219-113935.log"
+  },
+  "GAL19": {
+    "title": "图库查询与缩略图失效处理",
+    "kind": "live-and-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/gallery-20261219/RESULT.md"
+  },
+  "GAL19-BASE": {
+    "title": "系统索引和图库包",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/gallery-20261219/index-inventory-20261219-114343.log"
+  },
+  "GAL19-ORIG": {
+    "title": "原版服务返回旧路径缓存",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/gallery-20261219/run18/run.log"
+  },
+  "GAL19-FIX": {
+    "title": "私有库实测与第 1 次 RPM 撤销",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/gallery-20261219/run19/run.log"
+  },
+  "GAL19-AGAIN": {
+    "title": "另一份 RPM 的响应与回退",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/gallery-20261219/run20/run.log"
+  },
+  "GAL19-ROLL": {
+    "title": "恢复原版后复现",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/gallery-20261219/run21/run.log"
+  },
+  "GAL19-CHECK": {
+    "title": "四份图库和缩略图服务记录复核",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/gallery-20261219/verified.json"
+  },
+  "GAL19-PIX": {
+    "title": "合成图片的缩略图像素验证",
+    "kind": "offline",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/gallery-20261219/pixels.json"
+  },
+  "GAL19-END": {
+    "title": "原索引、应用包、音频与清理",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/gallery-20261219/index-final-20261219-120202.log"
+  },
+  "CSD19": {
+    "title": "设备配置、用例条件和依赖结果",
+    "kind": "live-and-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/csd-20261219/RESULT.md"
+  },
+  "CSD19-HW": {
+    "title": "真机配置文件和按键",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/csd-20261219/features-before-20261219-120755.log"
+  },
+  "CSD19-TEST": {
+    "title": "61 个测试的配置与条件",
+    "kind": "offline",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/csd-20261219/CASES.md"
+  },
+  "CSD19-TRIAL": {
+    "title": "三种依赖组合与逐个声明试验",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/csd-20261219/trial2/trial.log"
+  },
+  "CSD19-CHECK": {
+    "title": "逐项来源和证据反例",
+    "kind": "offline",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/csd-20261219/verified.json"
+  },
+  "CSD19-END": {
+    "title": "六个进程与音频候选 11",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/csd-20261219/features-final-20261219-121410.log"
+  },
+  "TEMP8": {
+    "title": "温度重试、单包更新和整组回退",
+    "kind": "live-and-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/power-session-20261219/RESULT.md"
+  },
+  "TEMP8-BEFORE": {
+    "title": "原程序的发现时限与实际 IPHB 重采",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/power-session-20261219/run4/trial.log"
+  },
+  "TEMP8-AFTER": {
+    "title": "已打包模块与测点丢失恢复",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/power-session-20261219/run5/trial.log"
+  },
+  "TEMP8-V": {
+    "title": "五轮温度生命周期复核",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/power-session-20261219/verified.json"
+  },
+  "TEMP8-UNDO": {
+    "title": "实际执行温度包的升级和回退脚本",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/power-session-20261219/current1/trial.log"
+  },
+  "TEMP8-DISK": {
+    "title": "未加载模块的真实单包升级",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/power-session-20261219/disk2/trial.log"
+  },
+  "TEMP8-PAIR": {
+    "title": "首次整合，退回首版观察者",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/power-session-20261219/verified-joint.json"
+  },
+  "TEMP8-REBASE": {
+    "title": "新清单上的安装、升级和降级",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/power-session-20261219/joint2/run.log"
+  },
+  "TEMP8-CHECK": {
+    "title": "真实变化和两次回退验证",
+    "kind": "live-and-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/power-session-20261219/installed.json"
+  },
+  "TEMP8-END": {
+    "title": "真实服务、音频和温度复查",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/power-session-20261219/observer-final-20261219-124841.log"
+  },
+  "LAUNCH9": {
+    "title": "LXC 真实挂载与独立 Health 分派",
+    "kind": "live-and-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/init-runtime-20261219/RESULT.md"
+  },
+  "LAUNCH9-BEFORE": {
+    "title": "原服务四次采样与进程链",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/init-runtime-20261219/progress-20261219-125104.log"
+  },
+  "LAUNCH9-VIEW": {
+    "title": "实际 LXC 文件身份与只读权限",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/init-runtime-20261219/case3/run.log"
+  },
+  "LAUNCH9-API": {
+    "title": "按需请求、Health 应答与电池节点",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/init-runtime-20261219/combo2/run.log"
+  },
+  "LAUNCH9-CHECK": {
+    "title": "六轮挂载与四次独立分派复验",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/init-runtime-20261219/verified.json"
+  },
+  "LAUNCH9-UNIT": {
+    "title": "systemd 238 双轮解析和选择器拒绝测试",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/init-runtime-20261219/verified-unit.json"
+  },
+  "LAUNCH9-PKG": {
+    "title": "第 9 版整组安装、撤销和复核",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/init-runtime-20261219/verified-joint.json"
+  },
+  "LAUNCH9-AFTER": {
+    "title": "原有启动失败的后续采样",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/init-runtime-20261219/progress-after-20261219-131043.log"
+  },
+  "LAUNCH9-END": {
+    "title": "控制组清理和真实依赖查询",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/init-runtime-20261219/unit-end-20261219-131544.log"
+  },
+  "PAIR9": {
+    "title": "第 9 版引导和只读试验根",
+    "kind": "integration",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/paired-trial-20261219/RESULT.md"
+  },
+  "PAIR9-SPACE": {
+    "title": "真机根卷和 home 的容量与分区起点",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/paired-trial-20261219/volumes-20261219-151551.log"
+  },
+  "PAIR9-DEV": {
+    "title": "现用 mapper 节点的设备号和底层关系",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/paired-trial-20261219/mapper-20261219-152249.log"
+  },
+  "PAIR9-EXEC": {
+    "title": "真机临时根的执行与撤销原始记录",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/paired-trial-20261219/ram6/run.log"
+  },
+  "PAIR9-CHECK": {
+    "title": "两轮挂载和错误证据复核",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/paired-trial-20261219/verified.json"
+  },
+  "PAIR9-FIT": {
+    "title": "三版配对关系、两次构建与板级树差异",
+    "kind": "offline",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/paired-trial-20261219/archive.json"
+  },
+  "PAIR9-REV": {
+    "title": "逆向重建前一版引导文件",
+    "kind": "offline",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/paired-trial-20261219/reconstructed.json"
+  },
+  "PAIR9-ROOT": {
+    "title": "795 个 RPM 的空根清单",
+    "kind": "offline",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/paired-trial-20261219/clean.json"
+  },
+  "PAIR9-PROFILE": {
+    "title": "安装中断与临时配置撤销",
+    "kind": "offline",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/paired-trial-20261219/profile.json"
+  },
+  "PAIR9-END": {
+    "title": "临时挂载、系统包、音频和进程收尾",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/paired-trial-20261219/pair-finish-20261219-152816.log"
+  },
+  "RAM9": {
+    "title": "两阶段 RAM 引导文件与真实进度",
+    "kind": "integration",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/paired-trial-20261219/RAM.md"
+  },
+  "RAM9-CHECK": {
+    "title": "内存交接长度和双实现对照",
+    "kind": "offline",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/paired-trial-20261219/usb.json"
+  },
+  "RAM9-STATE": {
+    "title": "当前图形和启动身份判据",
+    "kind": "mixed",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/paired-trial-20261219/runtime.json"
+  },
+  "RAM9-GL": {
+    "title": "十个库和实际 Lipstick 映射",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/paired-trial-20261219/runtime-graphics-20261219-154944.log"
+  },
+  "RAM9-BOOT": {
+    "title": "当前系统的引导字段和挂载",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/paired-trial-20261219/runtime-20261219-154755.log"
+  },
+  "RAM9-JOBS": {
+    "title": "实际 Android 进度与主进程标识",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/paired-trial-20261219/progress-20261219-154756.log"
+  },
+  "RPM9": {
+    "title": "第 9 版发行包在真机临时根的事务",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/paired-trial-20261219/INSTALL.md"
+  },
+  "RPM9-RUN": {
+    "title": "797 条安装与 753 条回退日志",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/paired-trial-20261219/rpm2/run.log"
+  },
+  "RPM9-UNDO": {
+    "title": "783 个基线文件和链接的实际回退",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/paired-trial-20261219/rpm3/run.log"
+  },
+  "RPM9-CHECK": {
+    "title": "两轮实机事务和 36 次错误证据检查",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/paired-trial-20261219/db.json"
+  },
+  "RPM9-END": {
+    "title": "安装试验后的清理和音频核对",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/paired-trial-20261219/db-final-20261219-161147.log"
+  },
+  "FULL9": {
+    "title": "第 9 版真机空根与升级实测",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/empty-image-20261219/RESULT.md"
+  },
+  "FULL9-PKGS": {
+    "title": "795 个包的限速校验与接收",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/empty-image-20261219/input1/run.log"
+  },
+  "FULL9-FIRST": {
+    "title": "完整脚本、挂载与升级试验第一轮",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/empty-image-20261219/case8/run.log"
+  },
+  "FULL9-REPEAT": {
+    "title": "第二轮全新安装和两次撤销",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/empty-image-20261219/case9/run.log"
+  },
+  "FULL9-CHECK": {
+    "title": "空根安装和 Android 配置核查",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/empty-image-20261219/verified.json"
+  },
+  "FULL9-DELTA": {
+    "title": "40 个校验差异及本轮包归属",
+    "kind": "device-isolated",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/empty-image-20261219/deltas.json"
+  },
+  "FULL9-HW": {
+    "title": "现用图形、传感器和 Binder 输入",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/empty-image-20261219/empty-config-20261219-164331.log"
+  },
+  "FULL9-FS": {
+    "title": "仅用于临时根的 13 个变更与挂载验证",
+    "kind": "offline",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/empty-image-20261219/storage.json"
+  },
+  "FULL9-USB": {
+    "title": "USB 内存候选双份读回",
+    "kind": "offline",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/empty-image-20261219/archive.json"
+  },
+  "FULL9-RESTORE": {
+    "title": "逆向恢复上一版内存候选",
+    "kind": "offline",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/empty-image-20261219/reverse.json"
+  },
+  "FULL9-PROBE": {
+    "title": "启动身份和 92 文件协议的离线反例",
+    "kind": "offline",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/empty-image-20261219/activation.json"
+  },
+  "FULL9-END": {
+    "title": "清理手机安装根和输入缓存",
+    "kind": "live",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/empty-image-20261219/empty-finish-20261219-165737.log"
+  },
+  "NOW19": {
+    "title": "现用版增量修正、实测及风险",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/live-graphics-20261219/RESULT.md",
+    "kind": "device"
+  },
+  "NOW19-STATE": {
+    "title": "真实进程映射、活动服务与音频候选 11",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/live-graphics-20261219/on-phone-20261219-185035.log",
+    "kind": "device"
+  },
+  "NOW19-EGL": {
+    "title": "原厂 EGL 子驱动链接安装与两次独立复验",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/live-graphics-20261219/adreno-link-fixed-20261219-184638.log",
+    "kind": "device"
+  },
+  "NOW19-LIB": {
+    "title": "六包联动安装与新进程独立加载",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/live-graphics-20261219/hybris-apply-20261219-184923.log",
+    "kind": "device"
+  },
+  "NOW19-GPU": {
+    "title": "修正链接后仍有 AHB 中断",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/live-graphics-20261219/adreno-guard-20261219-184944.log",
+    "kind": "device"
+  },
+  "NOW19-LCK": {
+    "title": "锁屏周期、光感与 GPU 上下文",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/live-graphics-20261219/locked-member-20261219-183240.log",
+    "kind": "device"
+  },
+  "NOW19-ALS": {
+    "title": "实机启用后普通用户双客户端对照",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/live-graphics-20261219/qt-profile-20261219-182814.log",
+    "kind": "device"
+  },
+  "NOW19-UI": {
+    "title": "环境光开关的系统能力判断",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/live-graphics-20261219/channel-install-20261219-182713.log",
+    "kind": "device"
+  },
+  "NOW19-CHAN": {
+    "title": "传感器可用清单复验",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/live-graphics-20261219/channel-activate-20261219-182801.log",
+    "kind": "device"
+  },
+  "NOW19-IDLE": {
+    "title": "原有轮询和只读事件监听的 CPU 开销",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/live-graphics-20261219/quiet-net-20261219-175627.log",
+    "kind": "device"
+  },
+  "NOW19-IMS": {
+    "title": "事件配置包已安装，未切换路由服务",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/live-graphics-20261219/event-stage-20261219-175752.log",
+    "kind": "device"
+  },
+  "NOW19-MTP": {
+    "title": "UDisks2 媒体路径修复",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/first-boot-20261219/media-repair-20261219-175515.log",
+    "kind": "device"
+  },
+  "NOW19-REV": {
+    "title": "本轮十包真机内存根逆序撤销",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/live-graphics-20261219/rollback-group-20261219-185138.log",
+    "kind": "device-isolated"
+  },
+  "QALS": {
+    "title": "实际 Qt 首事件及背光时序",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/brightness-20261219/RESULT.md",
+    "kind": "device"
+  },
+  "QALS-ABI": {
+    "title": "默认 Qt 库实际编译",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/brightness-20261219/qt1/build.log",
+    "kind": "device"
+  },
+  "QALS-CTRL": {
+    "title": "默认 Qt 插件对照与降级",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/brightness-20261219/trial1.log",
+    "kind": "device-isolated"
+  },
+  "QALS-ON": {
+    "title": "三包装入后的普通用户测试",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/brightness-20261219/active1.log",
+    "kind": "device"
+  },
+  "QALS-REP": {
+    "title": "独立默认 Qt 路径复验",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/brightness-20261219/active2.log",
+    "kind": "device"
+  },
+  "QALS-CHIP": {
+    "title": "SSC 读出的实际环境光字段",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/brightness-20261219/fields1.log",
+    "kind": "device"
+  },
+  "QALS-PANEL": {
+    "title": "锁屏亮起的背光写入与驱动时序",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/brightness-20261219/wake-trace-20261219-191015.log",
+    "kind": "device"
+  },
+  "QALS-SIM": {
+    "title": "隔离 MCE 的合成照度和面板时序回归",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/brightness-20261219/cycle1.log",
+    "kind": "device-isolated"
+  },
+  "QALS-TX": {
+    "title": "背光候选手机内存安装与降级",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/brightness-20261219/rpm2.log",
+    "kind": "device-isolated"
+  },
+  "QALS-END": {
+    "title": "已加载进程、旧版策略和待启动状态",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/brightness-20261219/next-20261219-194528.log",
+    "kind": "device"
+  },
+  "QALS-GUARD": {
+    "title": "更新后的服务、包头与候选 11 核对",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/brightness-20261219/post-20261219-194922.log",
+    "kind": "device"
+  },
+  "SUP19": {
+    "title": "五个后台服务的等待逻辑与恢复",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/supervision-20261219/RESULT.md",
+    "kind": "device"
+  },
+  "SUP19-CPU": {
+    "title": "同机熄屏时的监控开销",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/supervision-20261219/shadow2.log",
+    "kind": "device"
+  },
+  "SUP19-RPM": {
+    "title": "监控脚本独立安装",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/supervision-20261219/stage.log",
+    "kind": "device"
+  },
+  "SUP19-TEST": {
+    "title": "手机上的退出与降级验证",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/supervision-20261219/trial2.log",
+    "kind": "device-isolated"
+  },
+  "SUP19-END": {
+    "title": "实际进程及待生效状态",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/supervision-20261219/after-20261219-201058.log",
+    "kind": "device"
+  },
+  "S210": {
+    "title": "第二阶段与原厂 Health 注册",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/halium-loops-20261219/RESULT.md",
+    "kind": "report"
+  },
+  "S210-RUN": {
+    "title": "实际 init 分派、服务映射及硬件读数",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/halium-loops-20261219/cap3/run.log",
+    "kind": "device"
+  },
+  "S210-STOCK": {
+    "title": "供体原声明下两次按需请求均被拒绝",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/halium-loops-20261219/test20/run.log",
+    "kind": "device"
+  },
+  "S210-LIVE": {
+    "title": "生产容器仍在等待",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/halium-loops-20261219/finish.log",
+    "kind": "device"
+  },
+  "S210-DIST": {
+    "title": "全新安装与首次启动",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/halium-loops-20261219/distribution.md",
+    "kind": "report"
+  },
+  "S210-TX": {
+    "title": "正常脚本和触发器下的升级与回退",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/halium-loops-20261219/switch10.json",
+    "kind": "device"
+  },
+  "S210-LOG": {
+    "title": "完整安装、首次任务与两层回退的原始记录",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/halium-loops-20261219/case4/run.log",
+    "kind": "device"
+  },
+  "S210-USB": {
+    "title": "首次启动版 USB 文件与逆向重建",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/halium-loops-20261219/first-image.json",
+    "kind": "offline"
+  },
+  "S210-END": {
+    "title": "试验目录清理和音频 11 核验",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/halium-loops-20261219/cleanup.log",
+    "kind": "device"
+  },
+  "S210-DONOR": {
+    "title": "供体目录差异和私有归档",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/halium-loops-20261219/DONOR.md",
+    "kind": "report"
+  },
+  "S210-META": {
+    "title": "供体属性与文件清单核对",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/halium-loops-20261219/donor.json",
+    "kind": "offline"
+  },
+  "D20": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/backlight-20261220/RESULT.md",
+    "title": "背光修正安装、退出及实际映射",
+    "kind": "report"
+  },
+  "D20-TEMP": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/backlight-20261220/private.log",
+    "title": "安装前检查、临时根卸载和私有亮屏",
+    "kind": "device"
+  },
+  "D20-PKG": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/backlight-20261220/install.log",
+    "title": "生产安装和完整包头摘要",
+    "kind": "device"
+  },
+  "D20-READ": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/backlight-20261220/fromdisk.log",
+    "title": "从手机已装模块运行受控显示",
+    "kind": "device"
+  },
+  "D20-LIVE": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/backlight-20261220/module.log",
+    "title": "当前实际模块和 9 项待生效条件",
+    "kind": "device"
+  },
+  "D20-END": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/backlight-20261220/boundary.log",
+    "title": "新清单、模拟前后和音频 11 核对",
+    "kind": "device"
+  },
+  "G20": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/adreno-20261220/RESULT.md",
+    "title": "GPU 名称与 AHB 实测",
+    "kind": "report"
+  },
+  "G20-DT": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/adreno-20261220/device-tree.json",
+    "title": "两份同机来源和引导树副本修正",
+    "kind": "offline"
+  },
+  "G20-CARD": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/adreno-20261220/model1.log",
+    "title": "原厂卡片尺寸 730、725 和 730 对照",
+    "kind": "device"
+  },
+  "G20-FULL": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/adreno-20261220/panel1.log",
+    "title": "原厂全屏尺寸 725、730 和 725 对照",
+    "kind": "device"
+  },
+  "G20-CHECK": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/adreno-20261220/metrics.json",
+    "title": "原厂 IRQ、渲染器、属性及像素",
+    "kind": "device"
+  },
+  "I20": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/idle-20261220/RESULT.md",
+    "title": "熄屏监控、无线驱动和回放限制",
+    "kind": "report"
+  },
+  "I20-TIMER": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/idle-20261220/timers1.log",
+    "title": "内核定时器和挂起计数",
+    "kind": "device"
+  },
+  "I20-RING": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/idle-20261220/rings.json",
+    "title": "同机两轮 WCN6855 状态环计数",
+    "kind": "device"
+  },
+  "I20-ARM": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/idle-20261220/run1/build.log",
+    "title": "候选逻辑 ARM64 隔离回放",
+    "kind": "device"
+  },
+  "I20-LUX": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/idle-20261220/ambient1.log",
+    "title": "TCS3701 独立光感事件",
+    "kind": "device"
+  },
+  "R20": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/halium-loops-20261219/root-session/README.md",
+    "title": "完整合并归档及有限文件系统恢复",
+    "kind": "report"
+  },
+  "R20-RAM": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/halium-loops-20261219/root-session/audit.json",
+    "title": "手机未启动系统根与事务撤销",
+    "kind": "device"
+  },
+  "R20-FS": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/halium-loops-20261219/root-session/restored.json",
+    "title": "离线 ext4 启动子集还原",
+    "kind": "offline"
+  },
+  "R20-READ": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/halium-loops-20261219/root-session/verified1.json",
+    "title": "私有组合归档逐项读回",
+    "kind": "offline"
+  },
+  "D20-HAL": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/backlight-20261220/android.json",
+    "title": "800 条记录时 Android 启动阻塞的复查",
+    "kind": "device"
+  },
+  "D20-MCE": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/backlight-20261220/condition.log",
+    "title": "加载条件未通过，禁止误报实机生效",
+    "kind": "device"
+  },
+  "BT20": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/bluetooth-20261220/RESULT.md",
+    "title": "普通用户蓝牙发现与电源恢复",
+    "kind": "report"
+  },
+  "BT20-FIRST": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/bluetooth-20261220/discovery2.log",
+    "title": "同一客户端停止发现并关闭电源",
+    "kind": "device"
+  },
+  "BT20-EXIT": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/bluetooth-20261220/release1.log",
+    "title": "客户端退出时 BlueZ 自动结束发现",
+    "kind": "device"
+  },
+  "BT20-AGAIN": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/bluetooth-20261220/discovery3.log",
+    "title": "重新发现及撤销",
+    "kind": "device"
+  },
+  "BT20-CHECK": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/bluetooth-20261220/verified.json",
+    "title": "三次发现、状态复查和 51 项反例",
+    "kind": "device"
+  },
+  "BT20-END": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/bluetooth-20261220/end.log",
+    "title": "电源、配对、rfkill 和音频核验",
+    "kind": "device"
+  },
+  "WG20": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/tunnel-20261220/RESULT.md",
+    "title": "WireGuard 双栈路由、DNS 和断开恢复",
+    "kind": "report"
+  },
+  "WG20-BASE": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/tunnel-20261220/stack9/run.log",
+    "title": "原系统 IPv4 临时网络对照",
+    "kind": "device"
+  },
+  "WG20-FAIL": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/tunnel-20261220/stack8/run.log",
+    "title": "原版双栈失败样本",
+    "kind": "device"
+  },
+  "WG20-A": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/tunnel-20261220/fixed9/run.log",
+    "title": "第二份 RPM 的双栈传输和回退",
+    "kind": "device"
+  },
+  "WG20-B": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/tunnel-20261220/fixed10/run.log",
+    "title": "第一份 RPM 的双栈传输和回退",
+    "kind": "device"
+  },
+  "WG20-DNS": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/tunnel-20261220/dns1/build.log",
+    "title": "DNS 回调独立 GLib 对照",
+    "kind": "device"
+  },
+  "WG20-POST": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/tunnel-20261220/final.log",
+    "title": "模块集合、网络和 800 条包头恢复",
+    "kind": "device"
+  },
+  "CM20": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/connmand-20261220/RESULT.md",
+    "title": "完整 ConnMan 网络对照",
+    "kind": "report"
+  },
+  "CM20-BUILD": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/connmand-20261220/verified.json",
+    "title": "ConnMan 完整进程和回退复核",
+    "kind": "offline"
+  },
+  "CM20-RPM": {
+    "title": "ConnMan 私有 RPM 安装与回退",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/connmand-20261220/case9/run.log",
+    "kind": "device"
+  },
+  "CM20-APP": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/http-session-20261220/RESULT.md",
+    "title": "HTTP/1 重连及用户会话",
+    "kind": "report"
+  },
+  "CM20-POST": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/connmand-20261220/final.log",
+    "title": "试验后实机状态",
+    "kind": "device"
+  },
+  "HADK2-OFFLINE": {
+    "title": "hadk2 离线内核发行门",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/kernel-power-20261219/hadk2-offline-gate.json",
+    "kind": "offline"
+  },
+  "HADK2-HALIUM": {
+    "title": "hadk2 Halium staging 交接门",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/halium-loops-20261219/hadk2-halium-staging-gate.json",
+    "kind": "offline"
+  },
+  "INIT-POLICY": {
+    "title": "Android post-data policy candidate gate",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/android-init-20261219/policy-candidate-gate.json",
+    "kind": "offline"
+  },
+  "INIT-POLICY-RPM": {
+    "title": "Android init policy candidate RPM 回退",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/android-init-20261219/policy-candidate-rpm-gate.json",
+    "kind": "device"
+  },
+  "FIT20": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/hadk2-fit-refresh-20261220/RESULT.md",
+    "title": "保留第十版完整板级树的离线引导",
+    "kind": "report"
+  },
+  "FIT20-READ": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/hadk2-fit-refresh-20261220/verified.json",
+    "title": "两次生成、独立封装及反向恢复",
+    "kind": "offline"
+  },
+  "FIT20-PAIR": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/hadk2-fit-refresh-20261220/pair2/record.json",
+    "title": "第二份 v4 传输文件摘要",
+    "kind": "offline"
+  },
+  "INIT-UNDO": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/android-init-20261219/recovery/RESULT.md",
+    "title": "临时挂载残留和撤销",
+    "kind": "report"
+  },
+  "INIT-UNDO-LOG": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/android-init-20261219/recovery/isolated1.log",
+    "title": "中断与正常撤包实机试验",
+    "kind": "device"
+  },
+  "INIT-UNDO-AFTER": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/android-init-20261219/recovery/after.log",
+    "title": "试验后系统、挂载与音频状态",
+    "kind": "device"
+  },
+  "CM20-73": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/connmand-20261220/case11/run.log",
+    "title": "重新检查 IPv6 地址前缀",
+    "kind": "device"
+  },
+  "CM20-HTTP": {
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/http-session-20261220/verified.json",
+    "title": "四次 8 MiB 读回复核",
+    "kind": "device"
+  },
+  "B20": {
+    "title": "7.2.8 新启动的复查记录",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/boot-recheck-20261220/RESULT.md",
+    "kind": "report"
+  },
+  "B20-GATE": {
+    "title": "新启动的 17 项逐项检查",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/boot-recheck-20261220/readiness.json",
+    "kind": "offline"
+  },
+  "B20-CHECK": {
+    "title": "实际模块、温度趋势和诊断复核",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/boot-recheck-20261220/verified.json",
+    "kind": "offline"
+  },
+  "B20-SLOT": {
+    "title": "GPT、A 槽、文件系统和服务",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/boot-recheck-20261220/post-current.log",
+    "kind": "device"
+  },
+  "B20-BOOT": {
+    "title": "启动画面扫描和前台交接",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/boot-recheck-20261220/post-boot-boundary.log",
+    "kind": "device"
+  },
+  "B20-SCREEN": {
+    "title": "DRM 交接、桌面和屏幕锁定状态",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/boot-recheck-20261220/scanout.log",
+    "kind": "device"
+  },
+  "B20-PROCS": {
+    "title": "新进程实际加载的组件",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/boot-recheck-20261220/post-next-start.log",
+    "kind": "device"
+  },
+  "B20-TEMP": {
+    "title": "四次生产 DSME 与 MCE 读数",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/boot-recheck-20261220/trend1.log",
+    "kind": "device"
+  },
+  "B20-DISPLAY": {
+    "title": "真实背光模块和内存压力监听器",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/boot-recheck-20261220/post-display.log",
+    "kind": "device"
+  },
+  "B20-MAPS": {
+    "title": "桌面图形库映射和完整性",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/boot-recheck-20261220/mapped1.log",
+    "kind": "device"
+  },
+  "B20-GPU": {
+    "title": "新启动原厂驱动 AHB 事件",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/boot-recheck-20261220/post-gpu-events.log",
+    "kind": "device"
+  },
+  "B20-CAM": {
+    "title": "相机服务及三个 ISP 库摘要",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/boot-recheck-20261220/post-probe-running-camera.log",
+    "kind": "device"
+  },
+  "B20-INIT": {
+    "title": "Android 服务与进程链四次采样",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/boot-recheck-20261220/post-android-progress.log",
+    "kind": "device"
+  },
+  "B20-IMS": {
+    "title": "IMS 事件监听器和路由",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/boot-recheck-20261220/ims.log",
+    "kind": "device"
+  },
+  "B20-WATCH": {
+    "title": "五个服务实际监控和父子进程",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/boot-recheck-20261220/post-watch.log",
+    "kind": "device"
+  },
+  "B20-MAIL": {
+    "title": "邮件启动条件日志汇总",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/boot-recheck-20261220/session.log",
+    "kind": "device"
+  },
+  "B20-AUDIO": {
+    "title": "候选 11 最终只读核对",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/boot-recheck-20261220/audio-finish.log",
+    "kind": "device"
+  },
+  "B20-USB": {
+    "title": "USB 回退历史材料的保留范围",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/usb-archive-20261220/RESULT.md",
+    "kind": "report"
+  },
+  "K20": {
+    "title": "原版键帽、横竖候选与焦点切换",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/keyboards-20261220/RESULT.md",
+    "kind": "report"
+  },
+  "K20-CHECK": {
+    "title": "键盘升级与回退核对",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/keyboards-20261220/verified.json",
+    "kind": "offline"
+  },
+  "K20-CONTROL": {
+    "title": "早期候选发生跨编辑器误提交",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/keyboards-20261220/test5/run.log",
+    "kind": "device"
+  },
+  "K20-A": {
+    "title": "首份第 4 版键盘包试装及恢复",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/keyboards-20261220/rpm3/run.log",
+    "kind": "device"
+  },
+  "K20-B": {
+    "title": "另一份第 4 版键盘包试装及恢复",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/keyboards-20261220/rpm4/run.log",
+    "kind": "device"
+  },
+  "K20-END": {
+    "title": "正常系统仍在用第 2 版键盘",
+    "path": "/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble-mainline/boot-recheck-20261220/keyboard-finish.log",
+    "kind": "device"
+  }
+}

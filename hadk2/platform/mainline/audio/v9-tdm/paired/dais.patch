@@ -1,0 +1,32 @@
+--- a/q6apm-lpass-dais.c
++++ b/q6apm-lpass-dais.c
+@@ -16,6 +16,7 @@
+ #include "audioreach.h"
+ #include "q6apm.h"
+ #include "marble-voice-bridge.h"
++#include "marble-tdm-sink.h"
+ 
+ #define AUDIOREACH_BE_PCM_BASE	16
+ 
+@@ -250,6 +251,15 @@
+ 		goto err;
+ 	}
+ 
++	if (graph_id == TERTIARY_TDM_RX_0 &&
++	    substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
++		rc = marble_tdm_sink_clock(dai_data->graph[graph_id], cfg);
++		if (rc) {
++			dev_err(dai->dev, "Failed to set Marble TDM clock: %d\n", rc);
++			goto err;
++		}
++	}
++
+ 	rc = q6apm_graph_prepare(dai_data->graph[dai->id]);
+ 	if (rc) {
+ 		dev_err(dai->dev, "Failed to prepare Graph %d\n", rc);
+@@ -409,4 +419,5 @@
+ module_platform_driver(q6apm_lpass_dai_platform_driver);
+ 
+ MODULE_DESCRIPTION("AUDIOREACH APM LPASS dai driver");
++MODULE_VERSION("r56.v9-tdm1");
+ MODULE_LICENSE("GPL");

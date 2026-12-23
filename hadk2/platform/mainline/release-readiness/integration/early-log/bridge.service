@@ -1,0 +1,22 @@
+[Unit]
+Description=Record Marble early kernel error counts through the desktop handoff
+DefaultDependencies=no
+ConditionPathExists=/run/marble-hardware
+ConditionPathExists=/run/marble-early-log/reader
+ConditionPathExists=!/run/marble-early-log/follow
+Before=shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=simple
+ExecStart=/run/marble-early-log/reader follow
+StandardInput=null
+StandardOutput=file:/run/marble-early-log/follow
+StandardError=null
+Restart=no
+UMask=0077
+Nice=19
+CPUWeight=10
+NoNewPrivileges=yes
+TimeoutStopSec=2
+RuntimeMaxSec=104

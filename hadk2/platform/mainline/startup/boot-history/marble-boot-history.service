@@ -1,0 +1,16 @@
+[Unit]
+Description=Save a compact Marble boot result
+ConditionPathExists=/run/marble-hardware
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/marble-boot-history/collect.sh
+TimeoutStartSec=25
+UMask=0077
+StateDirectory=marble-boot-history
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=full
+PrivateTmp=yes

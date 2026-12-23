@@ -1,0 +1,1 @@
+SUBSYSTEM=="sound", KERNEL=="card[0-9]*", ATTR{id}=="SM8475XiaomiMar", ENV{PULSE_IGNORE}="1"

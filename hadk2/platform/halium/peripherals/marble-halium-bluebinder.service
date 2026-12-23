@@ -1,0 +1,17 @@
+[Unit]
+Description=Bridge the Marble Android Bluetooth HAL to the Linux host
+BindsTo=marble-halium-bluetooth-device.service
+After=marble-halium-bluetooth-device.service
+PartOf=bluetooth.service
+Before=bluetooth.service
+ConditionPathExists=/proc/device-tree/marble-bluetooth-power
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/marble-halium-bluetooth/bluebinder --hidl-device /dev/hwbinder
+ExecStartPost=/usr/libexec/marble-halium-bluetooth/prepare.sh ready
+Restart=on-failure
+RestartSec=3
+TimeoutStartSec=25
+TimeoutStopSec=8
+NoNewPrivileges=yes

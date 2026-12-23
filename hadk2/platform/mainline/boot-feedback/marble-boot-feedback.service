@@ -1,0 +1,24 @@
+[Unit]
+Description=Show Marble boot stages and startup failures
+DefaultDependencies=no
+After=systemd-udev-trigger.service mce.service
+Before=droid-hal-init.service shutdown.target
+Conflicts=shutdown.target
+ConditionPathExists=/run/marble-hardware
+
+[Service]
+Type=notify
+NotifyAccess=main
+ExecStart=/usr/libexec/marble-boot-feedback/boot-feedback --run
+RuntimeDirectory=marble-boot-feedback
+RuntimeDirectoryMode=0755
+TimeoutStartSec=12
+TimeoutStopSec=3
+KillMode=control-group
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=sysinit.target

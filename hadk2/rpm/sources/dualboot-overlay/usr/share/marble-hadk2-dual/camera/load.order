@@ -1,0 +1,17 @@
+modules/camcc-sm8450.ko
+modules/i2c-qcom-cci.ko
+modules/qcom-pm8008.ko
+modules/qcom-pm8008-regulator.ko
+modules/mc.ko
+modules/videodev.ko
+modules/v4l2-async.ko
+modules/v4l2-fwnode.ko
+modules/phy-qcom-mipi-csi2.ko
+modules/imx355.ko
+modules/s5k3p9sp04.ko
+modules/ov64b40.ko
+modules/videobuf2-common.ko
+modules/videobuf2-memops.ko
+modules/videobuf2-v4l2.ko
+modules/videobuf2-dma-sg.ko
+modules/qcom-camss.ko

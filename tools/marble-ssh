@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-KEY="${MARBLE_SSH_KEY:-/Users/zerox/Documents/Codex/2026-05-30/new-chat-3/work/marble/native-basics-20261203/marble-ecm-ed25519}"
+KEY="${MARBLE_SSH_KEY:-$HOME/.ssh/marble_ed25519}"
 HOST="${MARBLE_SSH_HOST:-192.168.231.1}"
 PORT="${MARBLE_SSH_PORT:-2222}"
 

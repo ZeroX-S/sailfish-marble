@@ -1,0 +1,325 @@
+diff --git a/drivers/gpu/drm/panel/panel-xiaomi-m16t-36-02-0a.c b/drivers/gpu/drm/panel/panel-xiaomi-m16t-36-02-0a.c
+--- a/drivers/gpu/drm/panel/panel-xiaomi-m16t-36-02-0a.c
++++ b/drivers/gpu/drm/panel/panel-xiaomi-m16t-36-02-0a.c
+@@ -9,6 +9,7 @@
+ #include <linux/gpio/consumer.h>
+ #include <linux/mod_devicetable.h>
+ #include <linux/module.h>
++#include <linux/of.h>
+ #include <linux/regulator/consumer.h>
+ 
+ #include <video/mipi_display.h>
+@@ -26,6 +27,7 @@
+ 	struct drm_dsc_config dsc;
+ 	struct gpio_desc *reset_gpio;
+ 	struct regulator_bulk_data supplies[3];
++	bool panel_0b;
+ };
+ 
+ static inline
+@@ -36,6 +38,14 @@
+ 
+ static void xiaomi_m16t_reset(struct xiaomi_m16t *ctx)
+ {
++	if (ctx->panel_0b) {
++		gpiod_set_value_cansleep(ctx->reset_gpio, 1);
++		usleep_range(1000, 1500);
++		gpiod_set_value_cansleep(ctx->reset_gpio, 0);
++		msleep(20);
++		return;
++	}
++
+ 	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
+ 	usleep_range(11000, 12000);
+ 	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
+@@ -146,6 +156,78 @@
+ 	return dsi_ctx.accum_err;
+ }
+ 
++/* M16T 36 0d 0b initialization packets from the stock panel description. */
++static const struct {
++	u8 length;
++	u8 delay_ms;
++	u8 data[95];
++} xiaomi_m16t_0b_init[] = {
++	{ .length = 3, .data = { 0xf0, 0xaa, 0x10 } },
++	{ .length = 23, .data = {
++		0xd0, 0x84, 0x35, 0x90, 0x14, 0xc0, 0x00, 0x29, 0x2c, 0x0b,
++		0x00, 0x32, 0x00, 0x2d, 0x1e, 0x00, 0x32, 0x00, 0x00, 0x05,
++		0x05, 0x0b, 0x0b,
++	} },
++	{ .length = 2, .data = { 0x03, 0x01 } },
++	{ .length = 2, .data = { 0x35, 0x00 } },
++	{ .length = 2, .data = { 0x53, 0x20 } },
++	{ .length = 3, .data = { 0x51, 0x00, 0x00 } },
++	{ .length = 2, .data = { 0x59, 0x09 } },
++	{ .length = 2, .data = { 0x6f, 0x01 } },
++	{ .length = 2, .data = { 0x6c, 0x02 } },
++	{ .length = 2, .data = { 0x6d, 0x00 } },
++	{ .length = 95, .data = {
++		0x70, 0x11, 0x00, 0x00, 0xab, 0x30, 0x80, 0x09, 0x60, 0x04,
++		0x38, 0x00, 0x0c, 0x02, 0x1c, 0x02, 0x1c, 0x02, 0x00, 0x02,
++		0x0e, 0x00, 0x20, 0x01, 0x1f, 0x00, 0x07, 0x00, 0x0c, 0x08,
++		0xbb, 0x08, 0x7a, 0x18, 0x00, 0x10, 0xf0, 0x07, 0x10, 0x20,
++		0x00, 0x06, 0x0f, 0x0f, 0x33, 0x0e, 0x1c, 0x2a, 0x38, 0x46,
++		0x54, 0x62, 0x69, 0x70, 0x77, 0x79, 0x7b, 0x7d, 0x7e, 0x02,
++		0x02, 0x22, 0x00, 0x2a, 0x40, 0x2a, 0xbe, 0x3a, 0xfc, 0x3a,
++		0xfa, 0x3a, 0xf8, 0x3b, 0x38, 0x3b, 0x78, 0x3b, 0xb6, 0x4b,
++		0xb6, 0x4b, 0xf4, 0x4b, 0xf4, 0x6c, 0x34, 0x84, 0x74, 0x00,
++		0x00, 0x00, 0x00, 0x00, 0x00,
++	} },
++	{ .length = 3, .data = { 0xff, 0x5a, 0x81 } },
++	{ .length = 2, .data = { 0x65, 0x03 } },
++	{ .length = 2, .data = { 0xf4, 0x03 } },
++	{ .length = 3, .data = { 0xff, 0x5a, 0x80 } },
++	{ .length = 2, .data = { 0x65, 0x0a } },
++	{ .length = 2, .data = { 0xf9, 0xa8 } },
++	{ .length = 2, .data = { 0x65, 0x0e } },
++	{ .length = 2, .data = { 0xf9, 0xb9 } },
++	{ .length = 3, .data = { 0xff, 0x5a, 0x81 } },
++	{ .length = 2, .data = { 0x65, 0x08 } },
++	{ .length = 3, .data = { 0xf6, 0x51, 0x44 } },
++	{ .length = 3, .data = { 0xf0, 0xaa, 0x00 } },
++	{ .length = 3, .data = { 0xff, 0x5a, 0x00 } },
++	{ .length = 2, .delay_ms = 120, .data = { 0x11, 0x00 } },
++	{ .length = 2, .data = { 0x29, 0x00 } },
++};
++
++static int xiaomi_m16t_0b_on(struct xiaomi_m16t *ctx)
++{
++	struct mipi_dsi_device *dsi = ctx->dsi;
++	unsigned int i;
++
++	for (i = 0; i < ARRAY_SIZE(xiaomi_m16t_0b_init); ++i) {
++		struct mipi_dsi_msg msg = {
++			.channel = dsi->channel,
++			.type = MIPI_DSI_DCS_LONG_WRITE,
++			.flags = MIPI_DSI_MSG_USE_LPM,
++			.tx_len = xiaomi_m16t_0b_init[i].length,
++			.tx_buf = xiaomi_m16t_0b_init[i].data,
++		};
++		ssize_t ret = dsi->host->ops->transfer(dsi->host, &msg);
++
++		if (ret < 0)
++			return ret;
++		if (xiaomi_m16t_0b_init[i].delay_ms)
++			msleep(xiaomi_m16t_0b_init[i].delay_ms);
++	}
++	return 0;
++}
++
+ static int xiaomi_m16t_off(struct xiaomi_m16t *ctx)
+ {
+ 	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
+@@ -165,7 +247,7 @@
+ 	struct drm_dsc_picture_parameter_set pps;
+ 	int ret;
+ 
+-	/* stock order/delays: vddio (+10ms), vddd, vci (+10ms) */
++	/* Stock initialization settles vddio and vci for 10 ms. */
+ 	ret = regulator_enable(ctx->supplies[0].consumer);
+ 	if (ret < 0)
+ 		return ret;
+@@ -173,14 +255,17 @@
+ 	ret = regulator_enable(ctx->supplies[1].consumer);
+ 	if (ret < 0)
+ 		goto err_vddio;
++	if (ctx->panel_0b)
++		usleep_range(10000, 11000);
+ 	ret = regulator_enable(ctx->supplies[2].consumer);
+ 	if (ret < 0)
+-		goto err_vddd;
+-	usleep_range(10000, 11000);
++		goto err_second_supply;
++	if (!ctx->panel_0b)
++		usleep_range(10000, 11000);
+ 
+ 	xiaomi_m16t_reset(ctx);
+ 
+-	ret = xiaomi_m16t_on(ctx);
++	ret = ctx->panel_0b ? xiaomi_m16t_0b_on(ctx) : xiaomi_m16t_on(ctx);
+ 	if (ret < 0) {
+ 		dev_err(dev, "Failed to initialize panel: %d\n", ret);
+ 		gpiod_set_value_cansleep(ctx->reset_gpio, 1);
+@@ -188,6 +273,10 @@
+ 		return ret;
+ 	}
+ 
++	/* The 0b DDIC receives its compression enable and PPS through DCS. */
++	if (ctx->panel_0b)
++		goto ready;
++
+ 	drm_dsc_pps_payload_pack(&pps, &ctx->dsc);
+ 
+ 	ret = mipi_dsi_picture_parameter_set(ctx->dsi, &pps);
+@@ -202,11 +291,12 @@
+ 		return ret;
+ 	}
+ 
+-	msleep(28); /* TODO: Is this panel-dependent? */
++ready:
++	msleep(28);
+ 
+ 	return 0;
+ 
+-err_vddd:
++err_second_supply:
+ 	regulator_disable(ctx->supplies[1].consumer);
+ err_vddio:
+ 	regulator_disable(ctx->supplies[0].consumer);
+@@ -244,10 +334,29 @@
+ 	.type = DRM_MODE_TYPE_DRIVER,
+ };
+ 
++static const struct drm_display_mode xiaomi_m16t_0b_mode = {
++	.clock = (1080 + 48 + 4 + 64) * (2400 + 16 + 4 + 12) * 120 / 1000,
++	.hdisplay = 1080,
++	.hsync_start = 1080 + 48,
++	.hsync_end = 1080 + 48 + 4,
++	.htotal = 1080 + 48 + 4 + 64,
++	.vdisplay = 2400,
++	.vsync_start = 2400 + 16,
++	.vsync_end = 2400 + 16 + 4,
++	.vtotal = 2400 + 16 + 4 + 12,
++	.width_mm = 70,
++	.height_mm = 154,
++	.type = DRM_MODE_TYPE_DRIVER,
++};
++
+ static int xiaomi_m16t_get_modes(struct drm_panel *panel,
+ 				       struct drm_connector *connector)
+ {
+-	return drm_connector_helper_get_modes_fixed(connector, &xiaomi_m16t_mode);
++	struct xiaomi_m16t *ctx = to_xiaomi_m16t(panel);
++	const struct drm_display_mode *mode = ctx->panel_0b ?
++		&xiaomi_m16t_0b_mode : &xiaomi_m16t_mode;
++
++	return drm_connector_helper_get_modes_fixed(connector, mode);
+ }
+ 
+ static const struct drm_panel_funcs xiaomi_m16t_panel_funcs = {
+@@ -259,16 +368,16 @@
+ static int xiaomi_m16t_bl_update_status(struct backlight_device *bl)
+ {
+ 	struct mipi_dsi_device *dsi = bl_get_data(bl);
++	unsigned long saved_flags = dsi->mode_flags;
+ 	u16 brightness = backlight_get_brightness(bl);
+ 	int ret;
+ 
+ 	dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
+ 
+ 	ret = mipi_dsi_dcs_set_display_brightness_large(dsi, brightness);
++	dsi->mode_flags = saved_flags;
+ 	if (ret < 0)
+ 		return ret;
+-
+-	dsi->mode_flags |= MIPI_DSI_MODE_LPM;
+ 
+ 	return 0;
+ }
+@@ -278,16 +387,16 @@
+ static int xiaomi_m16t_bl_get_brightness(struct backlight_device *bl)
+ {
+ 	struct mipi_dsi_device *dsi = bl_get_data(bl);
++	unsigned long saved_flags = dsi->mode_flags;
+ 	u16 brightness;
+ 	int ret;
+ 
+ 	dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
+ 
+ 	ret = mipi_dsi_dcs_get_display_brightness_large(dsi, &brightness);
++	dsi->mode_flags = saved_flags;
+ 	if (ret < 0)
+ 		return ret;
+-
+-	dsi->mode_flags |= MIPI_DSI_MODE_LPM;
+ 
+ 	return brightness;
+ }
+@@ -323,9 +432,11 @@
+ 	if (IS_ERR(ctx))
+ 		return PTR_ERR(ctx);
+ 
++	ctx->panel_0b = of_device_is_compatible(dev->of_node,
++					     "xiaomi,marble-m16t-36-0d-0b");
+ 	ctx->supplies[0].supply = "vddio";
+-	ctx->supplies[1].supply = "vddd";
+-	ctx->supplies[2].supply = "vci";
++	ctx->supplies[1].supply = ctx->panel_0b ? "vci" : "vddd";
++	ctx->supplies[2].supply = ctx->panel_0b ? "vddd" : "vci";
+ 	ret = devm_regulator_bulk_get(dev, ARRAY_SIZE(ctx->supplies),
+ 				      ctx->supplies);
+ 	if (ret < 0)
+@@ -373,34 +484,36 @@
+ 	ctx->dsc.bits_per_pixel = 8 << 4; /* 4 fractional bits */
+ 	ctx->dsc.block_pred_enable = true;
+ 
+-	/*
+-	 * The NT37703-class DDIC decodes with a fixed config (registers 0x91/
+-	 * 0x93/0x95 in the init sequence). Match stock's sde_dsc_helper for
+-	 * this panel id (is_use_nt37703/nvt_dsc_config, DSC 1.2 444 10bpc
+-	 * 8bpp): first_line_bpg_offset 13 and the Novatek RC tables. With
+-	 * these, the derived initial_dec_delay 0x225, scale_increment 0x1d5,
+-	 * nfl_bpg 0x57a, slice_bpg 0x516, final_offset 0x10f0 equal the 0x91
+-	 * register contents.
+-	 */
+-	ctx->dsc.first_line_bpg_offset = 13;
+-	ctx->dsc.initial_offset = 6144;
+-	ctx->dsc.initial_xmit_delay = 512;
+-	ctx->dsc.flatness_min_qp = 7;
+-	ctx->dsc.flatness_max_qp = 16;
+-	ctx->dsc.rc_quant_incr_limit0 = 15;
+-	ctx->dsc.rc_quant_incr_limit1 = 15;
+-	for (int i = 0; i < DSC_NUM_BUF_RANGES; i++) {
+-		static const u8 min_qp[DSC_NUM_BUF_RANGES] = {
+-			0, 4, 5, 5, 7, 7, 7, 7, 7, 8, 9, 9, 9, 12, 16 };
+-		static const u8 max_qp[DSC_NUM_BUF_RANGES] = {
+-			8, 8, 9, 10, 11, 11, 11, 12, 13, 14, 14, 15, 15, 16, 17 };
+-		static const s8 bpg[DSC_NUM_BUF_RANGES] = {
+-			2, 0, 0, -2, -4, -6, -8, -8, -8, -10, -10, -10, -12, -12, -12 };
+-
+-		ctx->dsc.rc_range_params[i].range_min_qp = min_qp[i];
+-		ctx->dsc.rc_range_params[i].range_max_qp = max_qp[i];
+-		ctx->dsc.rc_range_params[i].range_bpg_offset =
+-			bpg[i] & DSC_RANGE_BPG_OFFSET_MASK;
++	if (!ctx->panel_0b) {
++		/*
++		 * The NT37703-class DDIC decodes with a fixed config (registers 0x91/
++		 * 0x93/0x95 in the init sequence). Match stock's sde_dsc_helper for
++		 * this panel id (is_use_nt37703/nvt_dsc_config, DSC 1.2 444 10bpc
++		 * 8bpp): first_line_bpg_offset 13 and the Novatek RC tables. With
++		 * these, the derived initial_dec_delay 0x225, scale_increment 0x1d5,
++		 * nfl_bpg 0x57a, slice_bpg 0x516, final_offset 0x10f0 equal the 0x91
++		 * register contents.
++		 */
++		ctx->dsc.first_line_bpg_offset = 13;
++		ctx->dsc.initial_offset = 6144;
++		ctx->dsc.initial_xmit_delay = 512;
++		ctx->dsc.flatness_min_qp = 7;
++		ctx->dsc.flatness_max_qp = 16;
++		ctx->dsc.rc_quant_incr_limit0 = 15;
++		ctx->dsc.rc_quant_incr_limit1 = 15;
++		for (int i = 0; i < DSC_NUM_BUF_RANGES; i++) {
++			static const u8 min_qp[DSC_NUM_BUF_RANGES] = {
++				0, 4, 5, 5, 7, 7, 7, 7, 7, 8, 9, 9, 9, 12, 16 };
++			static const u8 max_qp[DSC_NUM_BUF_RANGES] = {
++				8, 8, 9, 10, 11, 11, 11, 12, 13, 14, 14, 15, 15, 16, 17 };
++			static const s8 bpg[DSC_NUM_BUF_RANGES] = {
++				2, 0, 0, -2, -4, -6, -8, -8, -8, -10, -10, -10, -12, -12, -12 };
++
++			ctx->dsc.rc_range_params[i].range_min_qp = min_qp[i];
++			ctx->dsc.rc_range_params[i].range_max_qp = max_qp[i];
++			ctx->dsc.rc_range_params[i].range_bpg_offset =
++				bpg[i] & DSC_RANGE_BPG_OFFSET_MASK;
++		}
+ 	}
+ 
+ 	ret = mipi_dsi_attach(dsi);
+@@ -426,6 +539,7 @@
+ 
+ static const struct of_device_id xiaomi_m16t_of_match[] = {
+ 	{ .compatible = "xiaomi,marble-m16t-36-02-0a" },
++	{ .compatible = "xiaomi,marble-m16t-36-0d-0b" },
+ 	{ /* sentinel */ }
+ };
+ MODULE_DEVICE_TABLE(of, xiaomi_m16t_of_match);

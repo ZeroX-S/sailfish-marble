@@ -1,0 +1,4 @@
+# Separate validation profile for the original Halium tree checker. This changes
+# the module ABI. Never combine its output with installed r56 or KGSL modules.
+CONFIG_OVERLAY_FS=y
+CONFIG_MODVERSIONS=y

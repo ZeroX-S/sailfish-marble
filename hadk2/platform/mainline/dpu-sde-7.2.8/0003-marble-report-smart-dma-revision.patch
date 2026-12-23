@@ -1,0 +1,44 @@
+Subject: [PATCH] drm/msm: report Marble's Smart DMA hardware revision
+
+The stock display allocator selects its pipe implementation from the
+CRTC Smart DMA revision. Report the original driver's V2.5 version
+for the observed display core when the upstream pipe catalog exposes
+Smart DMA. Keep the existing physical pipe list and atomic validation.
+
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
+@@ -1871,13 +1871,17 @@
+ 	const struct dpu_mdss_cfg *catalog = kms->catalog;
+ 	const struct dpu_perf_cfg *perf = catalog->perf;
+ 	bool qseed3 = false;
++	bool smart_dma_v2 = false;
+ 	char text[768];
+ 	unsigned int i;
+ 	int length;
+ 
+-	for (i = 0; i < catalog->sspp_count; i++)
++	for (i = 0; i < catalog->sspp_count; i++) {
+ 		qseed3 |= test_bit(DPU_SSPP_SCALER_QSEED3_COMPATIBLE,
+ 				  &catalog->sspp[i].features);
++		smart_dma_v2 |= test_bit(DPU_SSPP_SMART_DMA_V2,
++					&catalog->sspp[i].features);
++	}
+ 
+ 	length = snprintf(text, sizeof(text),
+ 			  "hw_version=%u\nmax_blendstages=%u\nqseed_type=%s\n"
+@@ -1895,6 +1899,14 @@
+ 	if (length < 0 || length >= sizeof(text))
+ 		return -EOVERFLOW;
+ 
++	/* The original Marble display driver identifies this revision as V2.5. */
++	if (smart_dma_v2 && kms->core_revision == 0x80050000) {
++		length += snprintf(text + length, sizeof(text) - length,
++				   "smart_dma_rev=smart_dma_v2p5\n");
++		if (length >= sizeof(text))
++			return -EOVERFLOW;
++	}
++
+ 	return dpu_kms_attach_sde_capabilities(crtc->dev, &crtc->base,
+ 					      &kms->sde_crtc_capabilities, text, length);
+ }

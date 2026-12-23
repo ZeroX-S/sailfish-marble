@@ -1,0 +1,26 @@
+Subject: [PATCH] vpn: clear each route field between address families
+
+An IPv6 address may not be available yet during initial link setup.
+Leave the shared scratch route clean even if the next lookup fails.
+Keep all routing, DNS, and permissions decisions in the original plugin.
+
+--- a/plugins/vpn.c
++++ b/plugins/vpn.c
+@@ -1640,14 +1640,9 @@
+ 
+ static void free_network_route(struct vpn_route *rt)
+ {
+-	g_free(rt->network);
+-	rt->network = NULL;
+-
+-	g_free(rt->netmask);
+-	rt->network = NULL;
+-
+-	g_free(rt->gateway);
+-	rt->network = NULL;
++	g_clear_pointer(&rt->network, g_free);
++	g_clear_pointer(&rt->netmask, g_free);
++	g_clear_pointer(&rt->gateway, g_free);
+ }
+ 
+ static int add_network_route(struct connection_data *data)

@@ -1,0 +1,20 @@
+/dts-v1/;
+/plugin/;
+
+/* The phandles are read from the selected Marble DTB when building. */
+&{/soc@0/gpu@3d00000} {
+	/* SM8450 MASTER_GFX3D and SLAVE_EBI1, both QCOM_ICC_TAG_ALWAYS. */
+	interconnects = <GPU_GEM_NOC 3 7 GPU_MC_VIRT 1 7>;
+	interconnect-names = "gfx-mem";
+
+	/* Stock Marble DDR votes for each of the seven stock clock rates. */
+	opp-table {
+		opp-220000000 { opp-peak-kBps = <1761718>; };
+		opp-285000000 { opp-peak-kBps = <1761718>; };
+		opp-324000000 { opp-peak-kBps = <1761718>; };
+		opp-364000000 { opp-peak-kBps = <2136718>; };
+		opp-439000000 { opp-peak-kBps = <6074218>; };
+		opp-515000000 { opp-peak-kBps = <6074218>; };
+		opp-580000000 { opp-peak-kBps = <13085937>; };
+	};
+};

@@ -1,0 +1,86 @@
+#!/bin/busybox sh
+# Only the offline ARM virt guest with the prepared lab filesystem.
+set -eu
+[ "$$" = 1 ] ||exit 3
+b(){ /bin/busybox "$@"; }
+b mount -t proc proc /proc
+b mount -t sysfs sysfs /sys
+b mount -t devtmpfs devtmpfs /dev
+[ "$(b tr -d '\000' </proc/device-tree/compatible)" = linux,dummy-virt ]
+b grep -qw marble_sleep_virt=1 /proc/cmdline
+[ "$(b uname -r)" = 7.2.8-marble-hadk2 ]
+[ ! -e /dev/kgsl-3d0 ] && [ ! -e /dev/block ] && [ ! -e /dev/sda ] ||exit 4
+[ "$(b ls /sys/class/net)" = lo ]
+finish(){
+ rc=$?
+ trap - EXIT
+ b dmesg|b grep -E 'PM: |rtc|alarm|suspend|wakeup|resume|BUG: |Kernel panic|WARNING: CPU:|Oops: ' |b tail -35
+ echo "suspend_rc=$rc"
+ b poweroff -f
+}
+trap finish EXIT
+b mount -t tmpfs tmpfs /run
+b mount -t debugfs debugfs /sys/kernel/debug
+b mkdir -p /run/upper /run/work /dev/shm
+b mount -t tmpfs -o mode=1777 tmpfs /dev/shm
+echo "kernel=$(b uname -r)|scope=virtual"
+echo "rtc=$(b cat /sys/class/rtc/rtc0/name)"
+echo "wakeup=$(b cat /sys/class/rtc/rtc0/device/power/wakeup)"
+echo "modes=$(b cat /sys/power/state)|sleep=$(b cat /sys/power/mem_sleep)"
+[ "$(b cat /sys/power/mem_sleep)" = '[s2idle]' ]
+[ "$(b cat /sys/power/autosleep)" = off ]
+[ "$(b cat /sys/class/rtc/rtc0/device/power/wakeup)" = enabled ]
+b grep -qi pl031 /sys/class/rtc/rtc0/name
+idle=/sys/devices/system/cpu/cpuidle/current_driver
+echo "default_idle=$(b cat "$idle" 2>/dev/null||:)"
+if [ -f /wfi.ko ];then
+ b insmod /wfi.ko
+ [ "$(b cat "$idle")" = marble_virt_wfi ]
+ echo "test_idle=$(b cat "$idle")"
+fi
+snap(){
+ echo "stage=$1|success=$(b cat /sys/power/suspend_stats/success)|failed=$(b cat /sys/power/suspend_stats/fail)|irq=$(b cat /sys/power/pm_wakeup_irq 2>/dev/null||:)"
+ b grep -Ei 'pl031|rtc' /proc/interrupts|| :
+ for cpu in 0 1;do
+  counts=/sys/devices/system/cpu/cpu$cpu/cpuidle/state1/s2idle/usage
+  [ ! -r "$counts" ] ||echo "cpu=$cpu|s2idle=$(b cat "$counts")"
+ done
+ b cat /proc/uptime
+}
+snap before
+mode=$(b cat /mode)
+case "$mode" in
+ rtc)
+    echo +5 >/sys/class/rtc/rtc0/wakealarm
+    echo "alarm=$(b cat /sys/class/rtc/rtc0/wakealarm)"
+    echo freeze >/sys/power/state
+    snap after
+    [ "$(b cat /sys/power/suspend_stats/success)" = 1 ]
+    [ "$(b cat /sys/power/suspend_stats/fail)" = 0 ]
+    echo 'pl031_cycle=pass'
+    ;;
+ iphb|cancel|auto|paired)
+    [ "$(b cat /sys/block/vda/ro)" = 1 ]
+    [ "$(b cat /sys/block/vda/serial)" = marble-sleep-lab ]
+    [ "$(b cat /sys/block/vda/size)" = 4718592 ]
+    b mount -t ext4 -o ro,noload /dev/vda /lower
+    b mount -t overlay overlay -o lowerdir=/lower,upperdir=/run/upper,workdir=/run/work /root
+    [ -f /root/marble-lab/psi-assert ] && [ -d /root/usr/lib64/dsme ] || exit 9
+    for n in proc sys dev;do b mount --bind "/$n" "/root/$n";done
+    b mount --bind /sys/kernel/debug /root/sys/kernel/debug
+    b mount --bind /dev/shm /root/dev/shm
+    b mount -t tmpfs tmpfs /root/run
+    [ ! -f /automatic ] || b cp /automatic /root/run/automatic
+    if [ -f /transaction ];then
+       b cp /transaction /updated.rpm /previous.rpm /usb.rpm /root/run/
+    fi
+    if [ -f /iphb.so ];then
+      b cp /iphb.so /variant /root/run/
+    fi
+    [ ! -f /delayed ] || b cp /delayed /root/run/delayed
+    b cp /listener /root/run/listener
+    b cp /test /root/run/test
+    b chroot /root /bin/sh /run/test "$mode"
+    snap after;;
+ *)exit 11;;
+esac

@@ -1,0 +1,24 @@
+[Unit]
+Description=Expose Android Wi-Fi HIDL and D-Bus to Sailfish ConnMan
+Requires=marble-halium-physical-radio@wlan.service
+Wants=connman.service
+BindsTo=droid-hal-init.service
+After=marble-halium-physical-radio@wlan.service droid-hal-init.service
+Before=connman.service
+ConditionPathExists=/marble-net/sidecar-root
+ConditionPathExists=/run/marble-halium-dedicated-kernel
+
+[Service]
+Type=notify
+NotifyAccess=all
+RuntimeDirectory=marble-halium-wlan-station
+RuntimeDirectoryMode=0700
+ExecStart=/usr/libexec/marble-halium-wlan-station/start-wifi-control.sh
+KillMode=mixed
+TimeoutStartSec=100
+TimeoutStopSec=35
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=marble-halium-development.target

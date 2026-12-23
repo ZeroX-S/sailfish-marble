@@ -1,0 +1,26 @@
+{
+  "googlesans.ttf": {
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/googlesans/GoogleSans%5BGRAD%2Copsz%2Cwght%5D.ttf",
+    "git_blob_sha": "a5e76cc713206f1cfe9a7fc31cc1b6f035034d81",
+    "bytes": 4974940,
+    "sha256": "d0a87d835a944b8b40d0e82a5651bb59ab97b936a2aeed5946eb57e7b2a3a90a"
+  },
+  "googlesans-OFL.txt": {
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/googlesans/OFL.txt",
+    "git_blob_sha": "035131accc0d7bc0ec5880f906800ebe1b1f854f",
+    "bytes": 4488,
+    "sha256": "2b75ef20f13d83a7514aee452c4782c20cdc9ff2dee17600f44d37a06d4fb958"
+  },
+  "notosanssc.ttf": {
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf",
+    "git_blob_sha": "fb0637bafbcd804fe32152370a1225990745b4bc",
+    "bytes": 17772300,
+    "sha256": "a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da"
+  },
+  "notosanssc-OFL.txt": {
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssc/OFL.txt",
+    "git_blob_sha": "1c9f43281b8f216c5461fe9ac729afbade7724e4",
+    "bytes": 4388,
+    "sha256": "1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9"
+  }
+}

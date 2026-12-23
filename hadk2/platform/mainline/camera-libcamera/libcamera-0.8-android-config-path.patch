@@ -1,0 +1,25 @@
+Read a supplied camera HAL configuration path for an isolated Android session.
+Keep the normal vendor configuration path when the environment has no override.
+
+diff --git a/src/android/camera_hal_config.cpp b/src/android/camera_hal_config.cpp
+--- a/src/android/camera_hal_config.cpp
++++ b/src/android/camera_hal_config.cpp
+@@ -10,6 +10,7 @@
+ 
+ #include <libcamera/base/file.h>
+ #include <libcamera/base/log.h>
++#include <libcamera/base/utils.h>
+ 
+ #include "libcamera/internal/yaml_parser.h"
+ 
+@@ -159,7 +160,9 @@ CameraHalConfig::CameraHalConfig()
+  */
+ int CameraHalConfig::parseConfigurationFile()
+ {
+-	std::string filePath = LIBCAMERA_SYSCONF_DIR "/camera_hal.yaml";
++	const char *configuredPath = utils::secure_getenv("LIBCAMERA_ANDROID_HAL_CONFIG");
++	std::string filePath = configuredPath && *configuredPath
++		? configuredPath : LIBCAMERA_SYSCONF_DIR "/camera_hal.yaml";
+ 
+ 	File file(filePath);
+ 	if (!file.exists()) {

@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch the published Marble boot result
+ConditionPathExists=/run/marble-hardware
+
+[Path]
+PathChanged=/run/marble-boot-feedback-result
+
+[Install]
+WantedBy=paths.target

@@ -1,0 +1,361 @@
+--- a/sound/soc/codecs/aw88261.c
++++ b/sound/soc/codecs/aw88261.c
+@@ -54,78 +54,86 @@
+ 	return att;
+ }
+ 
+-static void aw88261_dev_set_volume(struct aw_device *aw_dev, unsigned int value)
++static int aw88261_dev_set_volume(struct aw_device *aw_dev, unsigned int value)
+ {
+ 	unsigned int volume = min(aw88261_marble_attenuation(aw_dev, value),
+ 				  (unsigned int)AW88261_MUTE_VOL);
+ 
+ 	if (aw_dev->chip_id == AW88263S_CHIP_ID) {
+-		regmap_update_bits(aw_dev->regmap, AW88261_SYSCTRL2_REG,
++		return regmap_update_bits(aw_dev->regmap, AW88261_SYSCTRL2_REG,
+ 			AW88263S_VOL_MASK, DB_TO_REG_VAL(volume) << AW88263S_VOL_SHIFT);
+-		return;
+-	}
+-
+-	regmap_update_bits(aw_dev->regmap, AW88261_SYSCTRL2_REG,
++	}
++
++	return regmap_update_bits(aw_dev->regmap, AW88261_SYSCTRL2_REG,
+ 		~AW88261_VOL_MASK, DB_TO_REG_VAL(volume));
+ }
+ 
+-static void aw88261_dev_i2s_tx_enable(struct aw_device *aw_dev, bool flag)
++static int aw88261_dev_i2s_tx_enable(struct aw_device *aw_dev, bool flag)
+ {
+ 	if (aw_dev->chip_id == AW88263S_CHIP_ID) {
+-		regmap_update_bits(aw_dev->regmap, AW88263S_I2SCFG1_REG,
++		return regmap_update_bits(aw_dev->regmap, AW88263S_I2SCFG1_REG,
+ 			AW88263S_I2STXEN_MASK, flag ? AW88263S_I2STXEN_MASK : 0);
+-		return;
+ 	}
+ 
+ 	if (flag)
+-		regmap_update_bits(aw_dev->regmap, AW88261_I2SCFG1_REG,
++		return regmap_update_bits(aw_dev->regmap, AW88261_I2SCFG1_REG,
+ 			~AW88261_I2STXEN_MASK, AW88261_I2STXEN_ENABLE_VALUE);
+ 	else
+-		regmap_update_bits(aw_dev->regmap, AW88261_I2SCFG1_REG,
++		return regmap_update_bits(aw_dev->regmap, AW88261_I2SCFG1_REG,
+ 			~AW88261_I2STXEN_MASK, AW88261_I2STXEN_DISABLE_VALUE);
+ }
+ 
+-static void aw88261_dev_pwd(struct aw_device *aw_dev, bool pwd)
++static int aw88261_dev_pwd(struct aw_device *aw_dev, bool pwd)
+ {
+ 	if (pwd)
+-		regmap_update_bits(aw_dev->regmap, AW88261_SYSCTRL_REG,
++		return regmap_update_bits(aw_dev->regmap, AW88261_SYSCTRL_REG,
+ 				~AW88261_PWDN_MASK, AW88261_PWDN_POWER_DOWN_VALUE);
+ 	else
+-		regmap_update_bits(aw_dev->regmap, AW88261_SYSCTRL_REG,
++		return regmap_update_bits(aw_dev->regmap, AW88261_SYSCTRL_REG,
+ 				~AW88261_PWDN_MASK, AW88261_PWDN_WORKING_VALUE);
+ }
+ 
+-static void aw88261_dev_amppd(struct aw_device *aw_dev, bool amppd)
++static int aw88261_dev_amppd(struct aw_device *aw_dev, bool amppd)
+ {
+ 	if (amppd)
+-		regmap_update_bits(aw_dev->regmap, AW88261_SYSCTRL_REG,
++		return regmap_update_bits(aw_dev->regmap, AW88261_SYSCTRL_REG,
+ 				~AW88261_AMPPD_MASK, AW88261_AMPPD_POWER_DOWN_VALUE);
+ 	else
+-		regmap_update_bits(aw_dev->regmap, AW88261_SYSCTRL_REG,
++		return regmap_update_bits(aw_dev->regmap, AW88261_SYSCTRL_REG,
+ 				~AW88261_AMPPD_MASK, AW88261_AMPPD_WORKING_VALUE);
+ }
+ 
+-static void aw88261_dev_mute(struct aw_device *aw_dev, bool is_mute)
+-{
++static int aw88261_dev_mute(struct aw_device *aw_dev, bool is_mute)
++{
++	int ret;
++
+ 	if (aw_dev->chip_id == AW88263S_CHIP_ID) {
+-		if (is_mute)
+-			aw88261_dev_set_volume(aw_dev, AW88261_MUTE_VOL);
+-		regmap_update_bits(aw_dev->regmap, AW88261_SYSCTRL2_REG,
+-			AW88263S_HMUTE_MASK, is_mute ? AW88263S_HMUTE_MASK : 0);
+-		if (!is_mute)
+-			aw88261_dev_set_volume(aw_dev, aw_dev->volume_desc.ctl_volume);
+-		return;
++		if (is_mute) {
++			ret = regmap_update_bits(aw_dev->regmap, AW88261_SYSCTRL2_REG,
++				AW88263S_HMUTE_MASK, AW88263S_HMUTE_MASK);
++			if (ret)
++				return ret;
++			return aw88261_dev_set_volume(aw_dev, AW88261_MUTE_VOL);
++		}
++		ret = aw88261_dev_set_volume(aw_dev, aw_dev->volume_desc.ctl_volume);
++		if (ret)
++			return ret;
++		return regmap_update_bits(aw_dev->regmap, AW88261_SYSCTRL2_REG,
++					  AW88263S_HMUTE_MASK, 0);
+ 	}
+ 
+ 	if (is_mute) {
+-		aw88261_dev_set_volume(aw_dev, AW88261_MUTE_VOL);
+-		regmap_update_bits(aw_dev->regmap, AW88261_SYSCTRL_REG,
++		ret = aw88261_dev_set_volume(aw_dev, AW88261_MUTE_VOL);
++		if (ret)
++			return ret;
++		return regmap_update_bits(aw_dev->regmap, AW88261_SYSCTRL_REG,
+ 				~AW88261_HMUTE_MASK, AW88261_HMUTE_ENABLE_VALUE);
+-	} else {
+-		regmap_update_bits(aw_dev->regmap, AW88261_SYSCTRL_REG,
++	}
++	ret = regmap_update_bits(aw_dev->regmap, AW88261_SYSCTRL_REG,
+ 				~AW88261_HMUTE_MASK, AW88261_HMUTE_DISABLE_VALUE);
+-		aw88261_dev_set_volume(aw_dev, aw_dev->volume_desc.ctl_volume);
+-	}
++	if (ret)
++		return ret;
++	return aw88261_dev_set_volume(aw_dev, aw_dev->volume_desc.ctl_volume);
+ }
+ 
+ static void aw88261_dev_clear_int_status(struct aw_device *aw_dev)
+@@ -524,10 +532,8 @@
+ 	    !of_machine_is_compatible("xiaomi,marble"))
+ 		vol_desc->ctl_volume = 0;
+ 
+-	/* keep min volume */
+-	aw88261_dev_set_volume(aw_dev, vol_desc->mute_volume);
+-
+-	return ret;
++	/* keep min volume and propagate a failed final mute-volume write */
++	return aw88261_dev_set_volume(aw_dev, vol_desc->mute_volume);
+ }
+ 
+ static int aw88261_dev_get_prof_name(struct aw_device *aw_dev, int index, char **prof_name)
+@@ -756,6 +762,28 @@
+ 	aw88261_start_pa(aw88261);
+ }
+ 
++#include "aw88263s-lifecycle.h"
++
++static int aw88261_mute_stream(struct snd_soc_dai *dai, int mute, int stream)
++{
++	struct aw88261 *aw = snd_soc_component_get_drvdata(dai->component);
++
++	if (stream == SNDRV_PCM_STREAM_CAPTURE || aw->aw_pa->chip_id != AW88263S_CHIP_ID)
++		return 0;
++	return aw88263s_mute_stream(aw, mute);
++}
++
++static int aw88261_trigger(struct snd_pcm_substream *substream, int cmd,
++			   struct snd_soc_dai *dai)
++{
++	struct aw88261 *aw = snd_soc_component_get_drvdata(dai->component);
++
++	if (substream->stream == SNDRV_PCM_STREAM_CAPTURE ||
++	    aw->aw_pa->chip_id != AW88263S_CHIP_ID)
++		return 0;
++	return aw88263s_trigger(aw, cmd);
++}
++
+ static int aw88261_set_fmt(struct snd_soc_dai *dai, unsigned int fmt)
+ {
+ 	struct snd_soc_component *component = dai->component;
+@@ -968,6 +996,9 @@
+ }
+ 
+ static const struct snd_soc_dai_ops aw88261_dai_ops = {
++	.trigger = aw88261_trigger,
++	.mute_stream = aw88261_mute_stream,
++	.no_capture_mute = 1,
+ 	.set_fmt = aw88261_set_fmt,
+ 	.hw_params = aw88261_hw_params,
+ 	.set_tdm_slot = aw88261_set_tdm_slot,
+@@ -1060,15 +1091,31 @@
+ {
+ 	struct snd_soc_component *codec = snd_kcontrol_chip(kcontrol);
+ 	struct aw88261 *aw88261 = snd_soc_component_get_drvdata(codec);
+-	int ret;
++	int ret, previous;
+ 
+ 	/* pa stop or stopping just set profile */
+ 	mutex_lock(&aw88261->lock);
++	previous = aw88261->aw_pa->prof_index;
+ 	ret = aw88261_dev_set_profile_index(aw88261->aw_pa, ucontrol->value.integer.value[0]);
+ 	if (ret) {
+ 		dev_dbg(codec->dev, "profile index does not change");
+ 		mutex_unlock(&aw88261->lock);
+ 		return 0;
++	}
++
++	if (aw88261->aw_pa->chip_id == AW88263S_CHIP_ID) {
++		ret = aw88263s_profile_changed_locked(aw88261);
++		if (!ret && aw88263s_start_requested(aw88261)) {
++			aw88261->start_deadline = jiffies +
++				msecs_to_jiffies(AW88263S_CLOCK_TIMEOUT_MS);
++			mod_delayed_work(system_dfl_wq, &aw88261->start_work, 0);
++		}
++		if (ret) {
++			aw88261->aw_pa->prof_index = previous;
++			aw88261->profile_dirty = true;
++		}
++		mutex_unlock(&aw88261->lock);
++		return ret ? ret : 1;
+ 	}
+ 
+ 	if (aw88261->aw_pa->status) {
+@@ -1110,6 +1157,9 @@
+ 
+ 	value = aw88261_marble_attenuation(aw88261->aw_pa,
+ 					   AW88261_MUTE_VOL - value * 2);
++
++	if (aw88261->aw_pa->chip_id == AW88263S_CHIP_ID)
++		return aw88263s_set_target_volume(aw88261, value);
+ 
+ 	if (vol_desc->ctl_volume != value) {
+ 		vol_desc->ctl_volume = value;
+@@ -1141,6 +1191,11 @@
+ {
+ 	struct aw88261 *aw88261 =
+ 		container_of(work, struct aw88261, start_work.work);
++
++	if (aw88261->aw_pa->chip_id == AW88263S_CHIP_ID) {
++		aw88263s_start_work(aw88261);
++		return;
++	}
+ 
+ 	mutex_lock(&aw88261->lock);
+ 	aw88261_start(aw88261);
+@@ -1167,6 +1222,9 @@
+ 	struct snd_soc_component *component = snd_soc_dapm_to_component(w->dapm);
+ 	struct aw88261 *aw88261 = snd_soc_component_get_drvdata(component);
+ 
++	if (aw88261->aw_pa->chip_id == AW88263S_CHIP_ID)
++		return aw88263s_playback_event(aw88261, event);
++
+ 	switch (event) {
+ 	case SND_SOC_DAPM_PRE_PMU:
+ 		mutex_lock(&aw88261->lock);
+@@ -1376,8 +1434,37 @@
+ 	return ret;
+ }
+ 
++static int aw88261_component_suspend(struct snd_soc_component *component)
++{
++	struct aw88261 *aw = snd_soc_component_get_drvdata(component);
++
++	if (aw->aw_pa->chip_id != AW88263S_CHIP_ID)
++		return 0;
++	return aw88263s_component_suspend(aw);
++}
++
++static int aw88261_component_resume(struct snd_soc_component *component)
++{
++	struct aw88261 *aw = snd_soc_component_get_drvdata(component);
++
++	if (aw->aw_pa->chip_id != AW88263S_CHIP_ID)
++		return 0;
++	return aw88263s_component_resume(aw);
++}
++
++static void aw88261_component_remove(struct snd_soc_component *component)
++{
++	struct aw88261 *aw = snd_soc_component_get_drvdata(component);
++
++	if (aw->aw_pa->chip_id == AW88263S_CHIP_ID)
++		aw88263s_quiesce(aw, true);
++}
++
+ static const struct snd_soc_component_driver soc_codec_dev_aw88261 = {
+ 	.probe = aw88261_codec_probe,
++	.remove = aw88261_component_remove,
++	.suspend = aw88261_component_suspend,
++	.resume = aw88261_component_resume,
+ };
+ 
+ static void aw88261_parse_channel_dt(struct aw88261 *aw88261)
+@@ -1411,7 +1498,7 @@
+ 	}
+ 	switch (chip_id) {
+ 	case AW88261_CHIP_ID:
+-	/* Register compatible with AW88261 */
++	/* Register differences are handled explicitly for 0x2032. */
+ 	case AW88263S_CHIP_ID:
+ 		break;
+ 	default:
+@@ -1455,6 +1542,9 @@
+ 	if (!aw88261)
+ 		return -ENOMEM;
+ 
++	aw88261->stream_muted = true;
++	aw88261->profile_dirty = true;
++
+ 	/* set defaults */
+ 	aw88261->slot_num_value = AW88261_SLOT_NUM_I2S_MODE_VALUE;
+ 	aw88261->sr_value = AW88261_I2SSR_48KHZ_VALUE;
+@@ -1506,12 +1596,21 @@
+ };
+ MODULE_DEVICE_TABLE(of, aw88261_of_table);
+ 
++static void aw88261_i2c_shutdown(struct i2c_client *i2c)
++{
++	struct aw88261 *aw = i2c_get_clientdata(i2c);
++
++	if (aw->aw_pa->chip_id == AW88263S_CHIP_ID)
++		aw88263s_quiesce(aw, true);
++}
++
+ static struct i2c_driver aw88261_i2c_driver = {
+ 	.driver = {
+ 		.name = "aw88261",
+ 		.of_match_table = aw88261_of_table,
+ 	},
+ 	.probe = aw88261_i2c_probe,
++	.shutdown = aw88261_i2c_shutdown,
+ 	.id_table = aw88261_i2c_id,
+ };
+ module_i2c_driver(aw88261_i2c_driver);
+@@ -1519,4 +1618,4 @@
+ MODULE_DESCRIPTION("ASoC AW88261 Smart PA Driver");
+ MODULE_LICENSE("GPL v2");
+ 
+-MODULE_VERSION("r56.aw88263s1");
++MODULE_VERSION("r56.aw88263s2");
+--- a/sound/soc/codecs/aw88261.h
++++ b/sound/soc/codecs/aw88261.h
+@@ -595,6 +595,21 @@
+ 	AW88261_FRCSET_ENABLE,
+ };
+ 
++#define AW88263S_CLOCK_POLL_MS 5
++#define AW88263S_CLOCK_TIMEOUT_MS 1000
++#define AW88263S_SYSST_READY (BIT(9) | BIT(8) | BIT(4) | BIT(0))
++#define AW88263S_SYSST_FAULT (BIT(14) | BIT(11) | BIT(5) | BIT(3) | BIT(1))
++
++enum aw88263s_power_state {
++ AW88263S_OFF,
++ AW88263S_PREPARED,
++ AW88263S_WAIT_PLL,
++ AW88263S_WAIT_SYSST,
++ AW88263S_RUNNING,
++ AW88263S_SUSPENDED,
++ AW88263S_FAULT,
++};
++
+ struct aw88261 {
+ 	bool keep_fw_i2s;
+ 	struct aw_device *aw_pa;
+@@ -602,6 +617,13 @@
+ 	struct delayed_work start_work;
+ 	bool playback_active;
+ 	unsigned int start_attempts;
++	bool playback_triggered;
++	bool stream_muted;
++	bool suspended;
++	bool profile_dirty;
++	enum aw88263s_power_state power_state;
++	unsigned long start_deadline;
++	unsigned int generation;
+ 	struct gpio_desc *reset_gpio;
+ 	struct regmap *regmap;
+ 	struct aw_container *aw_cfg;

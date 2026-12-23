@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+fail() {
+    printf 'marble_r56_ipa=blocked|reason=%s\n' "$1" >&2
+    exit 1
+}
+
+[ -f /run/marble-hardware ] || exit 0
+[ "$(uname -r)" = 7.2.8-marble-hadk2 ] || fail kernel-release
+
+cd /usr/share/marble-hadk2-dual/modem-ipa
+bb=/usr/libexec/marble-official/busybox
+"$bb" sha256sum -s -c ipa.sha256 || fail package-digest
+if [ ! -d /sys/module/ipa ]; then
+    for module in qmi_helpers qcom_glink_smem qcom_common ipa; do
+        [ -d "/sys/module/$module" ] ||
+            "$bb" insmod "./$module.ko" ||
+            [ -d "/sys/module/$module" ] || fail "load-$module"
+    done
+fi
+"$bb" sha256sum -s -c ipa-build-id.sha256 || fail loaded-build-id
+printf 'marble_r56_ipa=ready|module=ipa|build-id=verified\n'

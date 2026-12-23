@@ -1,0 +1,32 @@
+--- a/drivers/firmware/qcom/qcom_scm.c
++++ b/drivers/firmware/qcom/qcom_scm.c
+@@ -2618,9 +2618,14 @@
+ 	};
+ 
+ 	/* Bail out if we are not running under Gunyah */
+-	if (!IS_ENABLED(CONFIG_HAVE_ARM_SMCCC_DISCOVERY) ||
+-	    !arm_smccc_hypervisor_has_uuid(&gunyah_uuid))
++	if (!IS_ENABLED(CONFIG_HAVE_ARM_SMCCC_DISCOVERY)) {
++		dev_info(scm->dev, "watchdog discovery: no SMCCC discovery support\n");
+ 		return;
++	}
++	if (!arm_smccc_hypervisor_has_uuid(&gunyah_uuid)) {
++		dev_info(scm->dev, "watchdog discovery: Gunyah UUID not detected\n");
++		return;
++	}
+ 
+ 	/*
+ 	 * Gunyah emulates either of Qualcomm watchdog or ARM SBSA watchdog on
+@@ -2630,8 +2635,11 @@
+ 		np = of_find_compatible_node(NULL, NULL, of_wdt_compatible[i]);
+ 		of_wdt_available = of_device_is_available(np);
+ 		of_node_put(np);
+-		if (of_wdt_available)
++		if (of_wdt_available) {
++			dev_info(scm->dev, "watchdog discovery: DT owns %s\n",
++				 of_wdt_compatible[i]);
+ 			return;
++		}
+ 	}
+ 
+ 	gunyah_wdt_dev = platform_device_register_simple("gunyah-wdt", -1,

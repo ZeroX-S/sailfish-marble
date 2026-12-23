@@ -1,0 +1,167 @@
+--- a/gst/droidcamsrc/gstdroidcamsrcparams.h
++++ b/gst/droidcamsrc/gstdroidcamsrcparams.h
+@@ -62,6 +62,10 @@
+ void gst_droidcamsrc_params_choose_image_framerate (GstDroidCamSrcParams * params, GstCaps * caps);
+ void gst_droidcamsrc_params_choose_video_framerate (GstDroidCamSrcParams * params, GstCaps * caps);
+ 
++/* Convert a magnification to the nearest Camera1 zoom index. */
++gint gst_droidcamsrc_params_zoom_step (GstDroidCamSrcParams *params,
++    gfloat magnification, gfloat *maximum);
++
+ G_END_DECLS
+ 
+ #endif /* __GST_DROIDCAMSRC_PARAMS_H__ */
+--- a/gst/droidcamsrc/gstdroidcamsrcparams.c
++++ b/gst/droidcamsrc/gstdroidcamsrcparams.c
+@@ -470,6 +470,56 @@
+   return value;
+ }
+ 
++gint
++gst_droidcamsrc_params_zoom_step (GstDroidCamSrcParams *params,
++    gfloat magnification, gfloat *maximum)
++{
++  gint step = 0;
++  gfloat limit = 1.0f;
++  gint last = 0;
++
++  g_mutex_lock (&params->lock);
++  gint max_step = MAX (0, gst_droidcamsrc_params_get_int_locked (params, "max-zoom"));
++  const gchar *cursor = g_hash_table_lookup (params->params, "zoom-ratios");
++  gboolean has_ratios = cursor != NULL;
++  gdouble best = G_MAXDOUBLE;
++  for (gint i = 0; cursor && i <= max_step; ++i) {
++    gchar *end;
++    gint64 ratio = g_ascii_strtoll (cursor, &end, 10);
++    if (end == cursor || (*end != ',' && *end != '\0') ||
++        ratio < 100 || ratio > G_MAXINT || ratio <= last) {
++      has_ratios = FALSE;
++      break;
++    }
++
++    gdouble difference = ratio / 100.0 - magnification;
++    difference = ABS (difference);
++    if (difference < best) {
++      best = difference;
++      step = i;
++    }
++
++    last = ratio;
++    limit = ratio / 100.0f;
++    if (*end == '\0') {
++      has_ratios = i == max_step;
++      break;
++    }
++    if (i == max_step)
++      has_ratios = FALSE;
++    cursor = end + 1;
++  }
++  g_mutex_unlock (&params->lock);
++
++  if (!has_ratios) {
++    limit = max_step + 1.0f;
++    step = (gint) CLAMP (magnification - 1.0f, 0.0f, (gfloat) max_step);
++  }
++  if (maximum)
++    *maximum = limit;
++  return step;
++}
++
+ void
+ gst_droidcamsrc_params_choose_framerate (GstDroidCamSrcParams * params,
+     GstCaps * caps, const char *set_param_name)
+--- a/gst/droidcamsrc/gstdroidcamsrcphotography.c
++++ b/gst/droidcamsrc/gstdroidcamsrcphotography.c
+@@ -1320,31 +1320,32 @@
+ static gboolean
+ gst_droidcamsrc_set_zoom (GstDroidCamSrc * src, gfloat zoom)
+ {
+-  int max_zoom;
+-  gboolean ret;
+-  gchar *value;
++  gfloat max_zoom;
++  gboolean ret = TRUE;
+ 
+   GST_OBJECT_LOCK (src);
+   max_zoom = src->max_zoom;
+   GST_OBJECT_UNLOCK (src);
+ 
+-  if (zoom > max_zoom) {
+-    GST_WARNING_OBJECT (src, "requested zoom (%f) is larger than max zoom (%d)",
++  if (!(zoom >= 1.0f && zoom <= max_zoom)) {
++    GST_WARNING_OBJECT (src, "requested zoom (%f) is outside [1, %f]",
+         zoom, max_zoom);
+     return FALSE;
+   }
+ 
+-  GST_OBJECT_LOCK (src);
+-  src->photo->settings.zoom = zoom;
+-  GST_OBJECT_UNLOCK (src);
+-
+-  value = g_strdup_printf ("%f", zoom);
+-  ret = gst_droidcamsrc_set_and_apply (src, "zoom", value);
+-
+-  GST_DEBUG_OBJECT (src, "zoom set to %s", value);
+-
+-  g_free (value);
+-
++  g_rec_mutex_lock (&src->dev_lock);
++  if (src->dev && src->dev->params) {
++    gint step = gst_droidcamsrc_params_zoom_step (src->dev->params, zoom, NULL);
++    gchar *value = g_strdup_printf ("%d", step);
++    ret = gst_droidcamsrc_set_and_apply (src, "zoom", value);
++    g_free (value);
++  }
++  if (ret) {
++    GST_OBJECT_LOCK (src);
++    src->photo->settings.zoom = zoom;
++    GST_OBJECT_UNLOCK (src);
++  }
++  g_rec_mutex_unlock (&src->dev_lock);
+   return ret;
+ }
+ 
+@@ -1651,9 +1652,8 @@
+ gst_droidcamsrc_photography_set_zoom_to_droid (GstDroidCamSrc * src)
+ {
+   gchar *value;
+-  int step = src->photo->settings.zoom;
+-
+-  step -= 1;
++  gint step = gst_droidcamsrc_params_zoom_step (src->dev->params,
++      src->photo->settings.zoom, NULL);
+ 
+   value = g_strdup_printf ("%d", step);
+ 
+--- a/gst/droidcamsrc/gstdroidcamsrc.c
++++ b/gst/droidcamsrc/gstdroidcamsrc.c
+@@ -2263,8 +2263,8 @@
+ void
+ gst_droidcamsrc_update_max_zoom (GstDroidCamSrc * src)
+ {
+-  int max_zoom;
+   GParamSpecFloat *pspec;
++  gfloat max_zoom;
+   gfloat current_zoom = 0.0f;
+ 
+   GST_DEBUG_OBJECT (src, "update max zoom");
+@@ -2281,17 +2281,9 @@
+     goto out;
+   }
+ 
+-  max_zoom = gst_droidcamsrc_params_get_int (src->dev->params, "max-zoom");
+-  if (max_zoom == -1) {
+-    GST_WARNING_OBJECT (src, "camera hardware does not know about max-zoom");
+-    goto out;
+-  }
+-
+-  GST_DEBUG_OBJECT (src, "max zoom reported from HAL is %d", max_zoom);
+-
++  gst_droidcamsrc_params_zoom_step (src->dev->params, 1.0f, &max_zoom);
+   GST_OBJECT_LOCK (src);
+-  /* add 1 because android zoom starts from 0 while we start from 1 */
+-  src->max_zoom = max_zoom + 1;
++  src->max_zoom = max_zoom;
+   GST_OBJECT_UNLOCK (src);
+ 
+   g_object_notify (G_OBJECT (src), "max-zoom");

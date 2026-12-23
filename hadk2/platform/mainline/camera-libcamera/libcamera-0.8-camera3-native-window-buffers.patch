@@ -1,0 +1,307 @@
+diff --git a/src/android/camera_buffer.h b/src/android/camera_buffer.h
+index 88946bd..92b1bf7 100644
+--- a/src/android/camera_buffer.h
++++ b/src/android/camera_buffer.h
+@@ -22,7 +22,8 @@ class CameraBuffer final : public libcamera::Extensible
+ public:
+ 	CameraBuffer(buffer_handle_t camera3Buffer,
+ 		     libcamera::PixelFormat pixelFormat,
+-		     const libcamera::Size &size, int flags);
++		     const libcamera::Size &size, int flags,
++		     int androidFormat = 0, uint64_t usage = 0);
+ 	~CameraBuffer();
+ 
+ 	bool isValid() const;
+@@ -32,6 +33,7 @@ public:
+ 	std::span<const uint8_t> plane(unsigned int plane) const;
+ 	std::span<uint8_t> plane(unsigned int plane);
+ 
++	int fd(unsigned int plane) const;
+ 	unsigned int stride(unsigned int plane) const;
+ 	unsigned int offset(unsigned int plane) const;
+ 	unsigned int size(unsigned int plane) const;
+@@ -42,10 +44,11 @@ public:
+ #define PUBLIC_CAMERA_BUFFER_IMPLEMENTATION				\
+ CameraBuffer::CameraBuffer(buffer_handle_t camera3Buffer,		\
+ 			   libcamera::PixelFormat pixelFormat,		\
+-			   const libcamera::Size &size, int flags)	\
++			   const libcamera::Size &size, int flags,	\
++			   int androidFormat, uint64_t usage)	\
+ 	: Extensible(std::make_unique<Private>(this, camera3Buffer,	\
+ 					       pixelFormat, size,	\
+-					       flags))			\
++					       flags, androidFormat, usage))			\
+ {									\
+ }									\
+ CameraBuffer::~CameraBuffer()						\
+@@ -67,6 +70,10 @@ std::span<uint8_t> CameraBuffer::plane(unsigned int plane)		\
+ {									\
+ 	return _d()->plane(plane);					\
+ }									\
++int CameraBuffer::fd(unsigned int plane) const				\
++{									\
++	return _d()->fd(plane);						\
++}									\
+ unsigned int CameraBuffer::stride(unsigned int plane) const		\
+ {									\
+ 	return _d()->stride(plane);					\
+diff --git a/src/android/camera_device.cpp b/src/android/camera_device.cpp
+index dd5444e..dcb2935 100644
+--- a/src/android/camera_device.cpp
++++ b/src/android/camera_device.cpp
+@@ -789,17 +789,18 @@ int CameraDevice::configureStreams(camera3_stream_configuration_t *stream_list)
+ 
+ std::unique_ptr<HALFrameBuffer>
+ CameraDevice::createFrameBuffer(const buffer_handle_t camera3buffer,
+-				PixelFormat pixelFormat, const Size &size)
++				PixelFormat pixelFormat, const Size &size,
++				int androidFormat, uint64_t usage)
+ {
+-	CameraBuffer buf(camera3buffer, pixelFormat, size, PROT_READ);
++	CameraBuffer buf(camera3buffer, pixelFormat, size, PROT_READ, androidFormat, usage);
+ 	if (!buf.isValid()) {
+-		LOG(HAL, Fatal) << "Failed to create CameraBuffer";
++		LOG(HAL, Error) << "Failed to create CameraBuffer";
+ 		return nullptr;
+ 	}
+ 
+ 	std::vector<FrameBuffer::Plane> planes(buf.numPlanes());
+ 	for (size_t i = 0; i < buf.numPlanes(); ++i) {
+-		SharedFD fd{ camera3buffer->data[i] };
++		SharedFD fd{ buf.fd(i) };
+ 		if (!fd.isValid()) {
+ 			LOG(HAL, Fatal) << "No valid fd";
+ 			return nullptr;
+@@ -1021,7 +1022,8 @@ int CameraDevice::processCaptureRequest(camera3_capture_request_t *camera3Reques
+ 			buffer.frameBuffer =
+ 				createFrameBuffer(*buffer.camera3Buffer,
+ 						  cameraStream->configuration().pixelFormat,
+-						  cameraStream->configuration().size);
++						  cameraStream->configuration().size,
++						  camera3Stream->format, camera3Stream->usage);
+ 			frameBuffer = buffer.frameBuffer.get();
+ 			acquireFence = std::move(buffer.fence);
+ 			LOG(HAL, Debug) << ss.str() << " (direct)";
+diff --git a/src/android/camera_device.h b/src/android/camera_device.h
+index 194ca30..fad55f3 100644
+--- a/src/android/camera_device.h
++++ b/src/android/camera_device.h
+@@ -87,7 +87,7 @@ private:
+ 	std::unique_ptr<HALFrameBuffer>
+ 	createFrameBuffer(const buffer_handle_t camera3buffer,
+ 			  libcamera::PixelFormat pixelFormat,
+-			  const libcamera::Size &size);
++			  const libcamera::Size &size, int androidFormat, uint64_t usage);
+ 	void abortRequest(Camera3RequestDescriptor *descriptor) const;
+ 	bool isValidRequest(camera3_capture_request_t *request) const;
+ 	void notifyShutter(uint32_t frameNumber, uint64_t timestamp);
+diff --git a/src/android/camera_stream.cpp b/src/android/camera_stream.cpp
+index 8ff0893..f9dcf32 100644
+--- a/src/android/camera_stream.cpp
++++ b/src/android/camera_stream.cpp
+@@ -207,7 +207,7 @@ int CameraStream::process(Camera3RequestDescriptor::StreamBuffer *streamBuffer)
+ 	const Size outputSize{ camera3Stream_->width, camera3Stream_->height };
+ 	streamBuffer->dstBuffer = std::make_unique<CameraBuffer>(
+ 		*streamBuffer->camera3Buffer, outputFormat, outputSize,
+-		PROT_READ | PROT_WRITE);
++		PROT_READ | PROT_WRITE, camera3Stream_->format, camera3Stream_->usage);
+ 	if (!streamBuffer->dstBuffer->isValid()) {
+ 		LOG(HAL, Error) << "Failed to create destination buffer";
+ 		return -EINVAL;
+diff --git a/src/android/mm/cros_camera_buffer.cpp b/src/android/mm/cros_camera_buffer.cpp
+index 55eaa49..8ab1192 100644
+--- a/src/android/mm/cros_camera_buffer.cpp
++++ b/src/android/mm/cros_camera_buffer.cpp
+@@ -22,7 +22,7 @@ class CameraBuffer::Private : public Extensible::Private
+ public:
+ 	Private(CameraBuffer *cameraBuffer, buffer_handle_t camera3Buffer,
+ 		PixelFormat pixelFormat, const Size &size,
+-		int flags);
++		int flags, int androidFormat, uint64_t usage);
+ 	~Private();
+ 
+ 	bool isValid() const { return registered_; }
+@@ -31,6 +31,7 @@ public:
+ 
+ 	std::span<uint8_t> plane(unsigned int plane);
+ 
++	int fd(unsigned int plane) const;
+ 	unsigned int stride(unsigned int plane) const;
+ 	unsigned int offset(unsigned int plane) const;
+ 	unsigned int size(unsigned int plane) const;
+@@ -55,7 +56,9 @@ CameraBuffer::Private::Private([[maybe_unused]] CameraBuffer *cameraBuffer,
+ 			       buffer_handle_t camera3Buffer,
+ 			       [[maybe_unused]] PixelFormat pixelFormat,
+ 			       [[maybe_unused]] const Size &size,
+-			       [[maybe_unused]] int flags)
++			       [[maybe_unused]] int flags,
++			       [[maybe_unused]] int androidFormat,
++			       [[maybe_unused]] uint64_t usage)
+ 	: handle_(camera3Buffer), numPlanes_(0), mapped_(false),
+ 	  registered_(false)
+ {
+@@ -130,6 +133,11 @@ std::span<uint8_t> CameraBuffer::Private::plane(unsigned int plane)
+ 		 bufferManager_->GetPlaneSize(handle_, plane) };
+ }
+ 
++int CameraBuffer::Private::fd(unsigned int plane) const
++{
++	return plane < static_cast<unsigned int>(handle_->numFds) ? handle_->data[plane] : -1;
++}
++
+ unsigned int CameraBuffer::Private::stride(unsigned int plane) const
+ {
+ 	return cros::CameraBufferManager::GetPlaneStride(handle_, plane);
+diff --git a/src/android/mm/generic_camera_buffer.cpp b/src/android/mm/generic_camera_buffer.cpp
+index 79acb7c..7e857aa 100644
+--- a/src/android/mm/generic_camera_buffer.cpp
++++ b/src/android/mm/generic_camera_buffer.cpp
+@@ -8,6 +8,12 @@
+ #include "../camera_buffer.h"
+ 
+ #include <limits>
++
++#if __has_include(<vndk/hardware_buffer.h>)
++#include <dlfcn.h>
++#include <system/graphics.h>
++#include <vndk/hardware_buffer.h>
++#endif
+ #include <sys/mman.h>
+ #include <unistd.h>
+ 
+@@ -29,13 +35,15 @@ class CameraBuffer::Private : public Extensible::Private,
+ 
+ public:
+ 	Private(CameraBuffer *cameraBuffer, buffer_handle_t camera3Buffer,
+-		PixelFormat pixelFormat, const Size &size, int flags);
++		PixelFormat pixelFormat, const Size &size, int flags,
++		int androidFormat, uint64_t usage);
+ 	~Private();
+ 
+ 	unsigned int numPlanes() const;
+ 
+ 	std::span<uint8_t> plane(unsigned int plane);
+ 
++	int fd(unsigned int plane) const;
+ 	unsigned int stride(unsigned int plane) const;
+ 	unsigned int offset(unsigned int plane) const;
+ 	unsigned int size(unsigned int plane) const;
+@@ -50,6 +58,9 @@ private:
+ 	};
+ 
+ 	void map();
++#if __has_include(<vndk/hardware_buffer.h>)
++	bool importNV12(buffer_handle_t handle, const Size &size, int format, uint64_t usage);
++#endif
+ 
+ 	int fd_;
+ 	int flags_;
+@@ -61,7 +72,8 @@ private:
+ CameraBuffer::Private::Private([[maybe_unused]] CameraBuffer *cameraBuffer,
+ 			       buffer_handle_t camera3Buffer,
+ 			       PixelFormat pixelFormat,
+-			       const Size &size, int flags)
++			       const Size &size, int flags,
++			       [[maybe_unused]] int androidFormat, [[maybe_unused]] uint64_t usage)
+ 	: fd_(-1), flags_(flags), bufferLength_(-1), mapped_(false)
+ {
+ 	error_ = 0;
+@@ -83,6 +95,11 @@ CameraBuffer::Private::Private([[maybe_unused]] CameraBuffer *cameraBuffer,
+ 			continue;
+ 
+ 		if (fd_ != -1) {
++#if __has_include(<vndk/hardware_buffer.h>)
++			if (pixelFormat == formats::NV12 &&
++			    importNV12(camera3Buffer, size, androidFormat, usage))
++				return;
++#endif
+ 			error_ = -EINVAL;
+ 			LOG(HAL, Error) << "Discontiguous planes are not supported";
+ 			return;
+@@ -137,6 +154,86 @@ CameraBuffer::Private::Private([[maybe_unused]] CameraBuffer *cameraBuffer,
+ 	}
+ }
+ 
++#if __has_include(<vndk/hardware_buffer.h>)
++bool CameraBuffer::Private::importNV12(buffer_handle_t handle, const Size &size, int format, uint64_t usage)
++{
++	struct WindowApi {
++		void *library = dlopen("libnativewindow.so", RTLD_NOW | RTLD_LOCAL);
++		decltype(&AHardwareBuffer_createFromHandle) create =
++			reinterpret_cast<decltype(create)>(dlsym(library, "AHardwareBuffer_createFromHandle"));
++		/* The Android 12 GraphicBuffer methods also support YCbCr locking for
++		 * HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED allocations.
++		 */
++		void *(*graphicBuffer)(AHardwareBuffer *) =
++			reinterpret_cast<decltype(graphicBuffer)>(dlsym(
++				library, "_ZN7android13GraphicBuffer19fromAHardwareBufferEP15AHardwareBuffer"));
++		int32_t (*lock)(void *, uint32_t, android_ycbcr *) =
++			reinterpret_cast<decltype(lock)>(dlsym(
++				library, "_ZN7android13GraphicBuffer9lockYCbCrEjP13android_ycbcr"));
++		decltype(&AHardwareBuffer_unlock) unlock =
++			reinterpret_cast<decltype(unlock)>(dlsym(library, "AHardwareBuffer_unlock"));
++		decltype(&AHardwareBuffer_release) release =
++			reinterpret_cast<decltype(release)>(dlsym(library, "AHardwareBuffer_release"));
++	};
++	static const WindowApi api;
++	if (!api.library || !api.create || !api.graphicBuffer || !api.lock || !api.unlock || !api.release ||
++	    (usage & AHARDWAREBUFFER_USAGE_PROTECTED_CONTENT) || !format ||
++	    size.width % 2 || size.height % 2)
++		return false;
++
++	AHardwareBuffer_Desc description{};
++	description.width = size.width;
++	description.height = size.height;
++	description.layers = 1;
++	description.format = format;
++	description.usage = usage;
++	description.stride = size.width;
++	AHardwareBuffer *buffer = nullptr;
++	const int rc = api.create(&description, handle,
++				  AHARDWAREBUFFER_CREATE_FROM_HANDLE_METHOD_CLONE, &buffer);
++	if (rc || !buffer) {
++		LOG(HAL, Error) << "AHardwareBuffer import returned " << rc;
++		return false;
++	}
++
++	android_ycbcr planes{};
++	const int lock = api.lock(api.graphicBuffer(buffer), AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN, &planes);
++	const size_t stride = planes.ystride;
++	const uintptr_t y = reinterpret_cast<uintptr_t>(planes.y);
++	const uintptr_t cb = reinterpret_cast<uintptr_t>(planes.cb);
++	const uintptr_t cr = reinterpret_cast<uintptr_t>(planes.cr);
++	const int unlock = lock ? 0 : api.unlock(buffer, nullptr);
++	api.release(buffer);
++
++	const uint64_t lumaSize = static_cast<uint64_t>(stride) * size.height;
++	const uint64_t chromaSize = lumaSize / 2;
++	bufferLength_ = lseek(fd_, 0, SEEK_END);
++	if (lock || unlock || planes.chroma_step != 2 ||
++	    stride != PixelFormatInfo::info(formats::NV12).stride(size.width, 0, 8) ||
++	    planes.cstride != stride ||
++	    !y || cb <= y || cr <= cb || cr - cb != 1 || cb - y < lumaSize ||
++	    cb - y > std::numeric_limits<unsigned int>::max() ||
++	    lumaSize > std::numeric_limits<unsigned int>::max() ||
++	    bufferLength_ < 0 || cb - y + chromaSize > static_cast<uint64_t>(bufferLength_)) {
++		LOG(HAL, Error) << "Unsupported native NV12 buffer layout: lock=" << lock
++				<< " Y stride=" << stride << " UV stride=" << planes.cstride
++				<< " interleaved UV=" << (cr > cb && cr - cb == 1);
++		return false;
++	}
++
++	planeInfo_ = {
++		{ static_cast<unsigned int>(stride), 0, static_cast<unsigned int>(lumaSize) },
++		{ static_cast<unsigned int>(stride), static_cast<unsigned int>(cb - y), static_cast<unsigned int>(chromaSize) },
++	};
++	return true;
++}
++#endif
++
++int CameraBuffer::Private::fd(unsigned int plane) const
++{
++	return plane < planeInfo_.size() ? fd_ : -1;
++}
++
+ CameraBuffer::Private::~Private()
+ {
+ }

@@ -1,0 +1,16 @@
+--- a/modules/iphb.c
++++ b/modules/iphb.c
+@@ -2851,6 +2851,13 @@
+ {
+     struct epoll_event ev = { 0, { 0 } };
+     ev.events   = EPOLLIN;
++#ifdef EPOLLWAKEUP
++    /* Keep an expiring wake timer runnable through the interval between
++     * thaw and the GLib callback taking rtc_input. Plain client sockets
++     * must not acquire a suspend blocker. */
++    if( ptr == &linux_alarm_timerfd )
++        ev.events |= EPOLLWAKEUP;
++#endif
+     ev.data.ptr = ptr;
+ 
+     if( epoll_ctl(epollfd, EPOLL_CTL_ADD, fd, &ev) == -1 ) {

@@ -1,0 +1,18 @@
+Subject: [PATCH] kgsl: register Gen7 GMU for the 730.1 upstream binding
+
+The SM8475 mainline DT describes its GMU as qcom,adreno-gmu-730.1
+with qcom,adreno-gmu as the fallback. Register the Gen7 driver for
+that specific compatible so the GPU's component master can bind it.
+The Gen7 driver's platform table already accepts the fallback.
+
+diff --git a/kgsl_gmu_core.c b/kgsl_gmu_core.c
+--- a/kgsl_gmu_core.c
++++ b/kgsl_gmu_core.c
+@@ -32,6 +32,7 @@ static const struct of_device_id gmu_match_table[] = {
+ 	{ .compatible = "qcom,adreno-gmu-x285.1", .data = &gen8_gmu_driver },
+ 	{ .compatible = "qcom,adreno-gmu-x285.0", .data = &gen8_gmu_driver },
+ 	{ .compatible = "qcom,adreno-gmu-x290.1", .data = &gen8_gmu_driver },
++	{ .compatible = "qcom,adreno-gmu-730.1", .data = &gen7_gmu_driver },
+ 	{ .compatible = "qcom,adreno-gmu-722.0", .data = &gen7_gmu_driver },
+ 	{ .compatible = "qcom,adreno-gmu-753.1", .data = &gen7_gmu_driver },
+ 	{ .compatible = "qcom,adreno-gmu-830.1", .data = &gen8_gmu_driver },

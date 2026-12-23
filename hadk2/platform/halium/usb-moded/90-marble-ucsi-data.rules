@@ -1,0 +1,2 @@
+# usb-moded recognizes USB once an actual host has configured the gadget.
+SUBSYSTEM=="power_supply", KERNEL=="ucsi-source-psy-pmic_glink.ucsi.01", ENV{POWER_SUPPLY_ONLINE}=="1", PROGRAM=="/bin/sh /usr/libexec/marble-usb-check-ucsi-data-host", ENV{POWER_SUPPLY_USB_TYPE}="USB"

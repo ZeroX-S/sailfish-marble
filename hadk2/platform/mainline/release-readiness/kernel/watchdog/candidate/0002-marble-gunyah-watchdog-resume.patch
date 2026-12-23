@@ -1,0 +1,65 @@
+--- a/drivers/watchdog/gunyah_wdt.c
++++ b/drivers/watchdog/gunyah_wdt.c
+@@ -62,17 +62,11 @@
+ 	return gunyah_error_remap(res.a0);
+ }
+ 
+-static int gunyah_wdt_start(struct watchdog_device *wdd)
++static int gunyah_wdt_arm(struct watchdog_device *wdd)
+ {
+ 	unsigned int timeout_ms;
+ 	struct device *dev = wdd->parent;
+ 	int ret;
+-
+-	ret = gunyah_wdt_call(GUNYAH_WDT_CONTROL, WDT_CTRL_DISABLE, 0);
+-	if (ret && watchdog_active(wdd)) {
+-		dev_err(dev, "%s: Failed to stop gunyah wdt %d\n", __func__, ret);
+-		return ret;
+-	}
+ 
+ 	timeout_ms = wdd->timeout * 1000;
+ 	ret = gunyah_wdt_call(GUNYAH_WDT_SET_TIME, timeout_ms, timeout_ms);
+@@ -87,6 +81,20 @@
+ 		dev_err(dev, "%s: Failed to start gunyah wdt %d\n", __func__, ret);
+ 
+ 	return ret;
++}
++
++static int gunyah_wdt_start(struct watchdog_device *wdd)
++{
++	struct device *dev = wdd->parent;
++	int ret;
++
++	ret = gunyah_wdt_call(GUNYAH_WDT_CONTROL, WDT_CTRL_DISABLE, 0);
++	if (ret && watchdog_active(wdd)) {
++		dev_err(dev, "%s: Failed to stop gunyah wdt %d\n", __func__, ret);
++		return ret;
++	}
++
++	return gunyah_wdt_arm(wdd);
+ }
+ 
+ static int gunyah_wdt_stop(struct watchdog_device *wdd)
+@@ -213,20 +221,14 @@
+ {
+ 	struct watchdog_device *wdd = dev_get_drvdata(dev);
+ 
+-	if (watchdog_active(wdd))
+-		gunyah_wdt_stop(wdd);
+-
+-	return 0;
++	return watchdog_active(wdd) ? gunyah_wdt_stop(wdd) : 0;
+ }
+ 
+ static int gunyah_wdt_resume(struct device *dev)
+ {
+ 	struct watchdog_device *wdd = dev_get_drvdata(dev);
+ 
+-	if (watchdog_active(wdd))
+-		gunyah_wdt_start(wdd);
+-
+-	return 0;
++	return watchdog_active(wdd) ? gunyah_wdt_arm(wdd) : 0;
+ }
+ 
+ static DEFINE_SIMPLE_DEV_PM_OPS(gunyah_wdt_pm_ops, gunyah_wdt_suspend, gunyah_wdt_resume);

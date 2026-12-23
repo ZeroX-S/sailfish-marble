@@ -1,0 +1,147 @@
+--- a/drivers/firmware/qcom/qcom_scm.c
++++ b/drivers/firmware/qcom/qcom_scm.c
+@@ -30,6 +30,7 @@
+ #include <linux/reset-controller.h>
+ #include <linux/remoteproc.h>
+ #include <linux/sizes.h>
++#include <linux/sysfs.h>
+ #include <linux/types.h>
+ 
+ #include <dt-bindings/interrupt-controller/arm-gic.h>
+@@ -62,6 +63,11 @@
+ 
+ 	struct qcom_tzmem_pool *mempool;
+ 	unsigned int wq_cnt;
++
++	/* Written only during probe. Reading these fields does not call firmware. */
++	const char *wdt_uid;
++	const char *wdt_route;
++	int wdt_error;
+ };
+ 
+ struct qcom_scm_current_perm_info {
+@@ -2603,6 +2609,45 @@
+ 	platform_device_unregister(gunyah_wdt_dev);
+ }
+ 
++static ssize_t wdt_uid_show(struct device *dev,
++			    struct device_attribute *attr, char *buf)
++{
++	struct qcom_scm *scm = dev_get_drvdata(dev);
++
++	return sysfs_emit(buf, "%s\n", scm->wdt_uid);
++}
++static DEVICE_ATTR_RO(wdt_uid);
++
++static ssize_t wdt_route_show(struct device *dev,
++			      struct device_attribute *attr, char *buf)
++{
++	struct qcom_scm *scm = dev_get_drvdata(dev);
++
++	return sysfs_emit(buf, "%s\n", scm->wdt_route);
++}
++static DEVICE_ATTR_RO(wdt_route);
++
++static ssize_t wdt_error_show(struct device *dev,
++			      struct device_attribute *attr, char *buf)
++{
++	struct qcom_scm *scm = dev_get_drvdata(dev);
++
++	return sysfs_emit(buf, "%d\n", scm->wdt_error);
++}
++static DEVICE_ATTR_RO(wdt_error);
++
++static struct attribute *qcom_scm_wdt_attrs[] = {
++	&dev_attr_wdt_uid.attr,
++	&dev_attr_wdt_route.attr,
++	&dev_attr_wdt_error.attr,
++	NULL,
++};
++
++static const struct attribute_group qcom_scm_wdt_group = {
++	.name = "watchdog_discovery",
++	.attrs = qcom_scm_wdt_attrs,
++};
++
+ static void qcom_scm_gunyah_wdt_init(struct qcom_scm *scm)
+ {
+ 	struct platform_device *gunyah_wdt_dev;
+@@ -2612,15 +2657,33 @@
+ 	static const uuid_t gunyah_uuid = UUID_INIT(0xc1d58fcd, 0xa453, 0x5fdb,
+ 						    0x92, 0x65, 0xce, 0x36,
+ 						    0x67, 0x3d, 0x5f, 0x14);
++	static const uuid_t qcom_uid =
++		UUID_INIT(0xbd54bd19, 0x1b57, 0x370b, 0x9b, 0x60,
++			  0x6f, 0x94, 0xe6, 0x9d, 0x53, 0x54);
+ 	static const char * const of_wdt_compatible[] = {
+ 		"qcom,kpss-wdt",
+ 		"arm,sbsa-gwdt",
+ 	};
+ 
+-	/* Bail out if we are not running under Gunyah */
+-	if (!IS_ENABLED(CONFIG_HAVE_ARM_SMCCC_DISCOVERY) ||
+-	    !arm_smccc_hypervisor_has_uuid(&gunyah_uuid))
++	scm->wdt_uid = "not-queried";
++	scm->wdt_route = "discovery-unavailable";
++	if (!IS_ENABLED(CONFIG_HAVE_ARM_SMCCC_DISCOVERY))
+ 		return;
++	if (arm_smccc_1_1_get_conduit() == SMCCC_CONDUIT_NONE) {
++		scm->wdt_route = "no-conduit";
++		return;
++	}
++
++	if (arm_smccc_hypervisor_has_uuid(&gunyah_uuid)) {
++		scm->wdt_uid = "gunyah";
++	} else if (arm_smccc_hypervisor_has_uuid(&qcom_uid)) {
++		scm->wdt_uid = "qualcomm";
++	} else {
++		/* A negative match also covers a query that is unsupported. */
++		scm->wdt_uid = "unmatched";
++		scm->wdt_route = "not-registered";
++		return;
++	}
+ 
+ 	/*
+ 	 * Gunyah emulates either of Qualcomm watchdog or ARM SBSA watchdog on
+@@ -2630,20 +2693,27 @@
+ 		np = of_find_compatible_node(NULL, NULL, of_wdt_compatible[i]);
+ 		of_wdt_available = of_device_is_available(np);
+ 		of_node_put(np);
+-		if (of_wdt_available)
++		if (of_wdt_available) {
++			scm->wdt_route = of_wdt_compatible[i];
+ 			return;
++		}
+ 	}
+ 
+ 	gunyah_wdt_dev = platform_device_register_simple("gunyah-wdt", -1,
+ 							 NULL, 0);
+ 	if (IS_ERR(gunyah_wdt_dev)) {
++		scm->wdt_route = "register-failed";
++		scm->wdt_error = PTR_ERR(gunyah_wdt_dev);
+ 		dev_err(scm->dev, "Failed to register Gunyah watchdog device: %ld\n",
+ 			PTR_ERR(gunyah_wdt_dev));
+ 		return;
+ 	}
+ 
+-	devm_add_action_or_reset(scm->dev, qcom_scm_gunyah_wdt_free,
+-				 gunyah_wdt_dev);
++	scm->wdt_error = devm_add_action_or_reset(scm->dev,
++						  qcom_scm_gunyah_wdt_free,
++						  gunyah_wdt_dev);
++	scm->wdt_route = scm->wdt_error ? "registration-rolled-back" :
++					  "platform-registered";
+ }
+ 
+ static void qcom_scm_qtee_free(void *data)
+@@ -2994,6 +3064,10 @@
+ 
+ 	/* Initialize the Gunyah watchdog platform device. */
+ 	qcom_scm_gunyah_wdt_init(scm);
++	ret = devm_device_add_group(scm->dev, &qcom_scm_wdt_group);
++	if (ret)
++		dev_warn(scm->dev, "Watchdog discovery attributes unavailable: %d\n",
++			 ret);
+ 
+ 	return 0;
+ 

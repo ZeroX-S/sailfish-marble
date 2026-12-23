@@ -1,0 +1,16 @@
+{
+  "v9_dtb_sha256": "a5e2c66085036e9b8f3f068e17369ccb59be676d77ad19f5c625f1f3e77feed9",
+  "v9_fallback_dtb_sha256": "80601b7321db37ac63a15f0f4054056e97bc3ebd9d83add11660c6952148fee1",
+  "v9_bootargs": "rdinit=/init rootfstype=ramfs console=ttyMSM0,115200n8 quiet loglevel=3 vt.global_cursor_default=0 systemd.show_status=0 rd.udev.log_level=3 panic=10 oops=panic audit=0 pstore.compress=none pstore.backend=ramoops msm_geni_serial.con_enabled=0 fw_devlink=permissive pcie_aspm=off systemd.unified_cgroup_hierarchy=1 allow_mismatched_32bit_el0 androidboot.hardware.sku=marble androidboot.product.hardware.sku=marble androidboot.product.vendor.sku=ukee msm.skip_gpu=1 msm.separate_gpu_kms=1 msm.marble_sde_compat=1 androidboot.baseband=msm",
+  "v9_fallback_bootargs": "rdinit=/init rootfstype=ramfs console=ttyMSM0,115200n8 quiet loglevel=3 vt.global_cursor_default=0 systemd.show_status=0 rd.udev.log_level=3 panic=10 oops=panic audit=0 pstore.compress=none pstore.backend=ramoops msm_geni_serial.con_enabled=0 clk_ignore_unused pd_ignore_unused regulator_ignore_unused fw_devlink=permissive pcie_aspm=off systemd.unified_cgroup_hierarchy=1 allow_mismatched_32bit_el0 androidboot.hardware.sku=marble androidboot.product.hardware.sku=marble androidboot.product.vendor.sku=ukee msm.skip_gpu=1 msm.separate_gpu_kms=1 msm.marble_sde_compat=1 androidboot.baseband=msm",
+  "v9_kernel_raw_sha256": "854eca9e05645c0fc9eb92ff60fb6afac41ce362c64eab4230d80c83f759e233",
+  "v9_kernel_gz_bytes": 18854421,
+  "v9_fit_sha256": "a7dc79ee014aba977e817bb6299d043fad9b4ee8607eab215563b5fed58034d9",
+  "v9_fit_spare_bytes": 548392,
+  "stage2_v9_ram_img_sha256": "2b2d58578b299f3e0a8532253e0830d5fa02aed26cbeef4cbcdbad9253230d2a",
+  "stage2_v9_fallback_ram_img_sha256": "8b72a7969bbefec145852ca481d7b878a0c1726d45f6b612a37dfb04b4d571ea",
+  "boot_v9_img_sha256": "fd1a47dab3cfa54041e7f8e48ee647f00ac9b82f2ad3966dc6c46695eb108ba4",
+  "boot_v9_img_bytes": 34607104,
+  "dt_memory_banks": 6,
+  "tamper_checks_passed": 2
+}

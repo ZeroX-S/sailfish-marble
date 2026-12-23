@@ -1,0 +1,11 @@
+--- a/hybris/platforms/common/Makefile.am
++++ b/hybris/platforms/common/Makefile.am
+@@ -60,6 +60,8 @@
+ if WANT_DEBUG
+ libhybris_platformcommon_la_CXXFLAGS += -ggdb -O0
+ endif
++libhybris_platformcommon_la_LIBADD = $(top_builddir)/gralloc/libgralloc.la
++
+ libhybris_platformcommon_la_LDFLAGS = \
+ 	$(top_builddir)/common/libhybris-common.la \
+ 	-version-info "1":"0":"0"

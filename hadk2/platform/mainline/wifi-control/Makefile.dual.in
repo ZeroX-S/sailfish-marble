@@ -1,0 +1,15 @@
+CC := clang-19 --target=aarch64-linux-android32 --sysroot=@SYSROOT@ --rtlib=compiler-rt -resource-dir @RESOURCE@ -fuse-ld=lld -mno-outline-atomics
+CXX := clang++-19 --target=aarch64-linux-android32 --sysroot=@SYSROOT@ --rtlib=compiler-rt -resource-dir @RESOURCE@ -fuse-ld=lld -mno-outline-atomics
+LDO := $(CXX) -nostdlib++
+CFLAGS := -O2 -fPIC -I@ROOT@/security -Ihidl/1.4 -I. -I../src/rsn_supp -I../src/common -I../src/eap_peer -I../src/eap_common -I../src/l2_packet -I../src/drivers -D_GNU_SOURCE -Wno-unused-command-line-argument -I@ROOT@/bionic-include -I@ROOT@/generated -I@ROOT@/vndk-include/external/libcxx/include -I@ROOT@/vndk-include/external/libcxxabi/include -I@ROOT@/boringssl/src/include -I@ROOT@/libnl/include -I@ROOT@/logging/liblog/include -I@ROOT@/libfmq/include -I@ROOT@/libfmq/base -I@ROOT@/vndk-include/system/libhidl/base/include -I@ROOT@/vndk-include/system/libhidl/transport/include -I@ROOT@/vndk-include/system/libhwbinder/include -I@ROOT@/vndk-include/system/core/libutils/include -I@ROOT@/vndk-include/system/core/libcutils/include -I@ROOT@/vndk-include/system/core/libsystem/include -I@ROOT@/vndk-include/system/libbase/include -I@ROOT@/vndk-include/generated-headers/system/libhidl/transport/base/1.0/android.hidl.base@1.0_genc++_headers/gen -I@ROOT@/vndk-include/generated-headers/system/libhidl/transport/manager/1.1/android.hidl.manager@1.1_genc++_headers/gen -I@ROOT@/vndk-include/generated-headers/system/libhidl/transport/manager/1.0/android.hidl.manager@1.0_genc++_headers/gen -I@ROOT@/vndk-include/generated-headers/system/libhidl/transport/manager/1.2/android.hidl.manager@1.2_genc++_headers/gen
+LIBS := -L@ROOT@/vndk-libs -Wl,-rpath-link,@ROOT@/vndk-libs -l:android.hardware.wifi.supplicant@1.0.so -l:android.hardware.wifi.supplicant@1.1.so -l:android.hardware.wifi.supplicant@1.2.so -l:android.hardware.wifi.supplicant@1.3.so -l:android.hardware.wifi.supplicant@1.4.so -l:libbase.so -l:libhidlbase.so -l:libutils.so -l:libcutils.so -l:libc++.so -l:libnl.so -l:libssl.so -l:libcrypto.so -l:libkeystore-engine-wifi-hidl.so -l:libkeystore-wifi-hidl.so -llog -ldl -lm
+include Makefile
+LIBS := $(filter-out -lrt,$(LIBS))
+HIDL_NAMES := hidl hidl_manager iface_config_utils p2p_iface p2p_network sta_iface sta_network supplicant
+HIDL_OBJECTS := $(addprefix $(BUILDDIR)/$(PROJ)/hidl/1.4/,$(addsuffix .o,$(HIDL_NAMES)))
+ANDROID_DRIVER_OBJECT := $(BUILDDIR)/$(PROJ)/src/drivers/driver_nl80211_android.o
+OBJS += $(HIDL_OBJECTS) $(ANDROID_DRIVER_OBJECT)
+wpa_supplicant: $(HIDL_OBJECTS) $(ANDROID_DRIVER_OBJECT)
+$(BUILDDIR)/$(PROJ)/%.o: %.cpp $(CONFIG_FILE)
+	@mkdir -p $(dir $@)
+	@$(CXX) $(CFLAGS) -nostdinc++ -std=c++17 -fno-exceptions -fno-rtti -Wno-unused-parameter -Wno-unused-private-field -Wno-inconsistent-missing-override -Wno-c++11-narrowing -Wno-c++11-narrowing-const-reference -c $< -o $@

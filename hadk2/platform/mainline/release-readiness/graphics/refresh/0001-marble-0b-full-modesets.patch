@@ -1,0 +1,450 @@
+Subject: [EXPERIMENT] drm/msm: opt-in Marble 0b 120/60 Hz full modesets
+
+For the 7.2.8 Marble profile after dpu-sde-7.2.8/0012. Keep the original
+single-rate path unless the 36 0d 0b panel has the empty private board
+property xiaomi,marble-full-modeset-rates. No seamless DFPS claims.
+
+diff --git a/include/drm/display/drm_marble_m16t.h b/include/drm/display/drm_marble_m16t.h
+new file mode 100644
+--- /dev/null
++++ b/include/drm/display/drm_marble_m16t.h
+@@ -0,0 +1,50 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* Private Marble 36 0d 0b panel / SDE contract. Full modesets only. */
++#ifndef DRM_MARBLE_M16T_H
++#define DRM_MARBLE_M16T_H
++
++#include <linux/of.h>
++#include <drm/drm_modes.h>
++
++static inline bool marble_m16t_dual(const struct device_node *node)
++{
++	int len;
++
++	return node && of_machine_is_compatible("xiaomi,marble") &&
++	       of_device_is_compatible(node, "xiaomi,marble-m16t-36-0d-0b") &&
++	       of_find_property(node, "xiaomi,marble-full-modeset-rates", &len) && !len;
++}
++
++/* Preserve the 120 Hz clock, sync and back porch. Double vtotal for 60 Hz. */
++static const struct drm_display_mode marble_m16t_modes[] = {
++	{
++		.name = "1080x2400x120vid",
++		.clock = 349040,
++		.hdisplay = 1080, .hsync_start = 1128, .hsync_end = 1132, .htotal = 1196,
++		.vdisplay = 2400, .vsync_start = 2416, .vsync_end = 2420, .vtotal = 2432,
++		.width_mm = 70, .height_mm = 154,
++		.type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED,
++	}, {
++		.name = "1080x2400x60vid",
++		.clock = 349040,
++		.hdisplay = 1080, .hsync_start = 1128, .hsync_end = 1132, .htotal = 1196,
++		.vdisplay = 2400, .vsync_start = 4848, .vsync_end = 4852, .vtotal = 4864,
++		.width_mm = 70, .height_mm = 154,
++		.type = DRM_MODE_TYPE_DRIVER,
++	},
++};
++
++static inline int marble_m16t_index(const struct drm_display_mode *mode)
++{
++	unsigned int i;
++
++	/* drm_mode_equal() alone compares rounded periods for the clock. */
++	for (i = 0; i < ARRAY_SIZE(marble_m16t_modes); ++i)
++		if (mode->clock == marble_m16t_modes[i].clock &&
++		    drm_mode_equal(mode, &marble_m16t_modes[i]))
++			return i;
++
++	return -EINVAL;
++}
++
++#endif
+diff --git a/drivers/gpu/drm/panel/panel-xiaomi-m16t-36-02-0a.c b/drivers/gpu/drm/panel/panel-xiaomi-m16t-36-02-0a.c
+--- a/drivers/gpu/drm/panel/panel-xiaomi-m16t-36-02-0a.c
++++ b/drivers/gpu/drm/panel/panel-xiaomi-m16t-36-02-0a.c
+@@ -16,6 +16,10 @@
+ 
+ #include <drm/display/drm_dsc.h>
+ #include <drm/display/drm_dsc_helper.h>
++#include <drm/display/drm_marble_m16t.h>
++#include <drm/drm_atomic_helper.h>
++#include <drm/drm_bridge.h>
++#include <drm/drm_connector.h>
+ #include <drm/drm_mipi_dsi.h>
+ #include <drm/drm_modes.h>
+ #include <drm/drm_panel.h>
+@@ -28,6 +32,8 @@
+ 	struct gpio_desc *reset_gpio;
+ 	struct regulator_bulk_data supplies[3];
+ 	bool panel_0b;
++	bool dual;
++	int target;
+ 	bool backlight_sync_enabled;
+ };
+ 
+@@ -223,6 +229,8 @@
+ 
+ 		if (ret < 0)
+ 			return ret;
++		if (ctx->dual && ret < (ssize_t)msg.tx_len)
++			return -EIO;
+ 		if (xiaomi_m16t_0b_init[i].delay_ms)
+ 			msleep(xiaomi_m16t_0b_init[i].delay_ms);
+ 	}
+@@ -239,6 +247,36 @@
+ 	mipi_dsi_msleep(&dsi_ctx, 120);
+ 
+ 	return dsi_ctx.accum_err;
++}
++
++/*
++ * Retain the complete vendor LP bring-up (including 6c 02) and PPS.
++ * 0b advertises 6c 00 as an HS DCS long write. Avoid the short-write
++ * helper and do not change the DSI device's LP flag behind the backlight.
++ * This is a cold modeset, not a seamless VFP update.
++ */
++static int xiaomi_m16t_0b_rate(struct xiaomi_m16t *ctx)
++{
++	struct mipi_dsi_device *dsi = ctx->dsi;
++	static const u8 gamma60[] = { 0x6c, 0x00 };
++	const struct mipi_dsi_msg msg = {
++		.channel = dsi->channel,
++		.type = MIPI_DSI_DCS_LONG_WRITE,
++		.tx_len = sizeof(gamma60),
++		.tx_buf = gamma60,
++	};
++	ssize_t ret;
++
++	if (!ctx->dual || ctx->target == 0)
++		return 0;
++	if (!ctx->panel_0b || ctx->target != 1)
++		return -EINVAL;
++
++	ret = dsi->host->ops->transfer(dsi->host, &msg);
++	if (ret < 0)
++		return ret;
++	/* MSM returns the length of the padded DMA packet. */
++	return ret < (ssize_t)sizeof(gamma60) ? -EIO : 0;
+ }
+ 
+ static int xiaomi_m16t_prepare(struct drm_panel *panel)
+@@ -291,6 +329,12 @@
+ 	}
+ 
+ 	msleep(28);
++
++	ret = xiaomi_m16t_0b_rate(ctx);
++	if (ret < 0) {
++		dev_err(dev, "0b rate selection failed: %d\n", ret);
++		goto err_unprepare_panel;
++	}
+ 
+ 	return 0;
+ 
+@@ -452,6 +496,150 @@
+ 					      &xiaomi_m16t_bl_ops, &props);
+ }
+ 
++/*
++ * Only on the opt-in 0b board: register the endpoint as an atomic bridge.
++ * Keep the drm_panel private for its power and backlight helpers. Do not
++ * change the ABI of drm_panel, fetch mutable connector state or store a
++ * mode pointer across commits. This board has no DT panel followers.
++ */
++struct xiaomi_m16t_bridge {
++	struct drm_bridge bridge;
++	struct xiaomi_m16t *ctx;
++};
++
++static struct xiaomi_m16t *m16t_ctx(struct drm_bridge *bridge)
++{
++	return container_of(bridge, struct xiaomi_m16t_bridge, bridge)->ctx;
++}
++
++static int m16t_get_modes(struct drm_bridge *bridge, struct drm_connector *connector)
++{
++	struct drm_display_mode *fast, *slow;
++
++	fast = drm_mode_duplicate(connector->dev, &marble_m16t_modes[0]);
++	if (!fast)
++		return 0;
++
++	slow = drm_mode_duplicate(connector->dev, &marble_m16t_modes[1]);
++	if (!slow) {
++		drm_mode_destroy(connector->dev, fast);
++		return 0;
++	}
++
++	connector->display_info.width_mm = fast->width_mm;
++	connector->display_info.height_mm = fast->height_mm;
++	drm_mode_probed_add(connector, fast);
++	drm_mode_probed_add(connector, slow);
++	return 2;
++}
++
++static enum drm_mode_status m16t_mode_valid(struct drm_bridge *bridge,
++					    const struct drm_display_info *info,
++					    const struct drm_display_mode *mode)
++{
++	return marble_m16t_index(mode) < 0 ? MODE_BAD : MODE_OK;
++}
++
++static int m16t_target(const struct drm_crtc_state *state)
++{
++	int index;
++
++	if (!state || state->self_refresh_active)
++		return -EINVAL;
++
++	index = marble_m16t_index(&state->mode);
++	if (index < 0 || index != marble_m16t_index(&state->adjusted_mode))
++		return -EINVAL;
++
++	return index;
++}
++
++static int m16t_atomic_check(struct drm_bridge *bridge, struct drm_bridge_state *bridge_state,
++			     struct drm_crtc_state *crtc_state,
++			     struct drm_connector_state *conn_state)
++{
++	return m16t_target(crtc_state) < 0 ? -EINVAL : 0;
++}
++
++static void m16t_atomic_pre_enable(struct drm_bridge *bridge,
++				   struct drm_atomic_commit *commit)
++{
++	struct xiaomi_m16t *ctx = m16t_ctx(bridge);
++	struct drm_crtc *crtc = drm_atomic_get_new_crtc_for_encoder(commit, bridge->encoder);
++	int index;
++
++	ctx->target = -EINVAL;
++	if (!crtc || ctx->panel.prepared)
++		return;
++
++	index = m16t_target(drm_atomic_get_new_crtc_state(commit, crtc));
++	if (index < 0) {
++		dev_err(ctx->panel.dev, "Invalid 0b timing at commit\n");
++		return;
++	}
++
++	ctx->target = index;
++	drm_panel_prepare(&ctx->panel);
++}
++
++static void m16t_atomic_enable(struct drm_bridge *bridge, struct drm_atomic_commit *commit)
++{
++	struct xiaomi_m16t *ctx = m16t_ctx(bridge);
++
++	if (ctx->target >= 0 && ctx->panel.prepared)
++		drm_panel_enable(&ctx->panel);
++}
++
++static void m16t_atomic_disable(struct drm_bridge *bridge, struct drm_atomic_commit *commit)
++{
++	struct xiaomi_m16t *ctx = m16t_ctx(bridge);
++
++	if (ctx->panel.enabled)
++		drm_panel_disable(&ctx->panel);
++}
++
++static void m16t_atomic_post_disable(struct drm_bridge *bridge, struct drm_atomic_commit *commit)
++{
++	struct xiaomi_m16t *ctx = m16t_ctx(bridge);
++
++	if (ctx->panel.prepared)
++		drm_panel_unprepare(&ctx->panel);
++	ctx->target = -EINVAL;
++}
++
++static const struct drm_bridge_funcs m16t_bridge_funcs = {
++	.get_modes = m16t_get_modes,
++	.mode_valid = m16t_mode_valid,
++	.atomic_check = m16t_atomic_check,
++	.atomic_pre_enable = m16t_atomic_pre_enable,
++	.atomic_enable = m16t_atomic_enable,
++	.atomic_disable = m16t_atomic_disable,
++	.atomic_post_disable = m16t_atomic_post_disable,
++	.atomic_reset = drm_atomic_helper_bridge_reset,
++	.atomic_duplicate_state = drm_atomic_helper_bridge_duplicate_state,
++	.atomic_destroy_state = drm_atomic_helper_bridge_destroy_state,
++	.atomic_get_input_bus_fmts = drm_atomic_helper_bridge_propagate_bus_fmt,
++};
++
++static int m16t_bridge_register(struct xiaomi_m16t *ctx)
++{
++	struct device *dev = ctx->panel.dev;
++	struct xiaomi_m16t_bridge *link;
++
++	link = devm_drm_bridge_alloc(dev, struct xiaomi_m16t_bridge, bridge,
++				     &m16t_bridge_funcs);
++	if (IS_ERR(link))
++		return PTR_ERR(link);
++
++	link->ctx = ctx;
++	link->bridge.of_node = dev->of_node;
++	link->bridge.type = DRM_MODE_CONNECTOR_DSI;
++	link->bridge.ops = DRM_BRIDGE_OP_MODES;
++	link->bridge.pre_enable_prev_first = true;
++
++	return devm_drm_bridge_add(dev, &link->bridge);
++}
++
+ static int xiaomi_m16t_probe(struct mipi_dsi_device *dsi)
+ {
+ 	struct device *dev = &dsi->dev;
+@@ -500,7 +688,15 @@
+ 		return dev_err_probe(dev, PTR_ERR(ctx->panel.backlight),
+ 				     "Failed to create backlight\n");
+ 
+-	drm_panel_add(&ctx->panel);
++	ctx->dual = ctx->panel_0b && marble_m16t_dual(dev->of_node);
++	ctx->target = -EINVAL;
++	if (ctx->dual) {
++		ret = m16t_bridge_register(ctx);
++		if (ret)
++			return dev_err_probe(dev, ret, "Failed to register 0b bridge\n");
++	} else {
++		drm_panel_add(&ctx->panel);
++	}
+ 
+ 	/* This panel only supports DSC; unconditionally enable it */
+ 	dsi->dsc = &ctx->dsc;
+@@ -546,7 +742,8 @@
+ 
+ 	ret = mipi_dsi_attach(dsi);
+ 	if (ret < 0) {
+-		drm_panel_remove(&ctx->panel);
++		if (!ctx->dual)
++			drm_panel_remove(&ctx->panel);
+ 		return dev_err_probe(dev, ret, "Failed to attach to DSI host\n");
+ 	}
+ 
+@@ -562,7 +759,8 @@
+ 	if (ret < 0)
+ 		dev_err(&dsi->dev, "Failed to detach from DSI host: %d\n", ret);
+ 
+-	drm_panel_remove(&ctx->panel);
++	if (!ctx->dual)
++		drm_panel_remove(&ctx->panel);
+ }
+ 
+ static const struct of_device_id xiaomi_m16t_of_match[] = {
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
+@@ -14,6 +14,8 @@
+ #include <linux/of_irq.h>
+ #include <linux/pm_opp.h>
+ 
++#include <drm/display/drm_marble_m16t.h>
++#include <drm/drm_bridge.h>
+ #include <drm/drm_connector.h>
+ #include <drm/drm_crtc.h>
+ #include <drm/drm_file.h>
+@@ -645,19 +647,71 @@
+ 	return ret;
+ }
+ 
++static bool dpu_sde_m16t_dual(struct drm_encoder *encoder)
++{
++	drm_for_each_bridge_in_chain_scoped(encoder, bridge) {
++		if (bridge->type == DRM_MODE_CONNECTOR_DSI &&
++		    marble_m16t_dual(bridge->of_node))
++			return true;
++	}
++
++	return false;
++}
++
++static int dpu_sde_format_modes(char *text, size_t size, struct list_head *modes,
++				bool command_mode, bool dsc, bool dual)
++{
++	struct drm_display_mode *mode;
++	unsigned int count = dual ? ARRAY_SIZE(marble_m16t_modes) : 1;
++	unsigned int index = 0, mask = (1U << count) - 1;
++	size_t length = 0;
++
++	if (dual && (command_mode || !dsc))
++		return -EOPNOTSUPP;
++
++	/* Match the actual DRM preferred-first ordering, including on reprobe. */
++	list_for_each_entry(mode, modes, head) {
++		int n;
++
++		if (index >= count)
++			return -EOPNOTSUPP;
++		if (dual && (marble_m16t_index(mode) != (int)index ||
++		    strcmp(mode->name, marble_m16t_modes[index].name) ||
++		    (mode->type & DRM_MODE_TYPE_PREFERRED) !=
++		    (marble_m16t_modes[index].type & DRM_MODE_TYPE_PREFERRED)))
++			return -EINVAL;
++
++		n = snprintf(text + length, size - length,
++			     "mode_name=%s\nbit_clk_rate=0\nsubmode_idx=%u\n"
++			     "panel_mode_capabilities=%u\ndsc_mode=%u\n"
++			     "topology=%s\nqsync_min_fps=0\n"
++			     "mdp_transfer_time_us=0\nallowed_mode_switch=%u\n",
++			     mode->name, index, command_mode ? 2U : 1U, (unsigned int)dsc,
++			     dsc ? "sde_singlepipe_dsc" : "sde_singlepipe", mask);
++		if (n < 0 || (size_t)n >= size - length)
++			return -ENOSPC;
++		length += n;
++		index++;
++	}
++
++	if (index != count)
++		return -EOPNOTSUPP;
++
++	return length;
++}
++
+ static int dpu_sde_dsi_mode_properties(struct drm_device *dev)
+ {
+ 	struct drm_connector_list_iter iterator;
+ 	struct drm_property *property = NULL;
+ 	struct drm_connector *connector;
+ 	struct drm_encoder *encoder;
+-	struct drm_display_mode *mode;
+ 	int ret = -ENODEV;
+ 
+ 	drm_connector_list_iter_begin(dev, &iterator);
+ 	drm_for_each_connector_iter(connector, &iterator) {
+-		char text[256];
+-		bool command_mode, dsc;
++		char text[512];
++		bool command_mode, dsc, dual;
+ 		int length;
+ 
+ 		if (connector->connector_type != DRM_MODE_CONNECTOR_DSI ||
+@@ -668,25 +722,17 @@
+ 		command_mode = dpu_encoder_get_intf_mode(encoder) == INTF_MODE_CMD;
+ 		dsc = !!dpu_encoder_get_dsc_config(encoder);
+ 
++		dual = dpu_sde_m16t_dual(encoder);
+ 		mutex_lock(&dev->mode_config.mutex);
+ 		drm_helper_probe_single_connector_modes(connector,
+ 				dev->mode_config.max_width, dev->mode_config.max_height);
+-		/* Marble currently exposes one fixed panel timing and one DSI link. */
+-		if (!list_is_singular(&connector->modes)) {
+-			mutex_unlock(&dev->mode_config.mutex);
+-			ret = -EOPNOTSUPP;
++		length = dpu_sde_format_modes(text, sizeof(text), &connector->modes,
++					      command_mode, dsc, dual);
++		mutex_unlock(&dev->mode_config.mutex);
++		if (length < 0) {
++			ret = length;
+ 			break;
+ 		}
+-
+-		mode = list_first_entry(&connector->modes, struct drm_display_mode, head);
+-		length = scnprintf(text, sizeof(text),
+-				   "mode_name=%s\nbit_clk_rate=0\nsubmode_idx=0\n"
+-				   "panel_mode_capabilities=%u\ndsc_mode=%u\n"
+-				   "topology=%s\nqsync_min_fps=0\n"
+-				   "mdp_transfer_time_us=0\nallowed_mode_switch=1\n",
+-				   mode->name, command_mode ? 2 : 1, dsc,
+-				   dsc ? "sde_singlepipe_dsc" : "sde_singlepipe");
+-		mutex_unlock(&dev->mode_config.mutex);
+ 
+ 		ret = dpu_sde_attach_blob(dev, &connector->base, &property,
+ 					  "mode_properties", text, length);

@@ -1,0 +1,62 @@
+/dts-v1/;
+/plugin/;
+
+/ {
+	fragment@0 {
+		target-path = "/soc@0/geniqup@ac0000";
+		__overlay__ {
+			status = "okay";
+		};
+	};
+
+	fragment@1 {
+		target-path = "/soc@0/pinctrl@f100000";
+		__overlay__ {
+			nfc_i2c_pins: nfc-i2c-state {
+				pins = "gpio32", "gpio33";
+				function = "qup9";
+				drive-strength = <2>;
+				bias-pull-up;
+			};
+
+			nfc_irq_pin: nfc-irq-state {
+				pins = "gpio46";
+				function = "gpio";
+				drive-strength = <2>;
+				bias-pull-down;
+			};
+
+			nfc_control_pins: nfc-control-state {
+				pins = "gpio34", "gpio35", "gpio45";
+				function = "gpio";
+				drive-strength = <2>;
+				bias-disable;
+			};
+		};
+	};
+
+	fragment@2 {
+		target-path = "/soc@0/geniqup@ac0000/i2c@a84000";
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			pinctrl-0 = <&nfc_i2c_pins>;
+			clock-frequency = <1000000>;
+			status = "okay";
+
+			nfc@28 {
+				compatible = "xiaomi,marble-nci-halium";
+				reg = <0x28>;
+				pinctrl-names = "default";
+				pinctrl-0 = <&nfc_irq_pin &nfc_control_pins>;
+				interrupt-parent = <&tlmm>;
+				interrupts = <46 1>; /* IRQ_TYPE_EDGE_RISING */
+				irq-gpios = <&tlmm 46 0>;
+				enable-gpios = <&tlmm 34 0>;
+				firmware-gpios = <&tlmm 45 0>;
+				clock-request-gpios = <&tlmm 35 0>;
+				vddio-supply = <&vreg_s10>;
+			};
+		};
+	};
+};

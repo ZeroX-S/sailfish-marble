@@ -1,0 +1,14 @@
+[Unit]
+Description=Prepare Marble physical %i for the Halium session
+DefaultDependencies=no
+After=local-fs.target systemd-udevd.service marble-halium-debug-ssh.service
+Conflicts=shutdown.target
+Before=shutdown.target
+ConditionPathExists=/marble-net/sidecar-root
+ConditionPathExists=/run/marble-halium-dedicated-kernel
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/marble-halium-physical-radio/prepare-sidecar-radio.sh %i
+TimeoutStartSec=155

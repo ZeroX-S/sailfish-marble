@@ -1,0 +1,65 @@
+Subject: [PATCH] regulator: pm8008: read board LDO dropout constraints
+
+Use the existing downstream qcom,min-dropout-voltage property as the
+per-output headroom where board data provides it. Other LDOs retain
+their original descriptor values. Apply the override before the regulator
+core applies OF voltage constraints.
+
+Link: https://android.googlesource.com/kernel/msm.git/+/e0c39261f178c148f2280facc85f5074ae321788/drivers/regulator/qcom_pm8008-regulator.c
+
+diff --git a/Documentation/devicetree/bindings/mfd/qcom,pm8008.yaml b/Documentation/devicetree/bindings/mfd/qcom,pm8008.yaml
+--- a/Documentation/devicetree/bindings/mfd/qcom,pm8008.yaml
++++ b/Documentation/devicetree/bindings/mfd/qcom,pm8008.yaml
+@@ -84,6 +84,12 @@
+       "^ldo[1-7]$":
+         type: object
+         $ref: /schemas/regulator/regulator.yaml#
++        properties:
++          qcom,min-dropout-voltage:
++            $ref: /schemas/types.yaml#/definitions/uint32
++            minimum: 1
++            maximum: 2147483647
++            description: Minimum input to output voltage difference in microvolts.
+         unevaluatedProperties: false
+ 
+ required:
+diff --git a/drivers/regulator/qcom-pm8008-regulator.c b/drivers/regulator/qcom-pm8008-regulator.c
+--- a/drivers/regulator/qcom-pm8008-regulator.c
++++ b/drivers/regulator/qcom-pm8008-regulator.c
+@@ -108,6 +108,28 @@
+ 	.is_enabled		= regulator_is_enabled_regmap,
+ };
+ 
++static int pm8008_regulator_parse_dt(struct device_node *node,
++				     const struct regulator_desc *desc,
++				     struct regulator_config *config)
++{
++	struct pm8008_regulator *preg = config->driver_data;
++	u32 dropout;
++	int ret;
++
++	if (!of_property_present(node, "qcom,min-dropout-voltage"))
++		return 0;
++
++	ret = of_property_read_u32(node, "qcom,min-dropout-voltage", &dropout);
++	if (ret)
++		return ret;
++	if (!dropout || dropout > INT_MAX)
++		return -EINVAL;
++
++	preg->desc.min_dropout_uV = dropout;
++
++	return 0;
++}
++
+ static int pm8008_regulator_probe(struct platform_device *pdev)
+ {
+ 	const struct pm8008_regulator_data *data;
+@@ -139,6 +161,7 @@
+ 		desc->name = data->name;
+ 		desc->supply_name = data->supply_name;
+ 		desc->of_match = data->name;
++		desc->of_parse_cb = pm8008_regulator_parse_dt;
+ 		desc->regulators_node = of_match_ptr("regulators");
+ 		desc->ops = &pm8008_regulator_ops;
+ 		desc->type = REGULATOR_VOLTAGE;

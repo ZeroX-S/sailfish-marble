@@ -1,0 +1,7 @@
+e7538b12a7f7d37d2d1aa82f971e9398d4c63e7e33de2c41af22ed7eabb4f275  ./50-droid-vibrator.ini
+29e702afbb1ef9534b164913da5514a82f3055905bc34cc8dd5aca4bb5ae9cf2  ./kernel-symbols
+d523468d62d9b603cb3354294d70d4b2feabf2c3f1e43b0c96c9aabf32813708  ./libc++_shared.so
+0653510162363f1bfac357b54880448334affe5e58307c4dc06198992d0ae440  ./libngfd_droid-vibrator.so
+b332e722c14af923eb3564f2bf9d2e3d0f726b1758ca97bceb01ab54196af058  ./marble-android-vibrator
+d941ce45c24ab6fc8e8eec737e6effcb5662b86f08e9929e24f82bf34342d21d  ./phone-vibrator-probe.sh
+5e879511edff59eb9f780d25346e2b9ca8c6fe2e17d05deb3a742d06f6c0834e  ./qcom-spmi-haptics.ko

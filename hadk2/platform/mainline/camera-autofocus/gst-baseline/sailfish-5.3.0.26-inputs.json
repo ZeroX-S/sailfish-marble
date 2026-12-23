@@ -1,0 +1,354 @@
+[
+  {
+    "name": "elfutils-devel",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "0.195+git1",
+      "rel": "1.9.5.jolla"
+    },
+    "path": "oss/aarch64/elfutils-devel-0.195+git1-1.9.5.jolla.aarch64.rpm",
+    "sha256": "97fb43b84803f8bd45c6127e7559cc42ece244e99358ba8d4650ed5008c8f03b"
+  },
+  {
+    "name": "elfutils-libelf-devel",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "0.195+git1",
+      "rel": "1.9.5.jolla"
+    },
+    "path": "oss/aarch64/elfutils-libelf-devel-0.195+git1-1.9.5.jolla.aarch64.rpm",
+    "sha256": "564cd45d308abd543910a6da8650999ea73d3f8d767bb327d7d5033d3788b69f"
+  },
+  {
+    "name": "glib2",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "2.88.3+git2",
+      "rel": "1.12.1.jolla"
+    },
+    "path": "oss/aarch64/glib2-2.88.3+git2-1.12.1.jolla.aarch64.rpm",
+    "sha256": "9b63725f83b5ebd7275e8642a9090155e1fd5132a231bd40ab4339fda7669342"
+  },
+  {
+    "name": "glib2-devel",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "2.88.3+git2",
+      "rel": "1.12.1.jolla"
+    },
+    "path": "oss/aarch64/glib2-devel-2.88.3+git2-1.12.1.jolla.aarch64.rpm",
+    "sha256": "aebade80970d0ff21d9616361a77826b663274a6b94b0333b6d1c6dfbfe9979f"
+  },
+  {
+    "name": "glibc",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "2.41+git6",
+      "rel": "1.12.1.jolla"
+    },
+    "path": "oss/aarch64/glibc-2.41+git6-1.12.1.jolla.aarch64.rpm",
+    "sha256": "08392c1849b6d3d3bdcbf8209c53b0ac00a67c3cf9b2b1fb8fa8e9f736fb52c9"
+  },
+  {
+    "name": "glibc-devel",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "2.41+git6",
+      "rel": "1.12.1.jolla"
+    },
+    "path": "oss/aarch64/glibc-devel-2.41+git6-1.12.1.jolla.aarch64.rpm",
+    "sha256": "1685a9e8ac2b8da8f812b893aefde60ef3c79d3daa31cd6d1e3ed5fb6faf9328"
+  },
+  {
+    "name": "gstreamer1.0",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "1.28.6+git1",
+      "rel": "1.16.3.jolla"
+    },
+    "path": "oss/aarch64/gstreamer1.0-1.28.6+git1-1.16.3.jolla.aarch64.rpm",
+    "sha256": "c04d252d090c05f5db47c5806d323c89d81edcb28f634c33751fba48e9a02a5c"
+  },
+  {
+    "name": "gstreamer1.0-devel",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "1.28.6+git1",
+      "rel": "1.16.3.jolla"
+    },
+    "path": "oss/aarch64/gstreamer1.0-devel-1.28.6+git1-1.16.3.jolla.aarch64.rpm",
+    "sha256": "f6fd7d8a8411a2df072fcb84d7fa0107895c74b4d68ab27e57ea027e0004761c"
+  },
+  {
+    "name": "gstreamer1.0-plugins-bad",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "1.28.6+git1",
+      "rel": "1.15.3.jolla"
+    },
+    "path": "oss/aarch64/gstreamer1.0-plugins-bad-1.28.6+git1-1.15.3.jolla.aarch64.rpm",
+    "sha256": "906a3ad0bc1c97be2a98f81fadcbbc5933551b8fbfa8da2fc5066fadb52956d2"
+  },
+  {
+    "name": "gstreamer1.0-plugins-bad-devel",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "1.28.6+git1",
+      "rel": "1.15.3.jolla"
+    },
+    "path": "oss/aarch64/gstreamer1.0-plugins-bad-devel-1.28.6+git1-1.15.3.jolla.aarch64.rpm",
+    "sha256": "61f1ef0e04723b509e0d3c9b028a92ecc43f29b3dbf30eb664ea66e92b12733a"
+  },
+  {
+    "name": "gstreamer1.0-plugins-base",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "1.28.6+git1",
+      "rel": "1.15.4.jolla"
+    },
+    "path": "oss/aarch64/gstreamer1.0-plugins-base-1.28.6+git1-1.15.4.jolla.aarch64.rpm",
+    "sha256": "d4052481f0c7a3a010a61b91ced48f3d563494dcc9e5115ac40cffc646ee12e5"
+  },
+  {
+    "name": "gstreamer1.0-plugins-base-devel",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "1.28.6+git1",
+      "rel": "1.15.4.jolla"
+    },
+    "path": "oss/aarch64/gstreamer1.0-plugins-base-devel-1.28.6+git1-1.15.4.jolla.aarch64.rpm",
+    "sha256": "44b245d39d567f1e8a6c0b279d26b537bba8a447ff0d3cdfc2c8cbb70e0c4d89"
+  },
+  {
+    "name": "libdrm-devel",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "2.4.122+git1",
+      "rel": "1.7.5.jolla"
+    },
+    "path": "oss/aarch64/libdrm-devel-2.4.122+git1-1.7.5.jolla.aarch64.rpm",
+    "sha256": "6156014bcd3c223635a376ae243ba6507493b2d0d16fdb0f1d8deabdaea8f595"
+  },
+  {
+    "name": "libexif",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "0.6.26+git1",
+      "rel": "1.6.2.jolla"
+    },
+    "path": "oss/aarch64/libexif-0.6.26+git1-1.6.2.jolla.aarch64.rpm",
+    "sha256": "af0cf6845d1def33cb2a2bd3864a1c706f048682ae51065f2e8de2ba891c8703"
+  },
+  {
+    "name": "libexif-devel",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "0.6.26+git1",
+      "rel": "1.6.2.jolla"
+    },
+    "path": "oss/aarch64/libexif-devel-0.6.26+git1-1.6.2.jolla.aarch64.rpm",
+    "sha256": "ccd6b5919e28f36a5ca2ab6672a06b300729120a94c3dbe2b4534c4241d419c4"
+  },
+  {
+    "name": "libffi-devel",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "3.4.6+git1",
+      "rel": "1.8.4.jolla"
+    },
+    "path": "oss/aarch64/libffi-devel-3.4.6+git1-1.8.4.jolla.aarch64.rpm",
+    "sha256": "ab3024ab8eb61871412177085dc958804b047d53f9601da3d67fc93aa5b8ac07"
+  },
+  {
+    "name": "libnice-devel",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "0.1.24+git1",
+      "rel": "1.8.2.jolla"
+    },
+    "path": "oss/aarch64/libnice-devel-0.1.24+git1-1.8.2.jolla.aarch64.rpm",
+    "sha256": "5ec3d8ca5e9a55dccbf3df72acb585c8371a8795f1838473e6fb7858120fa3da"
+  },
+  {
+    "name": "libselinux-devel",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "3.7+git3",
+      "rel": "1.8.4.jolla"
+    },
+    "path": "oss/aarch64/libselinux-devel-3.7+git3-1.8.4.jolla.aarch64.rpm",
+    "sha256": "ddbc7ae014ceb9da56957ec97b0692edaac402b736ff4e56c758b76d37f41a7c"
+  },
+  {
+    "name": "libsepol-devel",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "3.7+git1",
+      "rel": "1.6.5.jolla"
+    },
+    "path": "oss/aarch64/libsepol-devel-3.7+git1-1.6.5.jolla.aarch64.rpm",
+    "sha256": "306ec0ee3f45ee71f3897cef0180378722118a2ac709a9a43f89af0f16072a3f"
+  },
+  {
+    "name": "mesa-llvmpipe-libEGL-devel",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "25.1.9+git1",
+      "rel": "1.10.1.jolla"
+    },
+    "path": "oss/aarch64/mesa-llvmpipe-libEGL-devel-25.1.9+git1-1.10.1.jolla.aarch64.rpm",
+    "sha256": "abd0628ed157dde09e5ae84b8ed402d53529971d5ce6a16d0505f19009640930"
+  },
+  {
+    "name": "mesa-llvmpipe-libGLESv2-devel",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "25.1.9+git1",
+      "rel": "1.10.1.jolla"
+    },
+    "path": "oss/aarch64/mesa-llvmpipe-libGLESv2-devel-25.1.9+git1-1.10.1.jolla.aarch64.rpm",
+    "sha256": "1daf1f96b20f83b24c3fde486b746c0fe65b497c4351f24038bcd72a860ad68f"
+  },
+  {
+    "name": "nemo-gstreamer1.0-interfaces",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "0.20211122.0",
+      "rel": "1.5.7.jolla"
+    },
+    "path": "oss/aarch64/nemo-gstreamer1.0-interfaces-0.20211122.0-1.5.7.jolla.aarch64.rpm",
+    "sha256": "621c79c37ec8698b29a2e6b83bc678449e7989b9df004356d7e5d670115e7f54"
+  },
+  {
+    "name": "nemo-gstreamer1.0-interfaces-devel",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "0.20211122.0",
+      "rel": "1.5.7.jolla"
+    },
+    "path": "oss/aarch64/nemo-gstreamer1.0-interfaces-devel-0.20211122.0-1.5.7.jolla.aarch64.rpm",
+    "sha256": "c731441b2f6c1555e50217564744162155a96cf75dd3b3846b73c5e28901293f"
+  },
+  {
+    "name": "openssl-devel",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "3.5.9+git2",
+      "rel": "1.18.1.jolla"
+    },
+    "path": "oss/aarch64/openssl-devel-3.5.9+git2-1.18.1.jolla.aarch64.rpm",
+    "sha256": "f25066f106dac20809e73558aa7093b16f87e776ed0f53ed5d6e8d6b3ed4293e"
+  },
+  {
+    "name": "orc",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "0.4.43+git1",
+      "rel": "1.13.2.jolla"
+    },
+    "path": "oss/aarch64/orc-0.4.43+git1-1.13.2.jolla.aarch64.rpm",
+    "sha256": "463f7f59f1a20a78f9c97a23b05eb54bb4fa10162c4ddf5847f00a17902e4423"
+  },
+  {
+    "name": "orc-devel",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "0.4.43+git1",
+      "rel": "1.13.2.jolla"
+    },
+    "path": "oss/aarch64/orc-devel-0.4.43+git1-1.13.2.jolla.aarch64.rpm",
+    "sha256": "e2c5669bd5c4282d4f28de66b15d2b13a041a64df3ce9028c636c15b8982e51a"
+  },
+  {
+    "name": "pcre2",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "10.46+git1",
+      "rel": "1.2.5.jolla"
+    },
+    "path": "oss/aarch64/pcre2-10.46+git1-1.2.5.jolla.aarch64.rpm",
+    "sha256": "0b42fe85e5f7a3b8fd2e3de99692e24c3545e8a2090b1c015d6b8f03553d810f"
+  },
+  {
+    "name": "pcre2-devel",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "10.46+git1",
+      "rel": "1.2.5.jolla"
+    },
+    "path": "oss/aarch64/pcre2-devel-10.46+git1-1.2.5.jolla.aarch64.rpm",
+    "sha256": "fc6ed8e63b789ff5ee90196e6f1c2ab8f050d904237c21f78690fe02f82e82ed"
+  },
+  {
+    "name": "wayland-devel",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "1.26.0+git1",
+      "rel": "1.10.2.jolla"
+    },
+    "path": "oss/aarch64/wayland-devel-1.26.0+git1-1.10.2.jolla.aarch64.rpm",
+    "sha256": "964cc664eee005d8aed64bc92881f0bcdc25b30077564b91d30862a08a311a14"
+  },
+  {
+    "name": "wayland-egl-devel",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "1.26.0+git1",
+      "rel": "1.10.2.jolla"
+    },
+    "path": "oss/aarch64/wayland-egl-devel-1.26.0+git1-1.10.2.jolla.aarch64.rpm",
+    "sha256": "265fccb1ebbddf443525769708b2188b0099003f6d87555baffef8f7099b6c04"
+  },
+  {
+    "name": "xz-devel",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "5.8.4+git1",
+      "rel": "1.8.1.jolla"
+    },
+    "path": "oss/aarch64/xz-devel-5.8.4+git1-1.8.1.jolla.aarch64.rpm",
+    "sha256": "6552aa1b63052d5f6112a9bf2b6ff2509f8ad28b2a7b309f90ce1d83099585ea"
+  },
+  {
+    "name": "zlib-devel",
+    "arch": "aarch64",
+    "version": {
+      "epoch": "0",
+      "ver": "1.3.2+git1",
+      "rel": "1.10.3.jolla"
+    },
+    "path": "oss/aarch64/zlib-devel-1.3.2+git1-1.10.3.jolla.aarch64.rpm",
+    "sha256": "257c52f047556e21c94f6de2369c1ea5d99e364b7bbe4c3f9c51ffd28f12c6e7"
+  }
+]

@@ -1,0 +1,46 @@
+--- a/start-android
++++ b/start-android
+@@ -80,18 +80,23 @@
+     } >> "$config"
+ done
+ 
+-lxc-start -n android -f "$config" -F -l INFO -o "$stage/lxc.log" &
+-launcher=$!
++launcher=
++published=0
++policy=/usr/libexec/marble-policy-launch/prepare.sh
+ 
+ cleanup()
+ {
+     result=$?
+-    if kill -0 "$launcher" 2>/dev/null; then
++    trap - EXIT HUP INT TERM
++    if [ -n "$launcher" ] && kill -0 "$launcher" 2>/dev/null; then
+         lxc-stop -n android -k >/dev/null 2>&1 || kill -TERM "$launcher" 2>/dev/null || :
+         wait "$launcher" || :
+     fi
+     if [ -f "$stage/stopping" ]; then
+         result=0
++    fi
++    if [ "$published" = 1 ]; then
++        /bin/sh "$policy" --withdraw || result=1
+     fi
+     while read -r name value; do
+         case "$name" in
+@@ -112,6 +117,16 @@
+ 
+ trap cleanup EXIT
+ trap 'exit 1' HUP INT TERM
++
++# No fallback after a requested staging failure. The stop handler
++# and captured sysctl restoration still belong to this one launcher.
++/bin/sh "$policy" --stage || fail policy-preparation
++published=1
++config=$stage/hardware-policy/android.conf
++[ -f "$config" ] && [ ! -L "$config" ] ||fail unpublished
++printf 'marble_policy=selected|mounts=41|state=pre-launch\n'
++lxc-start -n android -f "$config" -F -l INFO -o "$stage/lxc.log" &
++launcher=$!
+ 
+ lxc-wait -n android -s RUNNING -t 15 || fail container-start-timeout
+ init_pid=$(lxc-info -n android -pH)

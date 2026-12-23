@@ -1,0 +1,22 @@
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
+@@ -962,12 +962,15 @@
+ 
+ 	/* Create the planes, keeping track of one primary/cursor per crtc */
+ 	for (i = 0; i < catalog->sspp_count; i++) {
++		const struct dpu_sspp_cfg *sspp = &catalog->sspp[i];
++		bool cursor = sspp->features & BIT(DPU_SSPP_CURSOR);
++		bool primary = !msm_marble_sde_enabled() ||
++			       (sspp->type == SSPP_TYPE_DMA && !cursor);
+ 		enum drm_plane_type type;
+ 
+-		if ((catalog->sspp[i].features & BIT(DPU_SSPP_CURSOR))
+-			&& cursor_planes_idx < max_crtc_count)
++		if (cursor && cursor_planes_idx < max_crtc_count)
+ 			type = DRM_PLANE_TYPE_CURSOR;
+-		else if (primary_planes_idx < max_crtc_count)
++		else if (primary && primary_planes_idx < max_crtc_count)
+ 			type = DRM_PLANE_TYPE_PRIMARY;
+ 		else
+ 			type = DRM_PLANE_TYPE_OVERLAY;

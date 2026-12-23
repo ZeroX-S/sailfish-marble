@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+case "$(uname -r)" in
+  7.2.8|7.2.8-marble-hadk2)
+    exec /usr/libexec/marble-official/ab/marble-ab-mark-successful "$@"
+    ;;
+  *)
+    exit 64
+    ;;
+esac

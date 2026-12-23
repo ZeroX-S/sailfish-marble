@@ -1,0 +1,17 @@
+[Unit]
+Description=Expose the Marble UART and firmware to the Android Bluetooth HAL
+BindsTo=droid-hal-init.service
+PartOf=droid-hal-init.service
+After=droid-hal-init.service
+Before=marble-halium-bluebinder.service
+ConditionPathExists=/proc/device-tree/marble-bluetooth-power
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+RuntimeDirectory=marble-halium-bluetooth
+RuntimeDirectoryMode=0700
+ExecStart=/usr/libexec/marble-halium-bluetooth/prepare.sh start
+ExecStop=/usr/libexec/marble-halium-bluetooth/prepare.sh stop
+TimeoutStartSec=45
+TimeoutStopSec=30

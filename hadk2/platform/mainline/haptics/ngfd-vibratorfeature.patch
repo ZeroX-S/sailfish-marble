@@ -1,0 +1,79 @@
+diff --git a/src/binder.c b/src/binder.c
+index c1348d8..0ff17d1 100644
+--- a/src/binder.c
++++ b/src/binder.c
+@@ -14,7 +14,7 @@
+ #define BINDER_SERVICE_DEVICE "/dev/binder"
+ 
+ #define BINDER_SERVICE_IFACE_AIDL "android.hardware.vibrator.IVibrator"
+-#define BINDER_SERVICE_NAME_AIDL  BINDER_SERVICE_IFACE_AIDL "/default"
++#define BINDER_SERVICE_NAME_AIDL  BINDER_SERVICE_IFACE_AIDL "/vibratorfeature"
+ #define BINDER_SERVICE_CALLBACK_IFACE_AIDL "android.hardware.vibrator.IVibratorCallback"
+ 
+ #define BINDER_OFF_AIDL 2
+@@ -40,13 +40,14 @@ GBinderLocalReply *vibrator_callback_handler (
+ }
+ 
+ static void binder_died (GBinderRemoteObject *remote, void *user_data);
++static void cleanup (void);
+ 
+ static int connect (void)
+ {
+     N_DEBUG (LOG_CAT "connect to vibrator service");
+     m_service_manager = gbinder_servicemanager_new (BINDER_SERVICE_DEVICE);
+ 
+-    if (gbinder_servicemanager_wait(m_service_manager, -1)) {
++    if (m_service_manager && gbinder_servicemanager_wait (m_service_manager, 1500)) {
+         m_remote = gbinder_servicemanager_get_service_sync (m_service_manager,
+              BINDER_SERVICE_NAME_AIDL, NULL);
+         if (m_remote) {
+@@ -68,12 +69,14 @@ static int connect (void)
+         }
+     }
+     N_DEBUG (LOG_CAT "connect failed.");
++    cleanup ();
+     return -1;
+ }
+ 
+ static void cleanup (void)
+ {
+-    gbinder_remote_object_remove_handler (m_remote, m_death_id);
++    if (m_remote && m_death_id)
++        gbinder_remote_object_remove_handler (m_remote, m_death_id);
+     m_death_id = 0;
+     gbinder_local_object_unref (m_callback);
+     m_callback = NULL;
+@@ -105,12 +108,16 @@ void h_vibrator_close (void)
+ 
+ static void vibrator_write (int code, uint32_t timeout_ms)
+ {
+-    GBinderLocalRequest *req = gbinder_client_new_request2(m_client, code);
++    GBinderLocalRequest *req;
+     GBinderRemoteReply *reply;
+     GBinderReader reader;
+     GBinderWriter writer;
+     int32_t status;
++    int32_t exception;
+ 
++    if (!m_client && connect () != 0)
++        return;
++    req = gbinder_client_new_request2 (m_client, code);
+     gbinder_local_request_init_writer (req, &writer);
+ 
+     if (code == BINDER_ON_AIDL) {
+@@ -120,9 +127,14 @@ static void vibrator_write (int code, uint32_t timeout_ms)
+     reply = gbinder_client_transact_sync_reply (m_client, code, req, &status);
+     gbinder_local_request_unref (req);
+ 
+-    if (status != GBINDER_STATUS_OK) {
++    if (status != GBINDER_STATUS_OK || !reply) {
+         N_ERROR (LOG_CAT "failed to write to binder (status %d)", status);
++    } else {
++        gbinder_remote_reply_init_reader (reply, &reader);
++        if (!gbinder_reader_read_int32 (&reader, &exception) || exception != 0)
++            N_ERROR (LOG_CAT "Android vibrator rejected the request");
+     }
++    gbinder_remote_reply_unref (reply);
+ }
+ 
+ void h_vibrator_on (uint32_t timeout_ms)

@@ -1,0 +1,66 @@
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-xiaomi-marble.dts b/arch/arm64/boot/dts/qcom/sm8475-xiaomi-marble.dts
+--- a/arch/arm64/boot/dts/qcom/sm8475-xiaomi-marble.dts
++++ b/arch/arm64/boot/dts/qcom/sm8475-xiaomi-marble.dts
+@@ -370,6 +370,7 @@
+ 		/* panel vddio: stock 1.8 V */
+ 		pm8350c_l12: ldo12 {
+ 			regulator-name = "pm8350c_l12";
++			regulator-allow-set-load;
+ 			regulator-min-microvolt = <1800000>;
+ 			regulator-max-microvolt = <1800000>;
+ 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+@@ -378,6 +379,7 @@
+ 		/* panel vci: stock 3.0 V */
+ 		pm8350c_l13: ldo13 {
+ 			regulator-name = "pm8350c_l13";
++			regulator-allow-set-load;
+ 			regulator-min-microvolt = <3000000>;
+ 			regulator-max-microvolt = <3000000>;
+ 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+@@ -396,6 +398,7 @@
+ 		/* panel vddd: stock 1.2 V */
+ 		pm8350b_l1: ldo1 {
+ 			regulator-name = "pm8350b_l1";
++			regulator-allow-set-load;
+ 			regulator-min-microvolt = <1200000>;
+ 			regulator-max-microvolt = <1200000>;
+ 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+@@ -488,6 +491,8 @@
+ 
+ 		/* stock: qcom,platform-reset-gpio = <&tlmm 0 0> */
+ 		reset-gpios = <&tlmm 0 GPIO_ACTIVE_LOW>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&m16t_reset_default>;
+ 
+ 		vddio-supply = <&pm8350c_l12>;
+ 		vddd-supply = <&pm8350b_l1>;
+@@ -787,6 +792,13 @@
+ 	compatible = "qcom,sm8475-tlmm";
+ 	gpio-reserved-ranges = <28 4>, <36 4>;
+ 
++	m16t_reset_default: m16t-reset-default-state {
++		pins = "gpio0";
++		function = "gpio";
++		drive-strength = <8>;
++		bias-disable;
++	};
++
+ 	ts_reset_n: ts-reset-n-state {
+ 		pins = "gpio20";
+ 		function = "gpio";
+diff --git a/drivers/gpu/drm/panel/panel-xiaomi-m16t-36-02-0a.c b/drivers/gpu/drm/panel/panel-xiaomi-m16t-36-02-0a.c
+--- a/drivers/gpu/drm/panel/panel-xiaomi-m16t-36-02-0a.c
++++ b/drivers/gpu/drm/panel/panel-xiaomi-m16t-36-02-0a.c
+@@ -469,6 +469,12 @@
+ 	ctx->supplies[0].supply = "vddio";
+ 	ctx->supplies[1].supply = ctx->panel_0b ? "vci" : "vddd";
+ 	ctx->supplies[2].supply = ctx->panel_0b ? "vddd" : "vci";
++	if (ctx->panel_0b) {
++		/* Active supply loads from the stock 36 0d 0b panel. */
++		ctx->supplies[0].init_load_uA = 60700; /* vddio */
++		ctx->supplies[1].init_load_uA = 15000; /* vci */
++		ctx->supplies[2].init_load_uA = 200000; /* vddd */
++	}
+ 	ret = devm_regulator_bulk_get(dev, ARRAY_SIZE(ctx->supplies),
+ 				      ctx->supplies);
+ 	if (ret < 0)

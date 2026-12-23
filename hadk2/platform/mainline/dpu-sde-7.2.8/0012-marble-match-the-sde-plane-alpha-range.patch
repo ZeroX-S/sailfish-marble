@@ -1,0 +1,81 @@
+Subject: [PATCH] drm/msm/dpu: match the Marble SDE plane alpha range
+
+The original Composer uses the SDE alpha range 0..255 and submits 255
+for fully opaque layers. Passing 255 to DRM's 16-bit alpha property
+causes the hardware to round the alpha to zero, leaving both active
+planes transparent. Keep alpha in the standard 16-bit range in plane
+state and translate the dedicated SDE property's 8-bit userspace value.
+
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.h
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.h
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.h
+@@ -66,6 +66,7 @@
+ 	struct msm_kms base;
+ 	struct drm_device *dev;
+ 	const struct dpu_mdss_cfg *catalog;
++	struct drm_property *sde_plane_alpha;
+ 	struct drm_property *sde_plane_capabilities;
+ 	struct drm_property *sde_crtc_capabilities;
+ 	struct drm_property *sde_connector_capabilities;
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
+@@ -1795,12 +1795,37 @@
+ 	return false;
+ }
+ 
++/* The original SDE Composer uses an 8-bit opacity value. */
++static int dpu_plane_sde_set_property(struct drm_plane *plane,
++				      struct drm_plane_state *state,
++				      struct drm_property *property, u64 value)
++{
++	if (property != _dpu_plane_get_kms(plane)->sde_plane_alpha)
++		return -EINVAL;
++
++	state->alpha = value * (DRM_BLEND_ALPHA_OPAQUE / U8_MAX);
++	return 0;
++}
++
++static int dpu_plane_sde_get_property(struct drm_plane *plane,
++				      const struct drm_plane_state *state,
++				      struct drm_property *property, u64 *value)
++{
++	if (property != _dpu_plane_get_kms(plane)->sde_plane_alpha)
++		return -EINVAL;
++
++	*value = state->alpha / (DRM_BLEND_ALPHA_OPAQUE / U8_MAX);
++	return 0;
++}
++
+ static const struct drm_plane_funcs dpu_plane_funcs = {
+ 		.update_plane = drm_atomic_helper_update_plane,
+ 		.disable_plane = drm_atomic_helper_disable_plane,
+ 		.reset = dpu_plane_reset,
+ 		.atomic_duplicate_state = dpu_plane_duplicate_state,
+ 		.atomic_destroy_state = dpu_plane_destroy_state,
++		.atomic_set_property = dpu_plane_sde_set_property,
++		.atomic_get_property = dpu_plane_sde_get_property,
+ 		.atomic_print_state = dpu_plane_atomic_print_state,
+ 		.format_mod_supported = dpu_plane_format_mod_supported,
+ };
+@@ -1918,7 +1943,19 @@
+ 	if (ret)
+ 		DPU_ERROR("failed to install zpos property, rc = %d\n", ret);
+ 
+-	drm_plane_create_alpha_property(plane);
++	if (msm_marble_sde_enabled()) {
++		if (!kms->sde_plane_alpha) {
++			kms->sde_plane_alpha = drm_property_create_range(dev, 0,
++							     "alpha", 0, U8_MAX);
++			if (!kms->sde_plane_alpha)
++				return ERR_PTR(-ENOMEM);
++		}
++		drm_object_attach_property(&plane->base, kms->sde_plane_alpha, U8_MAX);
++	} else {
++		ret = drm_plane_create_alpha_property(plane);
++		if (ret)
++			return ERR_PTR(ret);
++	}
+ 	drm_plane_create_blend_mode_property(plane,
+ 			BIT(DRM_MODE_BLEND_PIXEL_NONE) |
+ 			BIT(DRM_MODE_BLEND_PREMULTI) |

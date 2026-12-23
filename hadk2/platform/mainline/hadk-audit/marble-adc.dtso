@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/dts-v1/;
+/plugin/;
+/* For the r56 physical tree. Only internal die temperature channels present
+ * in both Marble's vendor DT and mainline PMIC inventory are included. */
+&{/soc@0/spmi@c400000/pmic@0/adc@3100} {
+    #address-cells = <1>;
+    #size-cells = <0>;
+    channel@3 {
+        reg = <0x003>;
+        label = "pmk8350_die_temp";
+        qcom,pre-scaling = <1 1>;
+    };
+    channel@103 {
+        reg = <0x103>;
+        label = "pm8350_die_temp";
+        qcom,pre-scaling = <1 1>;
+    };
+    channel@303 {
+        reg = <0x303>;
+        label = "pm8350b_die_temp";
+        qcom,pre-scaling = <1 1>;
+    };
+    channel@403 {
+        reg = <0x403>;
+        label = "pmr735a_die_temp";
+        qcom,pre-scaling = <1 1>;
+    };
+};

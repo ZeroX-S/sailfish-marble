@@ -1,0 +1,121 @@
+Subject: [PATCH] drm/msm: describe the fixed Marble DSI mode to SDE
+
+The vendor Composer expects an immutable mode_properties entry keyed by
+the connector's advertised mode name. Populate it after the DRM routing
+is fully initialized, using the fixed panel timing and the configured
+DSI mode and compression. The change is scoped to the Marble profile.
+
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
+@@ -19,6 +19,7 @@
+ #include <drm/drm_file.h>
+ #include <drm/drm_framebuffer.h>
+ #include <drm/drm_managed.h>
++#include <drm/drm_probe_helper.h>
+ #include <drm/drm_property.h>
+ #include <drm/drm_vblank.h>
+ #include <drm/drm_writeback.h>
+@@ -65,8 +66,9 @@
+ 	drm_property_blob_put(data);
+ }
+ 
+-int dpu_kms_attach_sde_capabilities(struct drm_device *dev, struct drm_mode_object *obj,
+-				     struct drm_property **property, const char *text, size_t length)
++static int dpu_sde_attach_blob(struct drm_device *dev, struct drm_mode_object *obj,
++			       struct drm_property **property, const char *name,
++			       const char *text, size_t length)
+ {
+ 	struct drm_property_blob *blob;
+ 	int ret;
+@@ -74,7 +76,7 @@
+ 	if (!*property)
+ 		*property = drm_property_create(dev,
+ 			DRM_MODE_PROP_BLOB | DRM_MODE_PROP_IMMUTABLE,
+-			"capabilities", 0);
++			name, 0);
+ 	if (!*property)
+ 		return -ENOMEM;
+ 
+@@ -89,6 +91,13 @@
+ 	drm_object_attach_property(obj, *property, blob->base.id);
+ 	return 0;
+ }
++
++int dpu_kms_attach_sde_capabilities(struct drm_device *dev, struct drm_mode_object *obj,
++				     struct drm_property **property, const char *text, size_t length)
++{
++	return dpu_sde_attach_blob(dev, obj, property, "capabilities", text, length);
++}
++
+ static void _dpu_kms_mmu_destroy(struct dpu_kms *dpu_kms);
+ 
+ #ifdef CONFIG_DEBUG_FS
+@@ -636,6 +645,57 @@
+ 	return ret;
+ }
+ 
++static int dpu_sde_dsi_mode_properties(struct drm_device *dev)
++{
++	struct drm_connector_list_iter iterator;
++	struct drm_property *property = NULL;
++	struct drm_connector *connector;
++	struct drm_encoder *encoder;
++	struct drm_display_mode *mode;
++	int ret = -ENODEV;
++
++	drm_connector_list_iter_begin(dev, &iterator);
++	drm_for_each_connector_iter(connector, &iterator) {
++		char text[256];
++		bool command_mode, dsc;
++		int length;
++
++		if (connector->connector_type != DRM_MODE_CONNECTOR_DSI ||
++		    !is_power_of_2(connector->possible_encoders))
++			continue;
++		drm_connector_for_each_possible_encoder(connector, encoder)
++			break;
++		command_mode = dpu_encoder_get_intf_mode(encoder) == INTF_MODE_CMD;
++		dsc = !!dpu_encoder_get_dsc_config(encoder);
++
++		mutex_lock(&dev->mode_config.mutex);
++		drm_helper_probe_single_connector_modes(connector,
++				dev->mode_config.max_width, dev->mode_config.max_height);
++		/* Marble currently exposes one fixed panel timing and one DSI link. */
++		if (!list_is_singular(&connector->modes)) {
++			mutex_unlock(&dev->mode_config.mutex);
++			ret = -EOPNOTSUPP;
++			break;
++		}
++
++		mode = list_first_entry(&connector->modes, struct drm_display_mode, head);
++		length = scnprintf(text, sizeof(text),
++				   "mode_name=%s\nbit_clk_rate=0\nsubmode_idx=0\n"
++				   "panel_mode_capabilities=%u\ndsc_mode=%u\n"
++				   "topology=%s\nqsync_min_fps=0\n"
++				   "mdp_transfer_time_us=0\nallowed_mode_switch=1\n",
++				   mode->name, command_mode ? 2 : 1, dsc,
++				   dsc ? "sde_singlepipe_dsc" : "sde_singlepipe");
++		mutex_unlock(&dev->mode_config.mutex);
++
++		ret = dpu_sde_attach_blob(dev, &connector->base, &property,
++					  "mode_properties", text, length);
++		break;
++	}
++	drm_connector_list_iter_end(&iterator);
++	return ret;
++}
++
+ static int _dpu_kms_initialize_dsi(struct drm_device *dev,
+ 				    struct msm_drm_private *priv,
+ 				    struct dpu_kms *dpu_kms)
+@@ -947,6 +1007,9 @@
+ 	/* All CRTCs are compatible with all encoders */
+ 	drm_for_each_encoder(encoder, dev)
+ 		encoder->possible_crtcs = (1 << dev->mode_config.num_crtc) - 1;
++
++	if (msm_marble_sde_enabled() && dpu_kms->sde_connector_capabilities)
++		return dpu_sde_dsi_mode_properties(dev);
+ 
+ 	return 0;
+ }

@@ -1,0 +1,15 @@
+copy 1 16
+add:    onrestart restart vendor.bluetooth-1-0-qti
+add:    onrestart restart qseecom-service
+add:    onrestart restart vendor.qti.hardware.display.allocator
+add:    onrestart restart vendor.qti.hardware.display.composer
+add:    onrestart restart system_suspend
+add:    onrestart restart vendor.atrace-hal-1-0
+add:    onrestart restart gatekeeper-1-0
+add:    onrestart restart vendor.keymaster-4-1
+add:    onrestart restart vendor.keymint-qti
+add:    onrestart restart nqnfc_2_0_hal_service
+add:    onrestart restart qti_esepowermanager_service_1_1
+add:    onrestart restart qteeconnector-hal-1-0
+add:    onrestart restart secureelement-hal_1_2
+copy 19 36

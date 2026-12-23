@@ -1,0 +1,13 @@
+6cbadc9226c4af7ccb07b50caf27ffcbc2a4e409b13d25d0e21f6e6c4d30ecbb  /usr/lib/modules/7.2.8-marble-hadk2/kernel/drivers/phy/qualcomm/phy-qcom-qmp-pcie.ko
+19866efc656f46decf68a956fa27c653f2c23f3119a2c03e1b5a2b2d58a9e8ba  /usr/lib/modules/7.2.8-marble-hadk2/kernel/drivers/power/sequencing/pwrseq-qcom-wcn.ko
+1b6f2a585a7059485dfad904d8543677b38e47db77549c2a8feb7498621c350c  /usr/lib/modules/7.2.8-marble-hadk2/kernel/drivers/pci/pwrctrl/pci-pwrctrl-pwrseq.ko
+976d8ac3511905315c1abf73e57902fd81846bdbcb944cb07ef60e171e08cec8  /usr/lib/modules/7.2.8-marble-hadk2/kernel/net/qrtr/qrtr.ko
+cbc037e69349b33b07766695bd15622b579f7fa3351008b95b84ddde9a0122df  /usr/lib/modules/7.2.8-marble-hadk2/kernel/drivers/bus/mhi/host/mhi.ko
+08c841f2889bb93125789e215d2b83543afd4d3060012f4a332e5a6580e174fe  /usr/lib/modules/7.2.8-marble-hadk2/kernel/net/qrtr/qrtr-mhi.ko
+57e69933880d43c71b84a5dd747235c61b663c7e449a5141d73eac8fb86d13eb  /usr/lib/modules/7.2.8-marble-hadk2/kernel/drivers/soc/qcom/qmi_helpers.ko
+9b581e5776bd2904200b9bf5e66fc44564825e4ba88a27eda7027a4a65e17db8  /usr/lib/modules/7.2.8-marble-hadk2/kernel/net/rfkill/rfkill.ko
+6ffe027c30c83291f8daf70a4799a0b8a708126b9c0ca8b0b3f315ab7e734084  /usr/lib/modules/7.2.8-marble-hadk2/kernel/net/wireless/cfg80211.ko
+ad0ab2ae94e66e95befc6470263a28067933ea730d7a040913b87590df934904  /usr/lib/modules/7.2.8-marble-hadk2/kernel/lib/crypto/libarc4.ko
+8692615c699175c21cefa55201f04f505df4ab43e741491f0c82f03cb73963c4  /usr/lib/modules/7.2.8-marble-hadk2/kernel/net/mac80211/mac80211.ko
+b8bd2fa268b1bb0a4474cf262e7f8795e2589c5c6566699e940bdd1bd7e725be  /usr/lib/modules/7.2.8-marble-hadk2/kernel/drivers/net/wireless/ath/ath11k/ath11k.ko
+42927efdc63c04c9e61ca58b2140d6e00f9a79562896a14d4f62001b2d02b9ae  /usr/lib/modules/7.2.8-marble-hadk2/kernel/drivers/net/wireless/ath/ath11k/ath11k_pci.ko

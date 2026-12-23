@@ -1,0 +1,25 @@
+--- a/modules/iphb.c
++++ b/modules/iphb.c
+@@ -2280,8 +2280,20 @@
+     }
+ 
+     /* convert from monotonic time stamp to delay */
+-    if( tv_gt(&wakeup, now) && tv_lt(&wakeup, &tv_invalid) )
+-	sleeptime = wakeup.tv_sec - now->tv_sec;
++    if( tv_gt(&wakeup, now) && tv_lt(&wakeup, &tv_invalid) ) {
++        sleeptime = wakeup.tv_sec - now->tv_sec;
++        /* The relative alarm is programmed from the new wall-clock
++         * sample, not the start of its second. Do not round a client's
++         * deadline up on that boundary. Keep at least 3 whole seconds
++         * for suspend entry and leave near-expiry and fallback paths as
++         * before. Client delivery still checks the original minimum. */
++        if( linux_alarm_timerfd != -1 && sleeptime >= 4 &&
++            wakeup.tv_usec < now->tv_usec ) {
++            --sleeptime;
++            dsme_log(LOG_DEBUG, PFIX "whole-second timerfd delay: %ld",
++                     (long)sleeptime);
++        }
++    }
+ 
+     /* check time to next timed alarm, adjust delay if sooner */
+     alarmtime = clientlist_get_alarm_time();

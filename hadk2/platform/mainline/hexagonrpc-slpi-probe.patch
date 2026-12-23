@@ -1,0 +1,89 @@
+--- a/hexagonrpcd/rpcd.c
++++ b/hexagonrpcd/rpcd.c
+@@ -215,6 +215,7 @@
+ 	if (ret)
+ 		goto err;
+ 
++	fputs("marble_fastrpc=registered\n", stderr);
+ 	run_fastrpc_listener(fd, n_ifaces, ifaces);
+ 
+ 	fastrpc_localctl_deinit(ifaces[REMOTECTL]);
+@@ -423,6 +424,9 @@
+ 		goto err_close_dev;
+ 	}
+ 
++	if (attach_sns)
++		fputs("marble_fastrpc=attached\n", stderr);
++
+ 	ret = setup_environment(fd);
+ 	if (ret) {
+ 		perror("Could not setup environment variables");
+--- a/hexagonrpcd/listener.c
++++ b/hexagonrpcd/listener.c
+@@ -587,6 +587,7 @@
+ 				      const struct fastrpc_io_buffer *decoded,
+ 				      struct fastrpc_io_buffer **returned)
+ {
++	static unsigned int reported_calls;
+ 	const struct fastrpc_function_impl *impl;
+ 	uint32_t method = REMOTE_SCALARS_METHOD(sc);
+ 	int ret;
+@@ -639,6 +640,11 @@
+ 	}
+ 
+ 	*result = impl->impl(ifaces[handle]->data, decoded, *returned);
++	if (reported_calls < 16) {
++		fprintf(stderr, "marble_fastrpc_call=completed|interface=%s|method=%u|result=0x%08x\n",
++			ifaces[handle]->name, method, *result);
++		reported_calls++;
++	}
+ 
+ 	return 0;
+ }
+@@ -654,6 +660,7 @@
+ 	uint32_t rctx = 0;
+ 	uint32_t sc = REMOTE_SCALARS_MAKE(0, 0, 0);
+ 	uint32_t n_outbufs = 0;
++	int saw_request = 0;
+ 	int ret;
+ 
+ 	ret = adsp_listener_init2(fd);
+@@ -662,6 +669,7 @@
+ 		return ret;
+ 	}
+ 
++	fputs("marble_fastrpc=listener-initialized\n", stderr);
+ 	while (!ret) {
+ 		ret = return_for_next_invoke(fd,
+ 					     result, &rctx, &handle, &sc,
+@@ -669,6 +677,11 @@
+ 		if (ret)
+ 			break;
+ 
++		if (!saw_request) {
++			saw_request = 1;
++			fputs("marble_fastrpc=received-request\n", stderr);
++		}
++
+ 		if (returned != NULL)
+ 			iobuf_free(n_outbufs, returned);
+ 
+--- a/hexagonrpcd/apps_std.c
++++ b/hexagonrpcd/apps_std.c
+@@ -260,6 +260,8 @@
+ 	printf("write(%u, %u) -> %ld\n", first_in->fd, first_in->buf_size, ret);
+ #endif
+ 
++	if (ret > 0)
++		fputs("marble_sensor_registry=write\n", stderr);
+ 	first_out->written = ret;
+ 	first_out->is_eof = 0;
+ 
+@@ -356,6 +358,7 @@
+ 		return AEE_EFAILED;
+ 	}
+ 
++	fputs("marble_sensor_registry=rename\n", stderr);
+ 	return 0;
+ }
+ 

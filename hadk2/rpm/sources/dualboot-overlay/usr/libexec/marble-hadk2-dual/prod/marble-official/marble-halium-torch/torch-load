@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+[ "$(uname -r)" = 7.2.8-marble-hadk2 ]
+test -f /run/marble-hardware
+bb=/usr/libexec/marble-official/busybox
+for module in mc videodev v4l2-async led-class-flash v4l2-flash-led-class leds-qcom-flash; do
+    sysname=$(printf '%s' "$module" | tr - _)
+    [ -d "/sys/module/$sysname" ] && continue
+    "$bb" insmod "/usr/share/marble-hadk2-dual/torch/$module.ko" ||
+        [ -d "/sys/module/$sysname" ]
+done
+led=/sys/class/leds/white:flash
+[ "$(cat "$led/max_brightness")" = 255 ]
+[ "$(cat "$led/max_flash_brightness")" = 1000000 ]
+[ "$(cat "$led/max_flash_timeout")" = 200000 ]
+chown root:video "$led/brightness"
+chmod 0660 "$led/brightness"
+printf '%s\n' 'marble_halium_torch=ready|led=white:flash'

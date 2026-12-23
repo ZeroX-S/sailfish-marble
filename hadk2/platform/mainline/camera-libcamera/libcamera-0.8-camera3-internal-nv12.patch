@@ -1,0 +1,97 @@
+diff --git a/src/android/camera_stream.cpp b/src/android/camera_stream.cpp
+index 7da01dc..80f00e2 100644
+--- a/src/android/camera_stream.cpp
++++ b/src/android/camera_stream.cpp
+@@ -7,6 +7,7 @@
+ 
+ #include "camera_stream.h"
+ 
++#include <algorithm>
+ #include <errno.h>
+ #include <poll.h>
+ #include <string.h>
+@@ -14,6 +15,7 @@
+ #include <unistd.h>
+ 
+ #include <libcamera/formats.h>
++#include <libcamera/framebuffer_allocator.h>
+ 
+ #include "jpeg/post_processor_jpeg.h"
+ #include "yuv/post_processor_yuv.h"
+@@ -128,8 +130,26 @@ int CameraStream::configure()
+ 		worker_->start();
+ 	}
+ 
+-	allocator_ = std::make_unique<PlatformFrameBufferAllocator>(cameraDevice_);
+ 	mutex_ = std::make_unique<Mutex>();
++#if HAVE_SOFTISP_LIBYUV
++	if (type_ == Type::Internal && configuration().pixelFormat == formats::NV12) {
++		/* The framework sees only the encoded buffer from this stream. */
++		auto allocator = std::make_unique<FrameBufferAllocator>(cameraDevice_->camera());
++		if (allocator->allocate(stream()) > 0) {
++			const auto &buffers = allocator->buffers(stream());
++			if (std::all_of(buffers.begin(), buffers.end(), [](const auto &buffer) {
++				    return buffer->planes().size() == 2;
++			    })) {
++				MutexLocker locker(*mutex_);
++				for (const auto &buffer : buffers)
++					buffers_.push_back(buffer.get());
++				internalAllocator_ = std::move(allocator);
++			}
++		}
++	}
++#endif
++	if (!internalAllocator_)
++		allocator_ = std::make_unique<PlatformFrameBufferAllocator>(cameraDevice_);
+ 
+ 	camera3Stream_->max_buffers = configuration().bufferCount;
+ 
+@@ -206,12 +226,15 @@ void CameraStream::flush()
+ 
+ FrameBuffer *CameraStream::getBuffer()
+ {
+-	if (!allocator_)
++	if (!allocator_ && !internalAllocator_)
+ 		return nullptr;
+ 
+ 	MutexLocker locker(*mutex_);
+ 
+ 	if (buffers_.empty()) {
++		if (!allocator_)
++			return nullptr;
++
+ 		/*
+ 		 * Use HAL_PIXEL_FORMAT_YCBCR_420_888 unconditionally.
+ 		 *
+@@ -236,7 +259,7 @@ FrameBuffer *CameraStream::getBuffer()
+ 
+ void CameraStream::putBuffer(FrameBuffer *buffer)
+ {
+-	if (!allocator_)
++	if (!allocator_ && !internalAllocator_)
+ 		return;
+ 
+ 	MutexLocker locker(*mutex_);
+diff --git a/src/android/camera_stream.h b/src/android/camera_stream.h
+index 395552d..6b3829d 100644
+--- a/src/android/camera_stream.h
++++ b/src/android/camera_stream.h
+@@ -27,6 +27,10 @@
+ class CameraDevice;
+ class PlatformFrameBufferAllocator;
+ 
++namespace libcamera {
++class FrameBufferAllocator;
++}
++
+ class CameraStream
+ {
+ public:
+@@ -174,6 +178,7 @@ private:
+ 	const unsigned int index_;
+ 
+ 	std::unique_ptr<PlatformFrameBufferAllocator> allocator_;
++	std::unique_ptr<libcamera::FrameBufferAllocator> internalAllocator_;
+ 	std::vector<std::unique_ptr<libcamera::FrameBuffer>> allocatedBuffers_;
+ 	std::vector<libcamera::FrameBuffer *> buffers_ LIBCAMERA_TSA_GUARDED_BY(mutex_);
+ 	/*

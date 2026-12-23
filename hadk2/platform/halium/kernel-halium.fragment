@@ -1,0 +1,6 @@
+# Merge last, after the matching Marble vendor and early boot fragments.
+# The Sailfish Android LXC container runs privileged. No user namespace is needed.
+CONFIG_PID_NS=y
+# Sailfish 5.3's hybrid cgroup hierarchy uses these controllers for LXC.
+CONFIG_CGROUP_PIDS=y
+CONFIG_CGROUP_DEVICE=y

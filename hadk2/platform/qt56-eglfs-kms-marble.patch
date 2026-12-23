@@ -1,0 +1,803 @@
+diff --git a/src/plugins/platforms/eglfs/deviceintegration/eglfs_kms/qeglfskmsdevice.cpp b/src/plugins/platforms/eglfs/deviceintegration/eglfs_kms/qeglfskmsdevice.cpp
+index 6c7d34e2..1af6f271 100644
+--- a/src/plugins/platforms/eglfs/deviceintegration/eglfs_kms/qeglfskmsdevice.cpp
++++ b/src/plugins/platforms/eglfs/deviceintegration/eglfs_kms/qeglfskmsdevice.cpp
+@@ -68,8 +68,9 @@ int QEglFSKmsDevice::crtcForConnector(drmModeResPtr resources, drmModeConnectorP
+         drmModeFreeEncoder(encoder);
+ 
+         for (int j = 0; j < resources->count_crtcs; j++) {
+-            bool isPossible = possibleCrtcs & (1 << j);
+-            bool isAvailable = !(m_crtc_allocator & 1 << resources->crtcs[j]);
++            const quint32 crtcMask = quint32(1) << j;
++            bool isPossible = possibleCrtcs & crtcMask;
++            bool isAvailable = !(m_crtc_allocator & crtcMask);
+ 
+             if (isPossible && isAvailable)
+                 return j;
+@@ -95,6 +96,8 @@ static const char * const connector_type_names[] = {
+     "HDMI",
+     "TV",
+     "eDP",
++    "Virtual",
++    "DSI",
+ };
+ 
+ static QByteArray nameForConnector(const drmModeConnectorPtr connector)
+@@ -165,17 +168,24 @@ QEglFSKmsScreen *QEglFSKmsDevice::screenForConnector(drmModeResPtr resources, dr
+     OutputConfiguration configuration;
+     QSize configurationSize;
+     drmModeModeInfo configurationModeline;
++    int configuredRate = 0;
++    char trailing;
+ 
+-    const QByteArray mode = m_integration->outputSettings().value(QString::fromUtf8(connectorName))
+-            .value(QStringLiteral("mode"), QStringLiteral("preferred")).toByteArray().toLower();
++    const QVariantMap settings = m_integration->outputSettings().value(QString::fromUtf8(connectorName));
++    const QByteArray mode = settings.value(QStringLiteral("mode"), QStringLiteral("preferred")).toByteArray().toLower();
+     if (mode == "off") {
+         configuration = OutputConfigOff;
+     } else if (mode == "preferred") {
+         configuration = OutputConfigPreferred;
+     } else if (mode == "current") {
+         configuration = OutputConfigCurrent;
+-    } else if (sscanf(mode.constData(), "%dx%d", &configurationSize.rwidth(), &configurationSize.rheight()) == 2) {
++    } else if (sscanf(mode.constData(), "%dx%d@%d%c", &configurationSize.rwidth(),
++                      &configurationSize.rheight(), &configuredRate, &trailing) == 3 && configuredRate > 0) {
+         configuration = OutputConfigMode;
++    } else if (sscanf(mode.constData(), "%dx%d%c", &configurationSize.rwidth(),
++                      &configurationSize.rheight(), &trailing) == 2) {
++        configuration = OutputConfigMode;
++        configuredRate = 0;
+     } else if (parseModeline(mode, &configurationModeline)) {
+         configuration = OutputConfigModeline;
+     } else {
+@@ -200,7 +210,7 @@ QEglFSKmsScreen *QEglFSKmsDevice::screenForConnector(drmModeResPtr resources, dr
+     // Get the current mode on the current crtc
+     drmModeModeInfo crtc_mode;
+     memset(&crtc_mode, 0, sizeof crtc_mode);
+-    if (drmModeEncoderPtr encoder = drmModeGetEncoder(m_dri_fd, connector->connector_id)) {
++    if (drmModeEncoderPtr encoder = drmModeGetEncoder(m_dri_fd, connector->encoder_id)) {
+         drmModeCrtcPtr crtc = drmModeGetCrtc(m_dri_fd, encoder->crtc_id);
+         drmModeFreeEncoder(encoder);
+ 
+@@ -233,7 +243,8 @@ QEglFSKmsScreen *QEglFSKmsDevice::screenForConnector(drmModeResPtr resources, dr
+ 
+         if (configuration == OutputConfigMode &&
+                 m.hdisplay == configurationSize.width() &&
+-                m.vdisplay == configurationSize.height()) {
++                m.vdisplay == configurationSize.height() &&
++                (configuredRate == 0 || m.vrefresh == uint32_t(configuredRate))) {
+             configured = i;
+         }
+ 
+@@ -253,11 +264,15 @@ QEglFSKmsScreen *QEglFSKmsDevice::screenForConnector(drmModeResPtr resources, dr
+ 
+     if (current < 0 && crtc_mode.clock != 0) {
+         modes << crtc_mode;
+-        current = mode.size() - 1;
++        current = modes.size() - 1;
+     }
+ 
+     if (configuration == OutputConfigCurrent)
+         configured = current;
++    if (configuration == OutputConfigMode && configuredRate && configured < 0) {
++        qWarning() << "Requested refresh rate is unavailable on" << connectorName << mode;
++        return Q_NULLPTR;
++    }
+ 
+     int selected_mode = -1;
+ 
+@@ -287,12 +302,30 @@ QEglFSKmsScreen *QEglFSKmsDevice::screenForConnector(drmModeResPtr resources, dr
+         size.setWidth(connector->mmWidth);
+         size.setHeight(connector->mmHeight);
+     }
++    int idleMode = -1;
++    int activeMode = -1;
++    if (settings.value(QStringLiteral("adaptiveRefresh"), false).toBool() && configuredRate == 0) {
++        const drmModeModeInfo &selected = modes[selected_mode];
++        for (int i = 0; i < modes.size(); ++i) {
++            const drmModeModeInfo &candidate = modes[i];
++            if (candidate.hdisplay != selected.hdisplay || candidate.vdisplay != selected.vdisplay)
++                continue;
++            if (candidate.vrefresh == 60)
++                idleMode = i;
++            else if (candidate.vrefresh == 120)
++                activeMode = i;
++        }
++        if (idleMode >= 0 && activeMode >= 0)
++            selected_mode = idleMode;
++    }
+     QEglFSKmsOutput output = {
+         QString::fromUtf8(connectorName),
+         connector->connector_id,
+         crtc_id,
+         size,
+         selected_mode,
++        idleMode,
++        activeMode,
+         false,
+         drmModeGetCrtc(m_dri_fd, crtc_id),
+         modes,
+@@ -300,8 +333,7 @@ QEglFSKmsScreen *QEglFSKmsDevice::screenForConnector(drmModeResPtr resources, dr
+         connectorProperty(connector, QByteArrayLiteral("DPMS"))
+     };
+ 
+-    m_crtc_allocator |= (1 << output.crtc_id);
+-    m_connector_allocator |= (1 << output.connector_id);
++    m_crtc_allocator |= quint32(1) << crtc;
+ 
+     return new QEglFSKmsScreen(m_integration, this, output, pos);
+ }
+@@ -339,7 +371,6 @@ QEglFSKmsDevice::QEglFSKmsDevice(QEglFSKmsIntegration *integration, const QStrin
+     , m_dri_fd(-1)
+     , m_gbm_device(Q_NULLPTR)
+     , m_crtc_allocator(0)
+-    , m_connector_allocator(0)
+     , m_globalCursor(Q_NULLPTR)
+ {
+ }
+@@ -404,6 +435,12 @@ void QEglFSKmsDevice::createScreens()
+         if (!connector)
+             continue;
+ 
++        if (connector->connector_type != DRM_MODE_CONNECTOR_DSI ||
++                connector->connection != DRM_MODE_CONNECTED) {
++            drmModeFreeConnector(connector);
++            continue;
++        }
++
+         QEglFSKmsScreen *screen = screenForConnector(resources, connector, pos);
+         if (screen) {
+             integration->addScreen(screen);
+diff --git a/src/plugins/platforms/eglfs/deviceintegration/eglfs_kms/qeglfskmsdevice.h b/src/plugins/platforms/eglfs/deviceintegration/eglfs_kms/qeglfskmsdevice.h
+index 411f9a72..fbacc8fc 100644
+--- a/src/plugins/platforms/eglfs/deviceintegration/eglfs_kms/qeglfskmsdevice.h
++++ b/src/plugins/platforms/eglfs/deviceintegration/eglfs_kms/qeglfskmsdevice.h
+@@ -72,7 +72,6 @@ private:
+     gbm_device *m_gbm_device;
+ 
+     quint32 m_crtc_allocator;
+-    quint32 m_connector_allocator;
+ 
+     QEglFSKmsCursor *m_globalCursor;
+ 
+diff --git a/src/plugins/platforms/eglfs/deviceintegration/eglfs_kms/qeglfskmsscreen.cpp b/src/plugins/platforms/eglfs/deviceintegration/eglfs_kms/qeglfskmsscreen.cpp
+index 31b2c5c9..9383d081 100644
+--- a/src/plugins/platforms/eglfs/deviceintegration/eglfs_kms/qeglfskmsscreen.cpp
++++ b/src/plugins/platforms/eglfs/deviceintegration/eglfs_kms/qeglfskmsscreen.cpp
+@@ -38,6 +38,16 @@
+ #include "qeglfsintegration.h"
+ 
+ #include <QtCore/QLoggingCategory>
++#include <QtCore/QHash>
++#include <QtCore/QTimer>
++#include <QtGui/qpa/qwindowsysteminterface.h>
++
++#include <poll.h>
++
++#include <memory>
++#include <unistd.h>
++#include <stdint.h>
++#include <drm.h>
+ 
+ #include <QtGui/private/qguiapplication_p.h>
+ #include <QtPlatformSupport/private/qfbvthandler_p.h>
+@@ -49,10 +59,15 @@ Q_DECLARE_LOGGING_CATEGORY(qLcEglfsKmsDebug)
+ class QEglFSKmsInterruptHandler : public QObject
+ {
+ public:
+-    QEglFSKmsInterruptHandler(QEglFSKmsScreen *screen) : m_screen(screen) {
++    QEglFSKmsInterruptHandler(QEglFSKmsScreen *screen, bool adaptive) : m_screen(screen) {
+         m_vtHandler = static_cast<QEglFSIntegration *>(QGuiApplicationPrivate::platformIntegration())->vtHandler();
+         connect(m_vtHandler, &QFbVtHandler::interrupted, this, &QEglFSKmsInterruptHandler::restoreVideoMode);
+         connect(m_vtHandler, &QFbVtHandler::aboutToSuspend, this, &QEglFSKmsInterruptHandler::restoreVideoMode);
++        if (adaptive) {
++            QTimer *idle = new QTimer(this);
++            connect(idle, &QTimer::timeout, this, [this] { m_screen->reduceIdleRefresh(); });
++            idle->start(400);
++        }
+     }
+ 
+ public slots:
+@@ -63,38 +78,207 @@ private:
+     QEglFSKmsScreen *m_screen;
+ };
+ 
+-void QEglFSKmsScreen::bufferDestroyedHandler(gbm_bo *bo, void *data)
++class QEglFSKmsPanelPower
+ {
+-    FrameBuffer *fb = static_cast<FrameBuffer *>(data);
++public:
++    QEglFSKmsPanelPower(int fd, uint32_t connector, uint32_t crtc)
++        : m_fd(fd), m_connector(connector), m_crtc(crtc) {}
+ 
+-    if (fb->fb) {
+-        gbm_device *device = gbm_bo_get_device(bo);
+-        drmModeRmFB(gbm_device_get_fd(device), fb->fb);
++    bool initialize()
++    {
++        if (drmSetClientCap(m_fd, DRM_CLIENT_CAP_ATOMIC, 1))
++            return false;
++
++        m_connectorProperties = properties(m_connector, DRM_MODE_OBJECT_CONNECTOR);
++        m_crtcProperties = properties(m_crtc, DRM_MODE_OBJECT_CRTC);
++        std::unique_ptr<drmModePropertyRes, decltype(&drmModeFreeProperty)> lp(
++            drmModeGetProperty(m_fd, m_connectorProperties.value("LP")), drmModeFreeProperty);
++        if (!lp || !(lp->flags & DRM_MODE_PROP_ENUM) ||
++            !hasProperties(m_connectorProperties, {"RETIRE_FENCE"}) ||
++            !hasProperties(m_crtcProperties, {"ACTIVE"}))
++            return false;
++
++        bool foundOn = false;
++        bool foundOff = false;
++        for (int index = 0; index < lp->count_enums; ++index) {
++            const QByteArray name(lp->enums[index].name);
++            if (name == "ON") {
++                m_lpOn = lp->enums[index].value;
++                foundOn = true;
++            } else if (name == "OFF") {
++                m_lpOff = lp->enums[index].value;
++                foundOff = true;
++            }
++        }
++        if (!foundOn || !foundOff)
++            return false;
++
++        std::unique_ptr<drmModePlaneRes, decltype(&drmModeFreePlaneResources)> planes(
++            drmModeGetPlaneResources(m_fd), drmModeFreePlaneResources);
++        if (!planes)
++            return false;
++        for (uint32_t index = 0; index < planes->count_planes; ++index) {
++            std::unique_ptr<drmModePlane, decltype(&drmModeFreePlane)> plane(
++                drmModeGetPlane(m_fd, planes->planes[index]), drmModeFreePlane);
++            if (!plane || plane->crtc_id != m_crtc)
++                continue;
++            uint64_t type = 0;
++            const auto planeProperties = properties(plane->plane_id, DRM_MODE_OBJECT_PLANE, &type);
++            if (type != DRM_PLANE_TYPE_PRIMARY)
++                continue;
++            if (!hasProperties(planeProperties, {"CRTC_ID", "FB_ID", "SRC_X", "SRC_Y", "SRC_W",
++                                                 "SRC_H", "CRTC_X", "CRTC_Y", "CRTC_W", "CRTC_H"}))
++                return false;
++            m_plane = plane->plane_id;
++            m_planeProperties = planeProperties;
++            return true;
++        }
++        return false;
+     }
+ 
+-    delete fb;
+-}
++    bool commit(bool on, uint32_t framebuffer, const QSize &size)
++    {
++        std::unique_ptr<drmModeAtomicReq, decltype(&drmModeAtomicFree)> request(
++            drmModeAtomicAlloc(), drmModeAtomicFree);
++        if (!request)
++            return false;
++
++        auto add = [&request](uint32_t object, const Properties &props, const char *name, uint64_t value) {
++            return drmModeAtomicAddProperty(request.get(), object, props.value(name), value) >= 0;
++        };
++        if (!add(m_connector, m_connectorProperties, "LP", on ? m_lpOn : m_lpOff) ||
++            !add(m_crtc, m_crtcProperties, "ACTIVE", on) ||
++            !add(m_plane, m_planeProperties, "CRTC_ID", on ? m_crtc : 0) ||
++            !add(m_plane, m_planeProperties, "FB_ID", on ? framebuffer : 0))
++            return false;
++
++        if (on &&
++            (!add(m_plane, m_planeProperties, "SRC_X", 0) ||
++             !add(m_plane, m_planeProperties, "SRC_Y", 0) ||
++             !add(m_plane, m_planeProperties, "SRC_W", uint64_t(size.width()) << 16) ||
++             !add(m_plane, m_planeProperties, "SRC_H", uint64_t(size.height()) << 16) ||
++             !add(m_plane, m_planeProperties, "CRTC_X", 0) ||
++             !add(m_plane, m_planeProperties, "CRTC_Y", 0) ||
++             !add(m_plane, m_planeProperties, "CRTC_W", size.width()) ||
++             !add(m_plane, m_planeProperties, "CRTC_H", size.height())))
++            return false;
++
++        // Qualcomm's RETIRE_FENCE property accepts a pointer to an int64_t fd.
++        int64_t retireFd = -1;
++        if (!add(m_connector, m_connectorProperties, "RETIRE_FENCE",
++                 reinterpret_cast<uintptr_t>(&retireFd)))
++            return false;
++        const int result = drmModeAtomicCommit(m_fd, request.get(), DRM_MODE_ATOMIC_ALLOW_MODESET, nullptr);
++        if (result)
++            qErrnoWarning("Marble atomic panel power commit failed (on=%d)", on);
++
++        bool retired = false;
++        if (retireFd >= 0) {
++            if (!result) {
++                pollfd fence = { int(retireFd), POLLIN, 0 };
++                retired = poll(&fence, 1, 250) > 0 && (fence.revents & POLLIN);
++            }
++            close(int(retireFd));
++        }
++        if (result)
++            return false;
++        qInfo("marble_kms_power=committed|state=%s|lp=%llu|crtc=%u|plane=%u|fb=%u|retire=%s",
++              on ? "on" : "off", static_cast<unsigned long long>(on ? m_lpOn : m_lpOff),
++              m_crtc, m_plane, on ? framebuffer : 0, retired ? "signaled" : "unconfirmed");
++        return true;
++    }
+ 
+-QEglFSKmsScreen::FrameBuffer *QEglFSKmsScreen::framebufferForBufferObject(gbm_bo *bo)
+-{
++private:
++    using Properties = QHash<QByteArray, uint32_t>;
++
++    static bool hasProperties(const Properties &properties, std::initializer_list<const char *> names)
+     {
+-        FrameBuffer *fb = static_cast<FrameBuffer *>(gbm_bo_get_user_data(bo));
+-        if (fb)
+-            return fb;
++        for (const char *name : names) {
++            if (!properties.contains(name))
++                return false;
++        }
++        return true;
+     }
+ 
+-    uint32_t width = gbm_bo_get_width(bo);
+-    uint32_t height = gbm_bo_get_height(bo);
+-    uint32_t stride = gbm_bo_get_stride(bo);
+-    uint32_t handle = gbm_bo_get_handle(bo).u32;
++    Properties properties(uint32_t object, uint32_t type, uint64_t *planeType = nullptr) const
++    {
++        std::unique_ptr<drmModeObjectProperties, decltype(&drmModeFreeObjectProperties)> list(
++            drmModeObjectGetProperties(m_fd, object, type), drmModeFreeObjectProperties);
++        Properties result;
++        if (!list)
++            return result;
++        for (uint32_t index = 0; index < list->count_props; ++index) {
++            std::unique_ptr<drmModePropertyRes, decltype(&drmModeFreeProperty)> prop(
++                drmModeGetProperty(m_fd, list->props[index]), drmModeFreeProperty);
++            if (!prop)
++                continue;
++            result.insert(prop->name, prop->prop_id);
++            if (planeType && QByteArray(prop->name) == "type")
++                *planeType = list->prop_values[index];
++        }
++        return result;
++    }
+ 
+-    QScopedPointer<FrameBuffer> fb(new FrameBuffer);
++    const int m_fd;
++    const uint32_t m_connector;
++    const uint32_t m_crtc;
++    uint32_t m_plane = 0;
++    uint64_t m_lpOn = 0;
++    uint64_t m_lpOff = 0;
++    Properties m_connectorProperties;
++    Properties m_crtcProperties;
++    Properties m_planeProperties;
++};
+ 
+-    int ret = drmModeAddFB(m_device->fd(), width, height, 24, 32,
+-                           stride, handle, &fb->fb);
++static void closeImportedScanoutHandle(int fd, uint32_t handle)
++{
++    if (handle) {
++        drm_gem_close request = {};
++        request.handle = handle;
++        drmIoctl(fd, DRM_IOCTL_GEM_CLOSE, &request);
++    }
++}
+ 
+-    if (ret) {
+-        qWarning("Failed to create KMS FB!");
++void QEglFSKmsScreen::bufferDestroyedHandler(gbm_bo *bo, void *data)
++{
++    FrameBuffer *fb = static_cast<FrameBuffer *>(data);
++    const int fd = gbm_device_get_fd(gbm_bo_get_device(bo));
++    drmModeRmFB(fd, fb->fb);
++    closeImportedScanoutHandle(fd, fb->importedHandle);
++    delete fb;
++}
++
++QEglFSKmsScreen::FrameBuffer *QEglFSKmsScreen::framebufferForBufferObject(gbm_bo *bo)
++{
++    if (FrameBuffer *cached = static_cast<FrameBuffer *>(gbm_bo_get_user_data(bo)))
++        return cached;
++
++    QScopedPointer<FrameBuffer> fb(new FrameBuffer{});
++    const int fd = m_device->fd();
++    uint32_t handles[4] = { gbm_bo_get_handle(bo).u32 };
++    const uint32_t pitches[4] = { gbm_bo_get_stride(bo) };
++    const uint32_t offsets[4] = {};
++
++    // KGSL allocates the render buffers; the display controller imports them.
++    if (!handles[0] || handles[0] == UINT32_MAX) {
++        const int primeFd = gbm_bo_get_fd(bo);
++        if (primeFd < 0) {
++            qErrnoWarning("Could not export GBM framebuffer");
++            return Q_NULLPTR;
++        }
++        const int ret = drmPrimeFDToHandle(fd, primeFd, &fb->importedHandle);
++        close(primeFd);
++        if (ret) {
++            qErrnoWarning("Could not import GBM framebuffer into KMS");
++            return Q_NULLPTR;
++        }
++        handles[0] = fb->importedHandle;
++    }
++
++    if (drmModeAddFB2(fd, gbm_bo_get_width(bo), gbm_bo_get_height(bo),
++                     gbm_bo_get_format(bo), handles, pitches, offsets, &fb->fb, 0)) {
++        qErrnoWarning("Could not register KMS framebuffer");
++        closeImportedScanoutHandle(fd, fb->importedHandle);
+         return Q_NULLPTR;
+     }
+ 
+@@ -116,8 +300,18 @@ QEglFSKmsScreen::QEglFSKmsScreen(QEglFSKmsIntegration *integration,
+     , m_pos(position)
+     , m_cursor(Q_NULLPTR)
+     , m_powerState(PowerStateOn)
+-    , m_interruptHandler(new QEglFSKmsInterruptHandler(this))
++    , m_refresh(output.modes[output.mode].vrefresh)
++    , m_size(output.modes[output.mode].hdisplay, output.modes[output.mode].vdisplay)
++    , m_firstFlip(true)
++    , m_lastFrame(-1000)
++    , m_frameStreak(0)
++    , m_adaptive(output.idleMode >= 0 && output.activeMode >= 0)
++    , m_firstTimestamp(0)
++    , m_lastTimestamp(0)
++    , m_flips(0)
++    , m_interruptHandler(new QEglFSKmsInterruptHandler(this, m_adaptive))
+ {
++    m_clock.start();
+     m_siblings << this;
+ }
+ 
+@@ -143,10 +337,7 @@ QRect QEglFSKmsScreen::geometry() const
+     if (width != 0 && height != 0) {
+         return QRect(0, 0, width, height);
+     } else {
+-        const int mode = m_output.mode;
+-        return QRect(m_pos.x(), m_pos.y(),
+-                     m_output.modes[mode].hdisplay,
+-                     m_output.modes[mode].vdisplay);
++        return QRect(m_pos, m_size);
+     }
+ }
+ 
+@@ -167,10 +358,7 @@ QSizeF QEglFSKmsScreen::physicalSize() const
+ 
+ QSize QEglFSKmsScreen::screenSize() const
+ {
+-    const int mode = m_output.mode;
+-
+-    return QSize(m_output.modes[mode].hdisplay,
+-                 m_output.modes[mode].vdisplay);
++    return m_size;
+ }
+ 
+ QDpi QEglFSKmsScreen::logicalDpi() const
+@@ -225,7 +413,7 @@ gbm_surface *QEglFSKmsScreen::createSurface()
+                                            screenSize().width(),
+                                            screenSize().height(),
+                                            GBM_FORMAT_XRGB8888,
+-                                           GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING);
++                                           GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING | GBM_BO_USE_LINEAR);
+     }
+     return m_gbm_surface;
+ }
+@@ -250,21 +438,68 @@ void QEglFSKmsScreen::destroySurface()
+ 
+ void QEglFSKmsScreen::waitForFlip()
+ {
+-    // Don't lock the mutex unless we actually need to
+-    if (!m_gbm_bo_next)
+-        return;
+-
+     QMutexLocker lock(&m_waitForFlipMutex);
+     while (m_gbm_bo_next)
+         m_device->handleDrmEvent();
+ }
+ 
++bool QEglFSKmsScreen::drainPendingFlip(int timeoutMs)
++{
++    if (m_gbm_bo_next) {
++        pollfd pending = { m_device->fd(), POLLIN, 0 };
++        if (poll(&pending, 1, timeoutMs) <= 0 || !(pending.revents & POLLIN))
++            return false;
++        m_device->handleDrmEvent();
++    }
++    return !m_gbm_bo_next;
++}
++
++bool QEglFSKmsScreen::applyMode(int mode, FrameBuffer *fb, const char *reason)
++{
++    drmModeModeInfo &timing = m_output.modes[mode];
++    if (drmModeSetCrtc(m_device->fd(), m_output.crtc_id, fb->fb, 0, 0,
++                       &m_output.connector_id, 1, &timing)) {
++        qErrnoWarning("Could not set DRM mode at %u Hz", timing.vrefresh);
++        return false;
++    }
++
++    m_output.mode = mode;
++    m_output.mode_set = true;
++    const int previous = m_refresh.fetchAndStoreOrdered(timing.vrefresh);
++    if (previous != int(timing.vrefresh) && screen())
++        QWindowSystemInterface::handleScreenRefreshRateChange(screen(), refreshRate());
++    m_firstTimestamp = 0;
++    m_lastTimestamp = 0;
++    m_flips = 0;
++    qInfo("marble_kms_refresh=applied|hz=%u|reason=%s|crtc=%u",
++          timing.vrefresh, reason, m_output.crtc_id);
++    return true;
++}
++
++void QEglFSKmsScreen::reduceIdleRefresh()
++{
++    QMutexLocker lock(&m_waitForFlipMutex);
++    if (!m_adaptive || !m_output.mode_set || !m_gbm_bo_current ||
++        m_output.mode != m_output.activeMode || powerState() != PowerStateOn ||
++        m_clock.elapsed() - m_lastFrame < 1200)
++        return;
++
++    if (!drainPendingFlip(0))
++        return;
++    auto *fb = static_cast<FrameBuffer *>(gbm_bo_get_user_data(m_gbm_bo_current));
++    if (fb && !applyMode(m_output.idleMode, fb, "idle"))
++        m_adaptive = false;
++}
++
+ void QEglFSKmsScreen::flip()
+ {
++    QMutexLocker lock(&m_waitForFlipMutex);
+     if (!m_gbm_surface) {
+         qWarning("Cannot sync before platform init!");
+         return;
+     }
++    if (powerState() == PowerStateOff && !m_panelWakePending)
++        return;
+ 
+     m_gbm_bo_next = gbm_surface_lock_front_buffer(m_gbm_surface);
+     if (!m_gbm_bo_next) {
+@@ -273,21 +508,41 @@ void QEglFSKmsScreen::flip()
+     }
+ 
+     FrameBuffer *fb = framebufferForBufferObject(m_gbm_bo_next);
++    if (!fb) {
++        gbm_surface_release_buffer(m_gbm_surface, m_gbm_bo_next);
++        m_gbm_bo_next = Q_NULLPTR;
++        return;
++    }
+ 
+-    if (!m_output.mode_set) {
+-        int ret = drmModeSetCrtc(m_device->fd(),
+-                                 m_output.crtc_id,
+-                                 fb->fb,
+-                                 0, 0,
+-                                 &m_output.connector_id, 1,
+-                                 &m_output.modes[m_output.mode]);
+-
+-        if (ret) {
+-            qErrnoWarning("Could not set DRM mode!");
+-        } else {
+-            m_output.mode_set = true;
+-            setPowerState(PowerStateOn);
++    const bool firstMode = !m_output.mode_set;
++    const qint64 now = m_clock.elapsed();
++    m_frameStreak = now - m_lastFrame <= 50 ? qMin(m_frameStreak + 1, 3) : 1;
++    m_lastFrame = now;
++    const bool boost = !firstMode && m_adaptive && m_frameStreak >= 3 &&
++        m_output.mode != m_output.activeMode && powerState() == PowerStateOn;
++
++    if (firstMode || boost || m_panelWakePending) {
++        if (m_panelWakePending ? finishPanelWake(fb) :
++            applyMode(boost ? m_output.activeMode : m_output.mode, fb, boost ? "animated" : "start")) {
++            if (firstMode) {
++                if (!m_panelPower)
++                    setLegacyPowerState(PowerStateOn);
++                qInfo("marble_direct_kms=mode-set|connector=%u|crtc=%u|fb=%u|width=%d|height=%d",
++                      m_output.connector_id, m_output.crtc_id, fb->fb,
++                      screenSize().width(), screenSize().height());
++            }
++            if (m_gbm_bo_current)
++                gbm_surface_release_buffer(m_gbm_surface, m_gbm_bo_current);
++            m_gbm_bo_current = m_gbm_bo_next;
++            m_gbm_bo_next = Q_NULLPTR;
++            return;
++        }
++        if (firstMode || m_panelWakePending) {
++            gbm_surface_release_buffer(m_gbm_surface, m_gbm_bo_next);
++            m_gbm_bo_next = Q_NULLPTR;
++            return;
+         }
++        m_adaptive = false;
+     }
+ 
+     int ret = drmModePageFlip(m_device->fd(),
+@@ -304,6 +559,31 @@ void QEglFSKmsScreen::flip()
+ 
+ void QEglFSKmsScreen::flipFinished()
+ {
++    static const bool logTiming = qEnvironmentVariableIsSet("MARBLE_QT_KMS_TIMING");
++    if (logTiming) {
++        const quint64 timestamp = m_clock.nsecsElapsed() / 1000;
++        if (!m_firstTimestamp || timestamp - m_lastTimestamp > 250000) {
++            m_firstTimestamp = timestamp;
++            m_flips = 0;
++        } else {
++            ++m_flips;
++            const quint64 elapsed = timestamp - m_firstTimestamp;
++            if (elapsed >= 1000000) {
++                qInfo("marble_kms_frames|hz=%d|count=%u|ms=%llu|fps=%.1f",
++                      m_refresh.loadAcquire(), m_flips,
++                      static_cast<unsigned long long>(elapsed / 1000), m_flips * 1000000.0 / elapsed);
++                m_firstTimestamp = timestamp;
++                m_flips = 0;
++            }
++        }
++        m_lastTimestamp = timestamp;
++    }
++    if (m_firstFlip) {
++        const FrameBuffer *fb = static_cast<FrameBuffer *>(gbm_bo_get_user_data(m_gbm_bo_next));
++        qInfo("marble_direct_kms=page-flipped|connector=%u|crtc=%u|fb=%u|prime=%d",
++              m_output.connector_id, m_output.crtc_id, fb->fb, fb->importedHandle != 0);
++        m_firstFlip = false;
++    }
+     if (m_gbm_bo_current)
+         gbm_surface_release_buffer(m_gbm_surface,
+                                    m_gbm_bo_current);
+@@ -314,6 +594,7 @@ void QEglFSKmsScreen::flipFinished()
+ 
+ void QEglFSKmsScreen::restoreMode()
+ {
++    QMutexLocker lock(&m_waitForFlipMutex);
+     if (m_output.mode_set && m_output.saved_crtc) {
+         drmModeSetCrtc(m_device->fd(),
+                        m_output.saved_crtc->crtc_id,
+@@ -328,7 +609,7 @@ void QEglFSKmsScreen::restoreMode()
+ 
+ qreal QEglFSKmsScreen::refreshRate() const
+ {
+-    quint32 refresh = m_output.modes[m_output.mode].vrefresh;
++    const int refresh = m_refresh.loadAcquire();
+     return refresh > 0 ? refresh : 60;
+ }
+ 
+@@ -352,17 +633,66 @@ QPlatformScreen::SubpixelAntialiasingType QEglFSKmsScreen::subpixelAntialiasingT
+ 
+ QPlatformScreen::PowerState QEglFSKmsScreen::powerState() const
+ {
+-    return m_powerState;
++    return QPlatformScreen::PowerState(m_powerState.loadAcquire());
+ }
+ 
+ void QEglFSKmsScreen::setPowerState(QPlatformScreen::PowerState state)
+ {
+-    if (!m_output.dpms_prop)
++    QMutexLocker lock(&m_waitForFlipMutex);
++    if (state == powerState() && !m_panelWakePending)
++        return;
++
++    if (!m_panelPowerProbed && m_output.mode_set) {
++        m_panelPowerProbed = true;
++        QScopedPointer<QEglFSKmsPanelPower> panel(
++            new QEglFSKmsPanelPower(m_device->fd(), m_output.connector_id, m_output.crtc_id));
++        if (panel->initialize())
++            m_panelPower.reset(panel.take());
++        else
++            qWarning("Marble atomic panel power properties unavailable; using legacy DPMS");
++    }
++
++    if (!m_panelPower || (state != PowerStateOn && state != PowerStateOff)) {
++        if (setLegacyPowerState(state))
++            m_powerState.storeRelease(state);
++        return;
++    }
++
++    if (!drainPendingFlip(250)) {
++        qWarning("Marble display frame did not retire before power transition");
+         return;
++    }
++    if (state == PowerStateOff) {
++        m_panelWakePending = false;
++        if (powerState() != PowerStateOff && m_panelPower->commit(false, 0, screenSize())) {
++            m_frameStreak = 0;
++            m_powerState.storeRelease(state);
++        }
++    } else {
++        m_panelWakePending = true;
++        auto *fb = m_gbm_bo_current ?
++            static_cast<FrameBuffer *>(gbm_bo_get_user_data(m_gbm_bo_current)) : nullptr;
++        if (fb)
++            finishPanelWake(fb);
++    }
++}
++
++bool QEglFSKmsScreen::finishPanelWake(FrameBuffer *fb)
++{
++    if (!m_panelPower->commit(true, fb->fb, screenSize()))
++        return false;
++    m_panelWakePending = false;
++    m_frameStreak = 0;
++    m_powerState.storeRelease(PowerStateOn);
++    return true;
++}
+ 
+-    drmModeConnectorSetProperty(m_device->fd(), m_output.connector_id,
+-                                m_output.dpms_prop->prop_id, (int)state);
+-    m_powerState = state;
++bool QEglFSKmsScreen::setLegacyPowerState(QPlatformScreen::PowerState state)
++{
++    if (!m_output.dpms_prop)
++        return false;
++    return drmModeConnectorSetProperty(m_device->fd(), m_output.connector_id,
++                                       m_output.dpms_prop->prop_id, int(state)) == 0;
+ }
+ 
+ QT_END_NAMESPACE
+diff --git a/src/plugins/platforms/eglfs/deviceintegration/eglfs_kms/qeglfskmsscreen.h b/src/plugins/platforms/eglfs/deviceintegration/eglfs_kms/qeglfskmsscreen.h
+index 0f6de75c..a8f1ecf9 100644
+--- a/src/plugins/platforms/eglfs/deviceintegration/eglfs_kms/qeglfskmsscreen.h
++++ b/src/plugins/platforms/eglfs/deviceintegration/eglfs_kms/qeglfskmsscreen.h
+@@ -38,6 +38,8 @@
+ #include "qeglfskmsintegration.h"
+ #include "qeglfsscreen.h"
+ #include <QtCore/QList>
++#include <QtCore/QAtomicInt>
++#include <QtCore/QElapsedTimer>
+ #include <QtCore/QMutex>
+ 
+ #include <xf86drm.h>
+@@ -49,6 +51,7 @@ QT_BEGIN_NAMESPACE
+ class QEglFSKmsDevice;
+ class QEglFSKmsCursor;
+ class QEglFSKmsInterruptHandler;
++class QEglFSKmsPanelPower;
+ 
+ struct QEglFSKmsOutput
+ {
+@@ -57,6 +60,8 @@ struct QEglFSKmsOutput
+     uint32_t crtc_id;
+     QSizeF physical_size;
+     int mode; // index of selected mode in list below
++    int idleMode;
++    int activeMode;
+     bool mode_set;
+     drmModeCrtcPtr saved_crtc;
+     QList<drmModeModeInfo> modes;
+@@ -102,6 +107,7 @@ public:
+     void waitForFlip();
+     void flip();
+     void flipFinished();
++    void reduceIdleRefresh();
+ 
+     QEglFSKmsOutput &output() { return m_output; }
+     void restoreMode();
+@@ -125,12 +131,29 @@ private:
+ 
+     QList<QPlatformScreen *> m_siblings;
+ 
+-    PowerState m_powerState;
++    QAtomicInt m_powerState;
++    QScopedPointer<QEglFSKmsPanelPower> m_panelPower;
++    bool m_panelPowerProbed = false;
++    bool m_panelWakePending = false;
++    QAtomicInt m_refresh;
++    const QSize m_size;
++    bool m_firstFlip;
++    QElapsedTimer m_clock;
++    qint64 m_lastFrame;
++    int m_frameStreak;
++    bool m_adaptive;
++    quint64 m_firstTimestamp;
++    quint64 m_lastTimestamp;
++    unsigned int m_flips;
+ 
+     struct FrameBuffer {
+-        FrameBuffer() : fb(0) {}
+-        uint32_t fb;
++        uint32_t fb = 0;
++        uint32_t importedHandle = 0;
+     };
++    bool applyMode(int mode, FrameBuffer *fb, const char *reason);
++    bool drainPendingFlip(int timeoutMs);
++    bool finishPanelWake(FrameBuffer *fb);
++    bool setLegacyPowerState(PowerState state);
+     static void bufferDestroyedHandler(gbm_bo *bo, void *data);
+     FrameBuffer *framebufferForBufferObject(gbm_bo *bo);
+ 

@@ -1,0 +1,10 @@
+[Unit]
+Description=Configure Marble hadk2 suspend-to-idle and Wi-Fi wake
+ConditionPathExists=/run/marble-hardware
+After=marble-halium-physical-radio@wlan.service marble-halium-wlan-station.service connman.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=60
+ExecStart=/usr/libexec/marble-hadk2-dual/configure-fastwake

@@ -1,0 +1,17 @@
+diff --git a/drivers/clk/qcom/gcc-sm8450.c b/drivers/clk/qcom/gcc-sm8450.c
+--- a/drivers/clk/qcom/gcc-sm8450.c
++++ b/drivers/clk/qcom/gcc-sm8450.c
+@@ -3440,6 +3440,13 @@ static int gcc_sm8450_probe(struct platform_device *pdev)
+ 		gcc_gpll9.regs = clk_alpha_pll_regs[CLK_ALPHA_PLL_TYPE_LUCID_OLE];
+ 		gcc_gpll9.clkr.hw.init = &sm8475_gcc_gpll9_init;
+ 
++		/*
++		 * The Marble WCN6855 UART uses 3.2 Mbaud. Its 16x sample
++		 * clock needs 102.4 MHz with the GENI divider set to two.
++		 */
++		if (of_machine_is_compatible("xiaomi,marble"))
++			gcc_qupv3_wrap2_s5_clk_src.freq_tbl = ftbl_gcc_qupv3_wrap1_s0_clk_src;
++
+ 		gcc_sdcc2_apps_clk_src.freq_tbl = sm8475_ftbl_gcc_sdcc2_apps_clk_src;
+ 
+ 		gcc_ufs_phy_axi_clk_src.parent_map = sm8475_gcc_parent_map_3;

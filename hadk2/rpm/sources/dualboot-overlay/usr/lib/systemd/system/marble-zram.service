@@ -1,0 +1,12 @@
+[Unit]
+Description=Configure Marble 2 GiB ZRAM swap device
+After=local-fs.target
+ConditionPathExists=/sys/block/zram0
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/marble-hadk2-dual/setup-zram
+
+[Install]
+WantedBy=multi-user.target

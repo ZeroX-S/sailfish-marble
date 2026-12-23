@@ -1,0 +1,126 @@
+diff --git a/src/libcamera/pipeline/simple/simple.cpp b/src/libcamera/pipeline/simple/simple.cpp
+index 35e0664..5e2ff59 100644
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -206,7 +206,7 @@ class SimpleFrames
+ public:
+ 	void create(Request *request, bool metadataRequested);
+ 	void destroy(uint32_t frame);
+-	void clear();
++	Request *takePending();
+ 
+ 	SimpleFrameInfo *find(uint32_t frame);
+ 
+@@ -226,9 +226,12 @@ void SimpleFrames::destroy(uint32_t frame)
+ 	frameInfo_.erase(frame);
+ }
+ 
+-void SimpleFrames::clear()
++Request *SimpleFrames::takePending()
+ {
+-	frameInfo_.clear();
++	if (frameInfo_.empty())
++		return nullptr;
++
++	return frameInfo_.extract(frameInfo_.begin()).mapped().request;
+ }
+ 
+ SimpleFrameInfo *SimpleFrames::find(uint32_t frame)
+@@ -357,6 +360,7 @@ public:
+ 	};
+ 	std::queue<RequestOutputs> conversionQueue_;
+ 	bool useConversion_;
++	bool stopping_ = false;
+ 
+ 	std::unique_ptr<Converter> converter_;
+ 	std::unique_ptr<SoftwareIsp> swIsp_;
+@@ -880,6 +884,9 @@ int SimpleCameraData::setupFormats(V4L2SubdeviceFormat *format,
+ 
+ void SimpleCameraData::imageBufferReady(FrameBuffer *buffer)
+ {
++	if (stopping_)
++		return;
++
+ 	SimplePipelineHandler *pipe = SimpleCameraData::pipe();
+ 
+ 	/*
+@@ -980,10 +987,12 @@ void SimpleCameraData::imageBufferReady(FrameBuffer *buffer)
+ 
+ void SimpleCameraData::clearIncompleteRequests()
+ {
+-	while (!conversionQueue_.empty()) {
+-		pipe()->cancelRequest(conversionQueue_.front().request);
++	while (!conversionQueue_.empty())
+ 		conversionQueue_.pop();
+-	}
++
++	/* Software ISP requests may still be waiting for metadata at stop. */
++	while (Request *request = frameInfo_.takePending())
++		pipe()->cancelRequest(request);
+ }
+ 
+ void SimpleCameraData::tryCompleteRequest(Request *request)
+@@ -1008,6 +1017,9 @@ void SimpleCameraData::tryCompleteRequest(Request *request)
+ 
+ void SimpleCameraData::conversionInputDone(FrameBuffer *buffer)
+ {
++	if (stopping_)
++		return;
++
+ 	if (rawStream_) {
+ 		/* Complete the input buffer as with raw-only processing. */
+ 		Request *request = buffer->request();
+@@ -1021,6 +1033,9 @@ void SimpleCameraData::conversionInputDone(FrameBuffer *buffer)
+ 
+ void SimpleCameraData::conversionOutputDone(FrameBuffer *buffer)
+ {
++	if (stopping_)
++		return;
++
+ 	SimplePipelineHandler *pipe = SimpleCameraData::pipe();
+ 
+ 	/* Complete the buffer and the request. */
+@@ -1031,12 +1046,18 @@ void SimpleCameraData::conversionOutputDone(FrameBuffer *buffer)
+ 
+ void SimpleCameraData::ispStatsReady(uint32_t frame, uint32_t bufferId)
+ {
++	if (stopping_)
++		return;
++
+ 	swIsp_->processStats(frame, bufferId,
+ 			     delayedCtrls_->get(frame));
+ }
+ 
+ void SimpleCameraData::metadataReady(uint32_t frame, const ControlList &metadata)
+ {
++	if (stopping_)
++		return;
++
+ 	SimpleFrameInfo *info = frameInfo_.find(frame);
+ 	if (!info)
+ 		return;
+@@ -1709,6 +1730,7 @@ int SimplePipelineHandler::start(Camera *camera, [[maybe_unused]] const ControlL
+ 		return ret;
+ 	}
+ 
++	data->stopping_ = false;
+ 	video->bufferReady.connect(data, &SimpleCameraData::imageBufferReady);
+ 
+ 	data->delayedCtrls_->reset();
+@@ -1756,6 +1778,8 @@ void SimplePipelineHandler::stopDevice(Camera *camera)
+ 	V4L2VideoDevice *video = data->video_;
+ 	V4L2Subdevice *frameStartEmitter = data->frameStartEmitter_;
+ 
++	/* Late capture completions must not enqueue work on a stopped ISP. */
++	data->stopping_ = true;
+ 	if (frameStartEmitter) {
+ 		frameStartEmitter->setFrameStartEnabled(false);
+ 		frameStartEmitter->frameStart.disconnect(data->delayedCtrls_.get(),
+@@ -1774,7 +1798,6 @@ void SimplePipelineHandler::stopDevice(Camera *camera)
+ 
+ 	video->bufferReady.disconnect(data, &SimpleCameraData::imageBufferReady);
+ 
+-	data->frameInfo_.clear();
+ 	data->clearIncompleteRequests();
+ 	data->conversionBuffers_.clear();
+ 

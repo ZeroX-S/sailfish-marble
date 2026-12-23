@@ -1,0 +1,48 @@
+--- a/libweston/backend-drm/kms.c
++++ b/libweston/backend-drm/kms.c
+@@ -462,8 +462,13 @@
+ 	assert(kplane->count_formats == fmt_mod_blob->count_formats);
+ 
+ 	for (i = 0; i < fmt_mod_blob->count_formats; i++) {
+-		fmt = weston_drm_format_array_add_format(&plane->formats,
+-							 blob_formats[i]);
++		bool new_format;
++		fmt = weston_drm_format_array_find_format(&plane->formats,
++							blob_formats[i]);
++		new_format = !fmt;
++		if (new_format)
++			fmt = weston_drm_format_array_add_format(&plane->formats,
++								 blob_formats[i]);
+ 		if (!fmt) {
+ 			ret = -1;
+ 			goto out;
+@@ -474,7 +479,10 @@
+ 
+ 			if ((i < mod->offset) || (i > mod->offset + 63))
+ 				continue;
+-			if (!(mod->formats & (1 << (i - mod->offset))))
++			if (!(mod->formats & (UINT64_C(1) << (i - mod->offset))))
++				continue;
++
++			if (weston_drm_format_has_modifier(fmt, mod->modifier))
+ 				continue;
+ 
+ 			ret = weston_drm_format_add_modifier(fmt, mod->modifier);
+@@ -482,7 +490,7 @@
+ 				goto out;
+ 		}
+ 
+-		if (fmt->modifiers.size == 0)
++		if (new_format && fmt->modifiers.size == 0)
+ 			weston_drm_format_array_remove_latest_format(&plane->formats);
+ 	}
+ 
+@@ -493,6 +501,8 @@
+ fallback:
+ 	/* No IN_FORMATS blob available, so just use the old. */
+ 	for (i = 0; i < kplane->count_formats; i++) {
++		if (weston_drm_format_array_find_format(&plane->formats, kplane->formats[i]))
++			continue;
+ 		fmt = weston_drm_format_array_add_format(&plane->formats,
+ 							 kplane->formats[i]);
+ 		if (!fmt)

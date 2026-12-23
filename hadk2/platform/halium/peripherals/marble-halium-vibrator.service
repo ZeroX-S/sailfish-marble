@@ -1,0 +1,19 @@
+[Unit]
+Description=Marble Android vibrator HAL
+BindsTo=droid-hal-init.service
+After=droid-hal-init.service
+Before=marble-halium-hwc2-session.service
+ConditionPathExists=/marble-net/sidecar-root
+
+[Service]
+Type=notify
+NotifyAccess=main
+RuntimeDirectory=marble-halium-vibrator
+RuntimeDirectoryMode=0755
+ExecStart=/bin/sh /usr/libexec/marble-halium-vibrator/start
+TimeoutStartSec=22s
+TimeoutStopSec=16s
+LimitCORE=0
+
+[Install]
+WantedBy=marble-halium-development.target

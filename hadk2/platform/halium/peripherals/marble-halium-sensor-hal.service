@@ -1,0 +1,13 @@
+[Unit]
+Description=Marble Android Sensors HAL
+Requires=droid-hal-init.service marble-halium-sensor-registry.service
+After=droid-hal-init.service marble-halium-sensor-registry.service
+PartOf=droid-hal-init.service
+ConditionPathExists=/marble-net/sidecar-root
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/marble-halium-sensors/start-sidecar-sensors.sh hal
+ExecStartPost=/usr/libexec/marble-halium-sensors/start-sidecar-sensors.sh wait-hal
+TimeoutStartSec=65
+TimeoutStopSec=10

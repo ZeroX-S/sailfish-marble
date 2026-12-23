@@ -1,0 +1,63 @@
+Subject: [PATCH] KGSL: release a runtime PM reference only if kgsl_open took one
+
+Adreno does not take this reference. Avoid dropping it on a failed open.
+On other devices balance a failed runtime resume as well. Preserve the
+original error and log the failing stage without retrying a hardware call.
+
+--- a/kgsl.c
++++ b/kgsl.c
+@@ -1511,6 +1511,8 @@
+ 
+ static int kgsl_open(struct inode *inodep, struct file *filep)
+ {
++	bool runtime_held = false;
++	const char *stage = "alloc";
+ 	int result;
+ 	struct kgsl_device_private *dev_priv;
+ 	struct kgsl_device *device;
+@@ -1523,7 +1525,7 @@
+ 	}
+ 
+ 	if (!of_device_is_compatible(device->pdev->dev.of_node, "qcom,adreno")) {
+-		result = pm_runtime_get_sync(&device->pdev->dev);
++		result = pm_runtime_resume_and_get(&device->pdev->dev);
+ 		if (result < 0) {
+ 			dev_err(device->dev,
+ 			     "Runtime PM: Unable to wake up the device, rc = %d\n",
+@@ -1531,6 +1533,7 @@
+ 
+ 			return result;
+ 		}
++		runtime_held = true;
+ 	}
+ 	result = 0;
+ 
+@@ -1543,6 +1546,7 @@
+ 	dev_priv->device = device;
+ 	filep->private_data = dev_priv;
+ 
++	stage = "open_device";
+ 	result = kgsl_open_device(device);
+ 	if (result)
+ 		goto err;
+@@ -1552,6 +1556,7 @@
+ 	 * after the first start so that the global pagetable mappings
+ 	 * are set up before we create the per-process pagetable.
+ 	 */
++	stage = "process";
+ 	dev_priv->process_priv = kgsl_process_private_open(device);
+ 	if (IS_ERR(dev_priv->process_priv)) {
+ 		result = PTR_ERR(dev_priv->process_priv);
+@@ -1563,7 +1568,11 @@
+ 	if (result) {
+ 		filep->private_data = NULL;
+ 		kfree(dev_priv);
+-		pm_runtime_put(&device->pdev->dev);
++		/* Adreno skips the runtime get, just as in kgsl_release(). */
++		if (runtime_held)
++			pm_runtime_put(&device->pdev->dev);
++		dev_err_ratelimited(device->dev, "kgsl_open: stage=%s rc=%d\n",
++				    stage, result);
+ 	}
+ 	return result;
+ }

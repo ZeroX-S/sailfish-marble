@@ -1,0 +1,297 @@
+{
+  "/usr/libexec/marble-boot-history/collect.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-boot-history",
+    "sha256": "d061bb07f5142661d33496829eb839f9f6e446c8014f71218c20207398ec726d"
+  },
+  "/usr/libexec/marble-halium-audio/prepare-sidecar-audio.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-halium-audio",
+    "sha256": "027061ae2bdac56ca3f67a8e60a4740b1385e6a0074b364990b9f907adfcc9df"
+  },
+  "/usr/libexec/marble-halium-battery/prepare.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-halium-battery",
+    "sha256": "f27ad93aefd4b86fe3d25f0042e5f802b1c8783d3747fe1335934469ee7c1095"
+  },
+  "/usr/libexec/marble-halium-bluetooth/prepare.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-halium-bluetooth",
+    "sha256": "0e064fc23cb1aa7be682412b5a145fc5e8196e80b49c7ff07b8d51c9ba80a7a5"
+  },
+  "/usr/libexec/marble-halium-hwc2/phone-graphics-touch.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-halium-hwc2-session",
+    "sha256": "9c34722a1c60fb3c0e37fb2acdec88b2ffb8580dd8f01698e14c23b5e533b6ad"
+  },
+  "/usr/libexec/marble-halium-hwc2/prepare-sidecar-hwc2-lxc.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-halium-hwc2-session",
+    "sha256": "b441f3b5461d4a64fc1af76a1725a9736a84fcfc041150432627434e81ee5b15"
+  },
+  "/usr/libexec/marble-halium-hwc2/probe-phone-kgsl.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-halium-hwc2-session",
+    "sha256": "7a83d9d53c7be570a5e8d6d5f552affe8524f2e58fed918eccdcff586f14cd19"
+  },
+  "/usr/libexec/marble-halium-hwc2/start-sidecar-hwc2-session.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-halium-hwc2-session",
+    "sha256": "2b254c598b86e7467febd7b42532156177da6cfb74cf979bd4e57adbf5e9b5ba"
+  },
+  "/usr/libexec/marble-halium-ir/modules/SHA256SUMS": {
+    "mode": "644",
+    "pkg": "adaptation-marble-halium-ir",
+    "sha256": "45e68585316d48ee2f54aa3a193b88b9c0f2f9f9675c25ea1eff22ca42afd7a6"
+  },
+  "/usr/libexec/marble-halium-ir/modules/modules.load": {
+    "mode": "644",
+    "pkg": "adaptation-marble-halium-ir",
+    "sha256": "7fcff1d91006148bc8789ede36c8e4df3e890924127c13eac9ee48a79f7eb1bb"
+  },
+  "/usr/libexec/marble-halium-modem/ipa/ipa-build-id.sha256": {
+    "mode": "644",
+    "pkg": "adaptation-marble-halium-modem",
+    "sha256": "0336c02c7f258689ca0bdcbd96624566bb505965257c7774dfef5397b5281776"
+  },
+  "/usr/libexec/marble-halium-modem/ipa/ipa.sha256": {
+    "mode": "644",
+    "pkg": "adaptation-marble-halium-modem",
+    "sha256": "9a2e65afa130fc84fbccccb0de2ed73c363bb2276185674ad4515455d1fc828e"
+  },
+  "/usr/libexec/marble-halium-modem/load-r55-ipa": {
+    "mode": "755",
+    "pkg": "adaptation-marble-halium-modem",
+    "sha256": "ae64fb0105291868552c925b302514e173e6736c37a76b1cadf237e949990037"
+  },
+  "/usr/libexec/marble-halium-modem/modem-radio.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-halium-modem",
+    "sha256": "c0675304ac897f4dfcef12ad5a6c42d2d3455b6a00ad39c053e245280403e8d6"
+  },
+  "/usr/libexec/marble-halium-modem/tipc-module.sha256": {
+    "mode": "644",
+    "pkg": "adaptation-marble-halium-modem",
+    "sha256": "fc3a69684c28a775d71b30a97bce1e3e9b3e0da18778e5f162bbf6f4b7a61e5e"
+  },
+  "/usr/libexec/marble-halium-nfc/prepare.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-halium-nfc",
+    "sha256": "04f0c1c4ee5441f46e46a9ab7072afe73396e7ac6dddb0500548e2bcf3d760d2"
+  },
+  "/usr/libexec/marble-halium-physical-radio/phone-core-typec.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-halium-physical-radio",
+    "sha256": "e82424bbfbfaa16771bdf61b1292acc9700dafb0336b4cda97ece223e8f1562d"
+  },
+  "/usr/libexec/marble-halium-physical-radio/phone-core-wlan.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-halium-physical-radio",
+    "sha256": "b6f14095b06870c04213e26c4e8077c4ac76fa6c2bb9cf1e3afce40040c1a535"
+  },
+  "/usr/libexec/marble-halium-physical-radio/prepare-sidecar-radio.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-halium-physical-radio",
+    "sha256": "69d3b6be76aba47b4bf76fe8920c5f63f612ef97b22c66d166184b1d8567449c"
+  },
+  "/usr/libexec/marble-halium-sensors/prepare-sidecar-sensors.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-halium-sensors",
+    "sha256": "a9acf8227592ce8c6b26cd754174c328a54cf54daa7e526cee2cd1907ccb4f86"
+  },
+  "/usr/libexec/marble-halium-wlan-station/SHA256SUMS": {
+    "mode": "644",
+    "pkg": "adaptation-marble-halium-wlan-station",
+    "sha256": "63c3bad1fb39e51ba00ce65dc4332d3e28c37eff61f7e3e26c77d81d60b713d0"
+  },
+  "/usr/libexec/marble-halium-wlan-station/start-wifi-control.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-halium-wlan-station",
+    "sha256": "c1eacdafd01e40680a54bd3439e500c2361019eb34e1db679f3072f944245df8"
+  },
+  "/usr/libexec/marble-kgsl-ready/prepare-sidecar-hwc2-lxc.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-kgsl-ready",
+    "sha256": "ed142617d5563fe6d20c1d3e087c19a6a7dc080d68fa9315ae6c7eb89db04413"
+  },
+  "/usr/libexec/marble-kgsl-ready/probe-phone-kgsl.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-kgsl-ready",
+    "sha256": "605e0f77338422ab07cd18a4effa89499c0731e9ab23de289134f3448d4870e9"
+  },
+  "/usr/libexec/marble-native-aw88263s/prepare-audio.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-native-aw88263s",
+    "sha256": "3edc0db7430ed38108100edafb406fd8b9212a63c9186d945f32e7bc263ae996"
+  },
+  "/usr/libexec/marble-native-camera-focus/prepare": {
+    "mode": "755",
+    "pkg": "adaptation-marble-native-camera-focus",
+    "sha256": "d49617e8161185afeec33523ef262e7755d3358ad3e9f662e222ac4721a8346e"
+  },
+  "/usr/libexec/marble-native-camera-hal/SHA256SUMS": {
+    "mode": "644",
+    "pkg": "adaptation-marble-native-camera-hal",
+    "sha256": "5d80373407e02b11d01aab1bfbd4e989004dccf09213e0e456c8a4db32d37e64"
+  },
+  "/usr/libexec/marble-official/camera/hal/SHA256SUMS": {
+    "mode": "644",
+    "pkg": "adaptation-marble-halium-official-std",
+    "sha256": "c7ba19def56ff9b0b13be3d6669a30651e5bc3f7101c951d5e79a1ef6aeafbbd"
+  },
+  "/usr/libexec/marble-official/gnss/start-gnss.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-halium-gnss",
+    "sha256": "9c377b73e4ee99b495c193b5c9bb931e341ef39fc26bcd342c8b0a070f4b8296"
+  },
+  "/usr/libexec/marble-official/marble-halium-audio/prepare-sidecar-audio.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-halium-official-std",
+    "sha256": "0b5d1480d691fc0e0da6dcc3fd909f8e537499f855e37469af3838e6e69077b6"
+  },
+  "/usr/libexec/marble-official/marble-halium-battery/prepare.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-halium-official-std",
+    "sha256": "8969b95155f4b78be8a98cbd88656a0e2d7c6b7f4649294a71ff9ecbac936b15"
+  },
+  "/usr/libexec/marble-official/marble-halium-bluetooth/prepare.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-halium-official-std",
+    "sha256": "48b171736e11fa7552e1b7a79fca4acbd62782d1fd4de664f02716e2b995420d"
+  },
+  "/usr/libexec/marble-official/marble-halium-hwc2/prepare-sidecar-hwc2-lxc.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-halium-official-std",
+    "sha256": "479def43865ac1788404c7f76720f4644182c6f5dc86b70b9a7067845e8b58eb"
+  },
+  "/usr/libexec/marble-official/marble-halium-hwc2/probe-phone-kgsl.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-halium-official-std",
+    "sha256": "57c1ba78a8f4b8c216f59e32e49871e51b68d5ef2d5de410383385b51d677373"
+  },
+  "/usr/libexec/marble-official/marble-halium-hwc2/start-sidecar-hwc2-session.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-halium-official-std",
+    "sha256": "69ae7a94ce517946045fcb356dd5195b1fd4da211d14dda26303ed02fd92b5ad"
+  },
+  "/usr/libexec/marble-official/marble-halium-modem/load-r55-ipa": {
+    "mode": "755",
+    "pkg": "adaptation-marble-halium-official-std",
+    "sha256": "ae64fb0105291868552c925b302514e173e6736c37a76b1cadf237e949990037"
+  },
+  "/usr/libexec/marble-official/marble-halium-nfc/prepare.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-halium-official-std",
+    "sha256": "4830a8a4f6ed8474944321afe74f5f40d12e6ad4e800aacc859bb2135708350f"
+  },
+  "/usr/libexec/marble-official/marble-halium-physical-radio/phone-core-typec.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-halium-official-std",
+    "sha256": "4970aaba92a94e123b711680bc2aadd89a309e644b37314dd0781389e93ad130"
+  },
+  "/usr/libexec/marble-official/marble-halium-physical-radio/phone-core-wlan.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-halium-official-std",
+    "sha256": "e52aa0e132afaf24096d5dfdf5df113b200a99288ded4920a36e3aca77ead63d"
+  },
+  "/usr/libexec/marble-official/marble-halium-physical-radio/prepare-sidecar-radio.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-halium-official-std",
+    "sha256": "30b479b4b8d90e0dc56cc665ea704f215f61fd30a5376077e09a69391a2e2a5d"
+  },
+  "/usr/libexec/marble-official/marble-halium-sensors/prepare-sidecar-sensors.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-halium-official-std",
+    "sha256": "c86ec30566cb8b3a1897c1d6be4b94d9105b472a8f6a23a8b448966486330da7"
+  },
+  "/usr/libexec/marble-official/marble-halium-wlan-station/start-wifi-control.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-halium-official-std",
+    "sha256": "46d7399227f9b5bb23b32b157df32d5bfe555334b48d909c2874f2398b17c602"
+  },
+  "/usr/libexec/marble-startup/prepare-graphics.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-startup-readiness",
+    "sha256": "a7f9b82adf886193dd7ffc369db779b4503889d19991390417772eb7140fc7fa"
+  },
+  "/usr/libexec/marble-startup/start-hwc2-session.sh": {
+    "mode": "755",
+    "pkg": "adaptation-marble-startup-readiness",
+    "sha256": "dc44c5015df3df094286b8f5e59d4db54beaff193b4c02287ab5cc9e092dce6f"
+  },
+  "/usr/share/marble-halium/audio/SHA256SUMS": {
+    "mode": "644",
+    "pkg": "adaptation-marble-halium-audio",
+    "sha256": "df325d5c547b41f3e25b71bbb01d4de3653abdb4d3ae4e9566bff8f97a746a2e"
+  },
+  "/usr/share/marble-halium/audio/modules.load": {
+    "mode": "644",
+    "pkg": "adaptation-marble-halium-audio",
+    "sha256": "c5e4f57b0f2dd0312b950799f185dab615f847701b057c30f004644970e5e389"
+  },
+  "/usr/share/marble-halium/battery/SHA256SUMS": {
+    "mode": "644",
+    "pkg": "adaptation-marble-halium-battery",
+    "sha256": "df9ad5349243388b5c838f5ad9ee9243e6498296b970b44a8c5ab0003b5706a6"
+  },
+  "/usr/share/marble-halium/battery/kernel-module.sha256": {
+    "mode": "644",
+    "pkg": "adaptation-marble-halium-battery",
+    "sha256": "df9ad5349243388b5c838f5ad9ee9243e6498296b970b44a8c5ab0003b5706a6"
+  },
+  "/usr/share/marble-halium/bluetooth/SHA256SUMS": {
+    "mode": "644",
+    "pkg": "adaptation-marble-halium-bluetooth",
+    "sha256": "76c860dd37b364d30aa6e05105b9c927a6923ac54a86ae2e6e93b500104c8315"
+  },
+  "/usr/share/marble-halium/camera/SHA256SUMS": {
+    "mode": "600",
+    "pkg": "adaptation-marble-halium-camera",
+    "sha256": "fbf96b8fd1291345dabb6921ae8d4847cddfe6c12a587353b4dc62977558de6d"
+  },
+  "/usr/share/marble-halium/graphics/hwc2-hardware.sha256": {
+    "mode": "644",
+    "pkg": "adaptation-marble-halium-hwc2-session",
+    "sha256": "976ef203e90c46bfdcb2dff305c3af52f415ab162d4f0a384f19eaa193a3dc45"
+  },
+  "/usr/share/marble-halium/nfc/SHA256SUMS": {
+    "mode": "644",
+    "pkg": "adaptation-marble-halium-nfc",
+    "sha256": "9588ba482a3c756b2200b237bfb4f4b9eb48800b2eb72542d082b4792e2d4eb7"
+  },
+  "/usr/share/marble-halium/physical-radio/typec-modules.sha256": {
+    "mode": "644",
+    "pkg": "adaptation-marble-halium-physical-radio",
+    "sha256": "0e176b90012ee25e3420f78f57b4e5370f2536384d9e4352d1a04da9ece99f84"
+  },
+  "/usr/share/marble-halium/physical-radio/wlan-modules.sha256": {
+    "mode": "644",
+    "pkg": "adaptation-marble-halium-physical-radio",
+    "sha256": "3cbfbddce8e7d97aa3e7d4f285c80d81b349509fd02a880d88f1529e49943fb1"
+  },
+  "/usr/share/marble-halium/sensors/SHA256SUMS": {
+    "mode": "600",
+    "pkg": "adaptation-marble-halium-sensors",
+    "sha256": "c8f3c25c8baa10029368429b896b863323012c03757c47df51796beacca8dbf8"
+  },
+  "/usr/share/marble-halium/vibrator/SHA256SUMS": {
+    "mode": "600",
+    "pkg": "adaptation-marble-halium-vibrator",
+    "sha256": "25fe818d9a4b34163d19f3e74e6689da9538684a343287c87eca2c8dc465106f"
+  },
+  "/usr/share/marble-native-aw88263s/SHA256SUMS": {
+    "mode": "664",
+    "pkg": "adaptation-marble-native-aw88263s",
+    "sha256": "5edbf73cce3b9d1f2e37495635de3e61aaf21afe57c4df61852e9343aa65eb09"
+  },
+  "/usr/share/marble-native-camera-focus/SHA256SUMS": {
+    "mode": "664",
+    "pkg": "adaptation-marble-native-camera-focus",
+    "sha256": "22b5bb775236efe37f8cc41d446143043cc235dcee23847a194af1313d0b1561"
+  },
+  "/usr/share/marble-official/audio/modules/SHA256SUMS": {
+    "mode": "644",
+    "pkg": "adaptation-marble-halium-official-std",
+    "sha256": "5ae4d2c46b8544933b741ef7aabe348829896913d0c5ad4526bb3cc9980e3fb9"
+  }
+}

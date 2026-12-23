@@ -1,0 +1,68 @@
+copy 1 555
+add:    # SFOS owns the load_persist_props_action stage outside this container.
+copy 6 6
+copy 558 558
+add:    # SFOS owns the load_bpf_programs stage outside this container.
+copy 6 6
+copy 561 561
+add:    # SFOS owns the zygote-start stage outside this container.
+copy 6 6
+copy 564 566
+add:    # SFOS owns the early-boot stage outside this container.
+add:    # SFOS owns the boot stage outside this container.
+copy 6 6
+copy 570 1033
+copy 1035 1037
+copy 6 6
+add:# Marble Halium: native host lifecycle.
+copy 1035 1037
+copy 6 6
+add:# Marble Halium: native host lifecycle.
+copy 1035 1037
+copy 6 6
+add:# Marble Halium: native host lifecycle.
+copy 1065 1065
+copy 6 6
+add:# Marble Halium: Android framework classes not used in this hardware container.
+copy 1070 1070
+copy 1075 1075
+copy 1078 1080
+copy 1084 1084
+copy 1090 1090
+copy 1094 1094
+copy 1098 1101
+copy 1106 1108
+copy 1111 1111
+copy 1138 1138
+copy 1167 1167
+copy 1170 1170
+copy 6 6
+add:# Marble Halium: Android framework classes not used in this hardware container.
+copy 6 6
+add:# Marble Halium: native host lifecycle.
+copy 1179 1181
+copy 6 6
+add:# Marble Halium: native host lifecycle.
+copy 6 6
+add:# Marble Halium: no separate Android framework or user volume.
+copy 6 6
+add:# Marble Halium: no separate Android framework or user volume.
+copy 1037 1037
+copy 6 6
+add:# Marble Halium: no separate Android framework or user volume.
+copy 1037 1037
+copy 6 6
+add:# Marble Halium: no separate Android framework or user volume.
+copy 6 6
+add:# Marble Halium: no separate Android framework or user volume.
+copy 1216 1305
+copy 1307 1307
+copy 6 6
+add:# Marble Halium: no separate Android framework or user volume.
+copy 1318 1320
+copy 1324 1324
+copy 6 6
+add:# Marble Halium: no separate Android framework or user volume.
+copy 6 6
+add:# Marble Halium: no separate Android framework or user volume.
+copy 1341 1342

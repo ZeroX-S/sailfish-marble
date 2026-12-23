@@ -1,0 +1,43 @@
+Subject: [PATCH] arm64: dts: qcom: assign a power domain to Marble IMX355
+
+The Marble IMX355 can be runtime-resumed when the I2C driver is unbound,
+after CAMSS has already dropped its power-domain votes. MCLK1 then fails
+to enable even though the camera clock provider remains registered.
+
+Attach the sensor to TITAN_TOP so the clock domain is powered before the
+sensor resumes. Document the power domain for the Marble compatible and
+keep the sensor disabled by default. Two bounded sessions with this
+property on Marble completed sensor probe, capture and unbind.
+
+diff --git a/Documentation/devicetree/bindings/media/i2c/sony,imx355.yaml b/Documentation/devicetree/bindings/media/i2c/sony,imx355.yaml
+--- a/Documentation/devicetree/bindings/media/i2c/sony,imx355.yaml
++++ b/Documentation/devicetree/bindings/media/i2c/sony,imx355.yaml
+@@ -39,6 +39,9 @@
+   dovdd-supply:
+     description: Interface power supply.
+ 
++  power-domains:
++    maxItems: 1
++
+   reset-gpios:
+     description: Reset GPIO (active low).
+     maxItems: 1
+@@ -79,6 +82,7 @@
+         const: xiaomi,marble-imx355
+ then:
+   required:
++    - power-domains
+     - reset-gpios
+ 
+ unevaluatedProperties: false
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-xiaomi-marble.dts b/arch/arm64/boot/dts/qcom/sm8475-xiaomi-marble.dts
+--- a/arch/arm64/boot/dts/qcom/sm8475-xiaomi-marble.dts
++++ b/arch/arm64/boot/dts/qcom/sm8475-xiaomi-marble.dts
+@@ -1237,6 +1237,7 @@
+ 		compatible = "xiaomi,marble-imx355", "sony,imx355";
+ 		reg = <0x1a>;
+ 		clocks = <&camcc CAM_CC_MCLK1_CLK>;
++		power-domains = <&camcc TITAN_TOP_GDSC>;
+ 		assigned-clocks = <&camcc CAM_CC_MCLK1_CLK>;
+ 		assigned-clock-rates = <19200000>;
+ 		reset-gpios = <&tlmm 24 GPIO_ACTIVE_LOW>;

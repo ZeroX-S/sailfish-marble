@@ -1,0 +1,47 @@
+{
+  "android_tag": "android-12.1.0_r27",
+  "git": {
+    "wpa": {
+      "commit": "af30ffe087c3a7f5d72e5259711d5520d4c7c871",
+      "url": "https://android.googlesource.com/platform/external/wpa_supplicant_8"
+    },
+    "boringssl": {
+      "commit": "e7354b6653bb645227865c476b843b6f07aa60ac",
+      "url": "https://android.googlesource.com/platform/external/boringssl"
+    },
+    "libnl": {
+      "commit": "538d298871f9c077f2491d6532e90263ac009c78",
+      "url": "https://android.googlesource.com/platform/external/libnl"
+    },
+    "libhidl": {
+      "commit": "a57ef569edcb23aa901cef96991a3cf6e09cce3f",
+      "url": "https://android.googlesource.com/platform/system/libhidl"
+    },
+    "logging": {
+      "commit": "c6b780896ad97ad924782e5f66d85d485f3cec81",
+      "url": "https://android.googlesource.com/platform/system/logging"
+    },
+    "libfmq": {
+      "commit": "445a7f0d4235d10588c9b6947d5fcd90985d1ca7",
+      "url": "https://android.googlesource.com/platform/system/libfmq"
+    }
+  },
+  "archives": {
+    "dbus-1.16.2.tar.xz": {
+      "url": "https://dbus.freedesktop.org/releases/dbus/dbus-1.16.2.tar.xz",
+      "sha256": "0ba2a1a4b16afe7bceb2c07e9ce99a8c2c3508e5dec290dbb643384bd6beb7e2"
+    },
+    "bionic-libc-include.tar.gz": {
+      "url": "https://android.googlesource.com/platform/bionic/+archive/refs/tags/android-12.1.0_r27/libc/include.tar.gz",
+      "sha256": "e25a577ba3c1610adae96e436adfe06d0bf7dd36f1c6e55a70668a1e7c5d23a0"
+    },
+    "interfaces-wifi.tar.gz": {
+      "url": "https://android.googlesource.com/platform/hardware/interfaces/+archive/refs/tags/android-12.1.0_r27/wifi.tar.gz",
+      "sha256": "42225d5037e228d6e3bfc8b7109733cd11df7ef1381a41ab9736e406364275fa"
+    },
+    "keystore-include.tar.gz": {
+      "url": "https://android.googlesource.com/platform/system/security/+archive/refs/tags/android-12.1.0_r27/keystore/include.tar.gz",
+      "sha256": "29c22b513db74bbd9dea82c39625ea04279a9d4a0b2411baeabd874be504e1d6"
+    }
+  }
+}

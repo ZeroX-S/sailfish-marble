@@ -1,0 +1,23 @@
+Subject: [PATCH] kgsl: use the stock ZAP initialization for Marble
+
+The original Marble driver uses PAS-authenticated ZAP for initial CX
+programming. The additional GPU_INIT_REGS call for this SoC and chip
+returns EIO on the original firmware. Preserve the authenticated ZAP
+boot and the normal post-boot BCL enablement for Marble, using the
+same path that supports kernels without the newer SCM call.
+
+diff --git a/adreno_gen7.c b/adreno_gen7.c
+--- a/adreno_gen7.c
++++ b/adreno_gen7.c
+@@ -1099,6 +1099,11 @@ int gen7_scm_gpu_init_cx_regs(struct adreno_device *adreno_dev)
+ 	u32 gpu_req = GPU_ALWAYS_EN_REQ;
+ 	int ret;
+ 
++	/* Marble's stock firmware initializes CX when authenticating ZAP. */
++	if (adreno_dev->chipid == 0x07030002 && adreno_dev->zap_enabled &&
++	    of_machine_is_compatible("xiaomi,marble"))
++		return 0;
++
+ 	if (ADRENO_FEATURE(adreno_dev, ADRENO_BCL))
+ 		gpu_req |= GPU_BCL_EN_REQ;
+ 

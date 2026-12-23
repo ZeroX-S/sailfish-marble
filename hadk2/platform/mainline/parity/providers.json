@@ -1,0 +1,229 @@
+[
+  {
+    "v9_rpm": "adaptation-marble-audio-1.0-3.marble1.aarch64.rpm",
+    "current": "halium-audio 56.6、voicecall 56.7、候选 11 和音量键 4 已加载。按用户要求保持当前组合。",
+    "feature_ids": [
+      "AUDIO-01",
+      "AUDIO-02",
+      "AUDIO-03",
+      "AUDIO-04",
+      "AUDIO-05",
+      "AUDIO-06",
+      "AUDIO-07",
+      "AUDIO-08",
+      "AUDIO-09",
+      "CELL-05"
+    ]
+  },
+  {
+    "v9_rpm": "adaptation-marble-bluetooth-1.0-1.marble1.aarch64.rpm",
+    "current": "halium-bluetooth56 / 当前 BlueZ 和硬件 HCI；配对音频仍待实测",
+    "feature_ids": [
+      "BT-01",
+      "BT-02",
+      "BT-03"
+    ]
+  },
+  {
+    "v9_rpm": "adaptation-marble-bootctrl-1.0-1.marble1.aarch64.rpm",
+    "current": "std19 中的原生 A/B checker + 当前恢复材料；旧属性生成器禁用",
+    "feature_ids": [
+      "BOOT-01",
+      "BOOT-02",
+      "BOOT-03"
+    ]
+  },
+  {
+    "v9_rpm": "adaptation-marble-camera-1.0-6.marble1.aarch64.rpm",
+    "current": "相机基础包 56.5.1 已消除三项历史差异，取景器 56.9.7、镜头驱动 2、HAL 15 已安装，当前进程运行 HAL 14",
+    "feature_ids": [
+      "CAMERA-01",
+      "CAMERA-02",
+      "CAMERA-03",
+      "CAMERA-04",
+      "CAMERA-05",
+      "CAMERA-06",
+      "CAMERA-07",
+      "RELEASE-01"
+    ]
+  },
+  {
+    "v9_rpm": "adaptation-marble-fingerprint-1.0-5.marble1.aarch64.rpm",
+    "current": "halium-fingerprint56.8、Sailfish fpd/binder、当前 encsfa/nemodevicelock；hardware-capabilities1 已恢复指纹能力声明；实体注册/匹配仍待验",
+    "feature_ids": [
+      "FP-01",
+      "FP-02",
+      "FP-03",
+      "FP-04"
+    ]
+  },
+  {
+    "v9_rpm": "adaptation-marble-gnss-1.0-3.marble1.aarch64.rpm",
+    "current": "halium-gnss56.10.1 / marble-official-gnss.service；GeoClue 按需，实际卫星 fix 未通过",
+    "feature_ids": [
+      "GNSS-01",
+      "GNSS-02"
+    ]
+  },
+  {
+    "v9_rpm": "adaptation-marble-graphics-1.0-7.marble1.aarch64.rpm",
+    "current": "halium-hwc2-session + cover-alpha56.10 + std19/startup2；旧 KMS/direct Qt 负载不是当前直接复制目标",
+    "feature_ids": [
+      "DISPLAY-01",
+      "DISPLAY-02",
+      "DISPLAY-03",
+      "DISPLAY-04"
+    ]
+  },
+  {
+    "v9_rpm": "adaptation-marble-hal-runtime-1.0-2.marble1.aarch64.rpm",
+    "current": "droid-config-halium-marble + std19 的 Android12.1 runtime/mount 生命周期；当前不是旧 standalone EROFS 启动路线",
+    "feature_ids": [
+      "BOOT-01",
+      "SENSOR-04",
+      "FP-01",
+      "RELEASE-03"
+    ]
+  },
+  {
+    "v9_rpm": "adaptation-marble-haptics-1.0-3.marble1.aarch64.rpm",
+    "current": "halium-vibrator56.1、原版 NGFD 与 Marble 驱动路径",
+    "feature_ids": [
+      "EXTRA-03",
+      "AUDIO-07"
+    ]
+  },
+  {
+    "v9_rpm": "adaptation-marble-ir-1.0-2.marble1.noarch.rpm",
+    "current": "halium-ir56.1 已安装但发送隔离；lirc0 不存在是护栏，不是功能等价",
+    "feature_ids": [
+      "EXTRA-04"
+    ]
+  },
+  {
+    "v9_rpm": "adaptation-marble-modem-1.0-5.marble1.aarch64.rpm",
+    "current": "halium-modem + official IMS + physical-radio + native voicecall；双向 SMS/多卡矩阵仍缺完整证据",
+    "feature_ids": [
+      "CELL-01",
+      "CELL-02",
+      "CELL-03",
+      "CELL-04",
+      "CELL-05",
+      "CELL-06"
+    ]
+  },
+  {
+    "v9_rpm": "adaptation-marble-nfc-1.0-1.marble1.aarch64.rpm",
+    "current": "halium-nfc56 / nfcd；开关接入已有，真实标签待验",
+    "feature_ids": [
+      "EXTRA-01"
+    ]
+  },
+  {
+    "v9_rpm": "adaptation-marble-power-1.0-2.marble1.aarch64.rpm",
+    "current": "battery56.2 + dt2w56.1 + std19 的 MCE 配置；真实 deep 与 v9 s2idle 分开验证",
+    "feature_ids": [
+      "INPUT-02",
+      "INPUT-03",
+      "INPUT-04",
+      "DISPLAY-02",
+      "POWER-01",
+      "POWER-02",
+      "POWER-03",
+      "POWER-04",
+      "POWER-05"
+    ]
+  },
+  {
+    "v9_rpm": "adaptation-marble-sensors-1.0-1.marble1.aarch64.rpm",
+    "current": "halium-sensors56 / SensorFW / SSC-SLPI；当前新鲜样本及 UI 联动仍需复验",
+    "feature_ids": [
+      "SENSOR-01",
+      "SENSOR-02",
+      "SENSOR-03",
+      "SENSOR-04"
+    ]
+  },
+  {
+    "v9_rpm": "adaptation-marble-usb-moded-1.0-5.marble1.aarch64.rpm",
+    "current": "原版 usb-moded + droid-config-halium-marble/std19 的原生 configfs/ECM/MTP；不装旧 UDC 配置",
+    "feature_ids": [
+      "USB-01",
+      "USB-02",
+      "USB-03"
+    ]
+  },
+  {
+    "v9_rpm": "droid-config-marble-1.0-9.marble1.aarch64.rpm",
+    "current": "droid-config-halium-marble + std19；pinyin-compat2 保留五路径并修正编辑器切换，http1-compat1 纳管环境配置，hardware-capabilities1 恢复指纹/按键声明",
+    "feature_ids": [
+      "UX-02",
+      "UX-03",
+      "UX-04",
+      "UX-06",
+      "RELEASE-01"
+    ]
+  },
+  {
+    "v9_rpm": "droid-hal-marble-kernel-modules-1.0-3.marble1.aarch64.rpm",
+    "current": "匹配 Linux7.2.8 的模块树及私有相机/音频模块；旧5.10模块不可混装",
+    "feature_ids": [
+      "BOOT-01",
+      "RELEASE-01",
+      "RELEASE-03"
+    ]
+  },
+  {
+    "v9_rpm": "gstreamer1.0-droid-0.20260928.0-2.marble1.aarch64.rpm",
+    "current": "当前 gst-droid/native-camera-hal14 与独立 VF 路线；原版 .22 包名缺失不能直接判媒体缺失。RC1 单独验证了 Iris V4L2 和图库专用 GStreamer H.264 路径，Android 录像与 Codec2 仍需独立验证",
+    "feature_ids": [
+      "CAMERA-03",
+      "CAMERA-06",
+      "MEDIA-01",
+      "MEDIA-02"
+    ]
+  },
+  {
+    "v9_rpm": "marble-droidmedia-0.20260902.0-3.marble1.aarch64.rpm",
+    "current": "当前 Android cameraserver/DroidMedia 与 native-camera-hal14 的配套实现；真实 codec/应用行为继续验收。RC1 单独验证了 Iris V4L2 和图库专用 GStreamer H.264 路径，Android 录像与 Codec2 仍需独立验证",
+    "feature_ids": [
+      "CAMERA-03",
+      "MEDIA-01",
+      "MEDIA-02"
+    ]
+  },
+  {
+    "v9_rpm": "marble-flashlight-1.0-1.aarch64.rpm",
+    "current": "halium-torch56 已提供 marble-r54-flashlight 设置入口和 DBus provider，承接旧官方 flashlight 设置包",
+    "feature_ids": [
+      "EXTRA-02",
+      "CAMERA-07"
+    ]
+  },
+  {
+    "v9_rpm": "marble-mesa-egl-compat-1.0-1.marble1.noarch.rpm",
+    "current": "当前 HWC2/libhybris 和正式 Qt 图形路径；旧兼容 metapackage 不直接迁移",
+    "feature_ids": [
+      "DISPLAY-01",
+      "DISPLAY-04",
+      "UX-01"
+    ]
+  },
+  {
+    "v9_rpm": "patterns-sailfish-device-adaptation-marble-1.0-2.marble1.noarch.rpm",
+    "current": "当前显式 .26/7.2.8 依赖与 payload 清单；用功能映射验收而非强装旧 pattern",
+    "feature_ids": [
+      "RELEASE-01",
+      "RELEASE-03"
+    ]
+  },
+  {
+    "v9_rpm": "patterns-sailfish-device-configuration-marble-1.0-1.marble1.noarch.rpm",
+    "current": "当前 droid-config-halium-marble/std19 与正式 UX 清单；源/升级策略另验",
+    "feature_ids": [
+      "UX-01",
+      "RELEASE-01",
+      "RELEASE-02"
+    ]
+  }
+]

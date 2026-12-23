@@ -1,0 +1,136 @@
+--- a/src/usb_moded-udev.c
++++ b/src/usb_moded-udev.c
+@@ -342,6 +342,54 @@
+     return changed;
+ }
+ 
++/* Only the Marble port configured for the PMIC GLINK UCSI supply.
++ * "C" announces Type-C current, not an enumerated PC.  Use the
++ * existing charger-only branch unless both controllers agree that
++ * the phone can be a USB peripheral. The lock policy remains in control. */
++#define MARBLE_PSY "ucsi-source-psy-pmic_glink.ucsi.01"
++#define MARBLE_PORT "/sys/class/typec/port0"
++#define MARBLE_BC "/sys/class/power_supply/qcom-battmgr-usb"
++static bool marble_ucsi = false;
++static bool marble_type_c = false;
++
++static gchar *
++marble_role(const char *dir, const char *name)
++{
++    gchar *line = umudev_read_textfile(dir, name);
++    gchar *role = umudev_parse_list(umudev_strip(line));
++    g_free(line);
++    return role;
++}
++
++static const char *
++marble_type_c_supply(void)
++{
++    gchar *power = marble_role(MARBLE_PORT, "power_role");
++    gchar *data  = marble_role(MARBLE_PORT, "data_role");
++    gchar *bc    = marble_role(MARBLE_BC, "usb_type");
++    gchar *bus   = marble_role(MARBLE_BC, "online");
++    const char *result = "USB_DCP";
++
++    if( !g_strcmp0(power, "source") )
++        result = "Unknown";
++    else if( !g_strcmp0(power, "sink") && !g_strcmp0(data, "device") &&
++             !g_strcmp0(bus, "1") ) {
++        if( !g_strcmp0(bc, "SDP") )
++            result = "SDP";
++        else if( !g_strcmp0(bc, "CDP") )
++            result = "CDP";
++    }
++
++    log_debug("marble type C: power=%s data=%s bc=%s online=%s decision=%s",
++              umudev_pretty_string(power), umudev_pretty_string(data),
++              umudev_pretty_string(bc), umudev_pretty_string(bus), result);
++    g_free(power);
++    g_free(data);
++    g_free(bc);
++    g_free(bus);
++    return result;
++}
++
+ static void umudev_charger_update_from(struct udev_device *dev)
+ {
+     LOG_REGISTER_CONTEXT;
+@@ -381,6 +429,26 @@
+         power_supply_type = udev_device_get_property_value(dev, PROP_REAL_TYPE);
+     if( !power_supply_type )
+         power_supply_type = udev_device_get_property_value(dev, PROP_TYPE);
++
++    bool previously_type_c = marble_type_c;
++    marble_type_c = marble_ucsi && !g_strcmp0(usb_type, "C") &&
++                    !g_strcmp0(udev_device_get_sysname(dev), MARBLE_PSY) &&
++                    power_supply_online && atoi(power_supply_online) > 0;
++    if( marble_type_c ) {
++        power_supply_type = marble_type_c_supply();
++        /* The port can settle after the supply event, even without a
++         * second change event. Re-sample once on entry, never in a loop. */
++        if( !previously_type_c )
++            umudev_charger_schedule_poll();
++    }
++    else if( previously_type_c && power_supply_online && atoi(power_supply_online) > 0 &&
++             (!g_strcmp0(usb_type, "PD") || !g_strcmp0(usb_type, "PD_PPS")) ) {
++        /* A provisional C-only decision must not latch PD into the dedicated
++         * charger branch after the controllers establish a peripheral role. */
++        const char *resolved = marble_type_c_supply();
++        if( !g_strcmp0(resolved, "SDP") || !g_strcmp0(resolved, "CDP") )
++            power_supply_type = resolved;
++    }
+ 
+     umudev_charger_set_online(power_supply_online);
+     umudev_charger_set_type(power_supply_type);
+@@ -515,6 +583,12 @@
+     if( dev )
+         umudev_charger_syspath = g_strdup(udev_device_get_syspath(dev));
+ 
++    marble_ucsi = dev && !g_strcmp0(syspath, "/sys/class/power_supply/" MARBLE_PSY) &&
++                  !g_strcmp0(udev_device_get_sysname(dev), MARBLE_PSY);
++    if( marble_ucsi &&
++        udev_monitor_filter_add_match_subsystem_devtype(umudev_monitor, "typec", NULL) != 0 )
++        log_warning("Marble: Type-C role monitoring unavailable");
++
+ EXIT:
+     log_debug("charger device: subsystem=%s syspath=%s",
+               umudev_pretty_string(umudev_charger_subsystem),
+@@ -1062,7 +1136,17 @@
+                       umudev_pretty_string(subsystem),
+                       umudev_pretty_string(syspath));
+ 
+-            if( g_strcmp0(action, "change") ) {
++            /* Role negotiation can finish after the initial UCSI event.
++             * Coalesce notifications using the existing one-shot poll. */
++            if( marble_type_c &&
++                ((!g_strcmp0(subsystem, "typec") &&
++                  (!g_strcmp0(udev_device_get_sysname(dev), "port0") ||
++                   !g_strcmp0(udev_device_get_sysname(dev), "port0-partner"))) ||
++                 (!g_strcmp0(subsystem, "power_supply") &&
++                  !g_strcmp0(udev_device_get_sysname(dev), "qcom-battmgr-usb"))) ) {
++                umudev_charger_schedule_poll();
++            }
++            else if( g_strcmp0(action, "change") ) {
+                 // ignore add/remove events
+             }
+             else if( umudev_android_subsystem && !g_strcmp0(umudev_android_subsystem, subsystem) ) {
+@@ -1075,8 +1159,9 @@
+             }
+             else if( umudev_charger_subsystem && !g_strcmp0(umudev_charger_subsystem, subsystem) ) {
+                 if( !umudev_charger_syspath || !g_strcmp0(umudev_charger_syspath, syspath) ) {
+-                    umudev_charger_cancel_poll();
+                     umudev_charger_update_from(dev);
++                    if( !marble_type_c )
++                        umudev_charger_cancel_poll();
+                 }
+             }
+             udev_device_unref(dev);
+@@ -1336,6 +1421,8 @@
+     LOG_REGISTER_CONTEXT;
+ 
+     umudev_in_cleanup = true;
++    marble_ucsi = false;
++    marble_type_c = false;
+ 
+     log_debug("HWhal cleanup\n");
+ 

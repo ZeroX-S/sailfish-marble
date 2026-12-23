@@ -1,0 +1,27 @@
+name	group	note
+CONFIG_ANDROID_LOW_MEMORY_KILLER	旧配置名	该树没有 Android LMK 选项。PSI 与 MCE 采样只提供压力信号。仍需验证 SFOS 在真实压力下的回收、终止及恢复。
+CONFIG_AUTOFS4_FS	旧配置名	该树改用 AUTOFS_FS，已内建。仍需自动挂载点行为测试。
+CONFIG_BT	模块	蓝牙核心为模块。外部引导顺序和所有依赖须用新模块集复核。
+CONFIG_BT_BNEP	模块	保留蓝牙网络模块，待实际共享网络验证。
+CONFIG_BT_HCIUART	模块	当前板使用 WCN6855 串口适配。复核加载、休眠和断线重连。
+CONFIG_BT_HCIVHCI	模块	虚拟 HCI 的实现选择为模块，不能替代物理控制器验证。
+CONFIG_BT_HIDP	模块	经典 HID 模块可选。实体验收须覆盖配对和重连。
+CONFIG_BT_RFCOMM	模块	串口协议保留为模块。实际连接及清理待测。
+CONFIG_CUSE	模块	保留字符用户态接口。只有应用依赖时才需要相应运行验证。
+CONFIG_ECRYPT_FS	可选缺项	当前根和 home 是 ext4/LVM。未验证叠加加密文件系统和用户数据加密，不据此声明具备加密保护。
+CONFIG_FW_LOADER_USER_HELPER_FALLBACK	策略待验	固件助手可用，通用回退未开。Iris 使用原机文件直接加载。逐个核对启动时缺失的固件及超时。
+CONFIG_IP_SCTP	可选缺项	未启用 SCTP。仍需确认本机服务和运营商业务是否依赖它。
+CONFIG_LBDAF	架构差异	该树无此选项，检查器注释限定 64 位不需要。设备是 ARM64，仍需实际大文件验证。
+CONFIG_MEMCG_KMEM	旧配置名	已启用 MEMCG 和 SLAB_OBJ_EXT。该版本没有旧的单独开关，需对照 memory.stat 及实际压力。
+CONFIG_MEMCG_SWAP	旧配置名	已启用 MEMCG 和 SWAP。没有旧独立开关，当前手机没有活动交换空间，不能判通过。
+CONFIG_NET_CLS_CGROUP	模块	分类器编译为模块，仍需区分 cgroup v2 支持和真实流量分类需求。
+CONFIG_NET_DROP_MONITOR	可选缺项	丢包监控未启用。网络回归应另测 WLAN、热点、移动数据和恢复。
+CONFIG_NFS_V4_1	旧配置名	本树使用 NFS_V4，含 nfs4session，另有 4.1 迁移选项。未做 NFS 实际挂载。
+CONFIG_RTC_DRV_CMOS	架构差异	当前 ARM64 不满足该 Kconfig 架构条件，手机使用 PM8xxx RTC。须验证 RTC 定时唤醒与关机闹钟。
+CONFIG_SCHEDSTATS	可选缺项	未启用调度统计，启动与切换时延需结合现有跟踪和实际读数。
+CONFIG_SCHED_DEBUG	旧配置名	当前树没有此开关。DEBUG_KERNEL 和 DEBUG_FS 不证明调度统计完整。
+CONFIG_SECURITY_SELINUX	策略待验	现用配置无 SECURITY_NETWORK，未启用 SELinux。须结合 SFOS、Halium 的策略与文件标签完成专门审查。
+CONFIG_SECURITY_SELINUX_BOOTPARAM	策略待验	依赖 SELinux 的可用性，当前不满足，待统一审查。
+CONFIG_SECURITY_SELINUX_BOOTPARAM_VALUE	旧配置名	本树没有旧默认值选项。不能据移除旧开关宣称安全策略通过。
+CONFIG_SECURITY_YAMA	策略待验	该树支持 Yama，但未启用。需要结合现有沙箱和合法调试流程评估及验证。
+CONFIG_WATCHDOG_NOWAYOUT	硬件缺口	未发现现用系统的看门狗节点。原厂 Gunyah 和主线发现机制不同，不能靠强行开启 nowayout 验收。

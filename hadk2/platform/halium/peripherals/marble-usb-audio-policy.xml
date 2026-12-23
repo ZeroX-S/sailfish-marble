@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<audioPolicyConfiguration version="7.0">
+    <globalConfiguration speaker_drc_enabled="false"/>
+    <modules>
+        <module name="usb" halVersion="3.0">
+            <attachedDevices>
+                <item>Marble Speaker</item>
+                <item>Marble Microphone</item>
+            </attachedDevices>
+            <defaultOutputDevice>Marble Speaker</defaultOutputDevice>
+            <mixPorts>
+                <mixPort name="Marble Playback" role="source" flags="AUDIO_OUTPUT_FLAG_PRIMARY">
+                    <profile name="pcm-playback" format="AUDIO_FORMAT_PCM_16_BIT" samplingRates="48000"
+                             channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+                </mixPort>
+                <mixPort name="Marble Primary Capture" role="sink">
+                    <profile name="pcm-capture" format="AUDIO_FORMAT_PCM_16_BIT" samplingRates="48000"
+                             channelMasks="AUDIO_CHANNEL_IN_STEREO"/>
+                </mixPort>
+            </mixPorts>
+            <devicePorts>
+                <devicePort tagName="Marble Speaker" type="AUDIO_DEVICE_OUT_SPEAKER"
+                            role="sink" address="card=0;device=0">
+                    <profile name="speaker" format="AUDIO_FORMAT_PCM_16_BIT" samplingRates="48000"
+                             channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+                </devicePort>
+                <devicePort tagName="Marble Microphone" type="AUDIO_DEVICE_IN_BUILTIN_MIC"
+                            role="source" address="card=0;device=2">
+                    <profile name="microphone" format="AUDIO_FORMAT_PCM_16_BIT" samplingRates="48000"
+                             channelMasks="AUDIO_CHANNEL_IN_STEREO"/>
+                </devicePort>
+            </devicePorts>
+            <routes>
+                <route type="mix" sink="Marble Speaker" sources="Marble Playback"/>
+                <route type="mix" sink="Marble Primary Capture" sources="Marble Microphone"/>
+            </routes>
+        </module>
+    </modules>
+    <volumes/>
+</audioPolicyConfiguration>

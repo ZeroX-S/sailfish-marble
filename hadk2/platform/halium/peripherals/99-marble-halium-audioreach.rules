@@ -1,0 +1,3 @@
+# AudioReach device access from the v9 board package's 99-marble-peripherals.rules.
+KERNEL=="aud_pasthru_adsp|msm_audio_ion|msm_audio_ion_cma", GROUP="audio", MODE="0660"
+SUBSYSTEM=="dma_heap", KERNEL=="qcom,audio-ml", GROUP="audio", MODE="0660"

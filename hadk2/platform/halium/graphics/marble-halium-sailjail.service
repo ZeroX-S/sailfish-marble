@@ -1,0 +1,17 @@
+[Unit]
+Description=Prepare stock application sandbox executors for the Marble sidecar
+DefaultDependencies=no
+Wants=sailjaild.service
+After=local-fs.target
+Before=sailjaild.service start-user-session.service shutdown.target
+Conflicts=shutdown.target
+ConditionPathExists=/marble-net/sidecar-root
+ConditionPathExists=/run/marble-halium-dedicated-kernel
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/marble-halium-sailjail/prepare.sh start
+ExecStop=/usr/libexec/marble-halium-sailjail/prepare.sh stop
+TimeoutStartSec=20s
+TimeoutStopSec=15s

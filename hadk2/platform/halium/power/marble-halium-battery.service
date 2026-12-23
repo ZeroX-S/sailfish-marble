@@ -1,0 +1,14 @@
+[Unit]
+Description=Initialize the native Marble battery meter for Sailfish
+DefaultDependencies=no
+Requires=marble-halium-physical-radio@typec.service
+After=marble-halium-physical-radio@typec.service local-fs.target
+Before=shutdown.target
+Conflicts=shutdown.target
+ConditionPathExists=/run/marble-hardware
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/marble-halium-battery/prepare.sh
+TimeoutStartSec=25s

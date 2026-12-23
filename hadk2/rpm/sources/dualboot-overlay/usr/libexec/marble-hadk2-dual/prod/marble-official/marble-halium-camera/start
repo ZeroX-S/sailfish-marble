@@ -1,0 +1,193 @@
+#!/bin/sh
+set -eu
+umask 077
+export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+stage=/run/marble-halium-camera
+dt=/sys/firmware/devicetree/base
+codec_profile=/etc/marble-halium/codec2-software
+bb=/usr/libexec/marble-official/busybox
+[ "$(id -u)" = 0 ] && [ "$(uname -r)" = 7.2.8-marble-hadk2 ]
+test -f /run/marble-hardware
+[ -f /run/marble-hardware ]
+grep -Fxq VERSION_ID=5.3.0.26 /etc/sailfish-release
+/usr/libexec/marble-hadk2-dual/prod/marble-official/assert-lv / root
+[ "$(tr -d '\000' < "$dt/chosen/marble,halium-camera")" = imx355 ]
+[ "$(findmnt -nr -o FSTYPE --target "$stage")" = tmpfs ]
+
+for pair in 'vendor.xml c2_manifest_vendor.xml' 'vendor-audio.xml c2_manifest_vendor_audio.xml'; do
+    set -- $pair
+    host_hash=$(sha256sum "$codec_profile/$1" | awk '{print $1}')
+    guest_hash=$(lxc-attach -n android -- /system/bin/toybox sha256sum "/vendor/etc/vintf/manifest/$2" |
+        awk '$1 ~ /^[a-f0-9]+$/ {print $1}')
+    [ -n "$host_hash" ] && [ "$guest_hash" = "$host_hash" ]
+done
+
+cd "$stage"
+cp -R /usr/share/marble-hadk2-dual/camera/. ./
+"$bb" sha256sum -s -c SHA256SUMS
+cci=$dt/soc@0/cci@ac15000
+camss_driver=/sys/bus/platform/drivers/qcom-camss
+front_of=$cci/i2c-bus@0/camera@10
+rear_of=$cci/i2c-bus@1/camera@10
+imx_of=$cci/i2c-bus@0/camera@1a
+
+bound_sensor()
+{
+    for entry in /sys/bus/i2c/drivers/"$1"/*-"$2"; do
+        if [ -L "$entry/of_node" ] && [ "$(readlink -f "$entry/of_node")" = "$3" ]; then
+            printf '%s\n' "${entry##*/}"
+            return 0
+        fi
+    done
+    return 1
+}
+
+graph_contains()
+{
+    awk -v name="$1 $2" '
+        /^- entity / { matching = index($0, ": " name " (") != 0 }
+        matching && /device node name \/dev\/v4l-subdev[0-9]+/ { node = 1 }
+        matching && /ENABLED,IMMUTABLE|IMMUTABLE,ENABLED/ { link = 1 }
+        END { exit !(node && link) }
+    ' topology
+}
+
+scan_camss()
+{
+    for media in /dev/media[0-9]*; do
+        [ -c "$media" ] || continue
+        if "$bb" timeout -k 1 2 ./media-ctl -d "$media" -p > topology &&
+            grep -Eq '^model[[:space:]]+Qualcomm Camera Subsystem$' topology; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+rebind_camss()
+{
+    # Early udev enumeration can precede optional sensor registration.
+    if [ -L "$camss_driver/acb6000.isp" ]; then
+        printf '%s\n' acb6000.isp > "$camss_driver/unbind" || return 1
+    fi
+    printf '%s\n' acb6000.isp > "$camss_driver/bind"
+}
+
+bind_sensor_once()
+{
+    if bound_sensor "$1" "$2" "$3"; then return 0; fi
+    [ -w "/sys/bus/i2c/drivers/$1/bind" ] || return 1
+    for entry in /sys/bus/i2c/devices/*-"$2"; do
+        if [ -L "$entry/of_node" ] && [ ! -L "$entry/driver" ] &&
+            [ "$(readlink -f "$entry/of_node")" = "$3" ]; then
+            printf '%s\n' "${entry##*/}" > "/sys/bus/i2c/drivers/$1/bind" || :
+            break
+        fi
+    done
+    bound_sensor "$1" "$2" "$3"
+}
+
+bind_required_sensor()
+{
+    for retry in 1 2 3; do
+        if bind_sensor_once "$1" "$2" "$3"; then return 0; fi
+        if [ "$retry" != 3 ]; then sleep 0.5; fi
+    done
+    return 1
+}
+
+park_sensor()
+{
+    printf 'marble_camera_sensor=skipped|sensor=%s|reason=camss-notifier\n' "$1"
+    if [ -L "$camss_driver/acb6000.isp" ]; then
+        printf '%s\n' acb6000.isp > "$camss_driver/unbind" || return 1
+    fi
+    printf '%s\n' "$2" > "/sys/bus/i2c/drivers/$1/unbind"
+}
+
+front=
+rear=
+while IFS= read -r path; do
+    case "$path" in modules/*.ko) ;; *) exit 1 ;; esac
+    module=$(basename "$path" .ko | tr - _)
+    if [ "$module" = qcom_camss ]; then
+        imx_rebound=
+        if ! bound_sensor imx355 001a "$imx_of" >/dev/null &&
+            imx_rebound=$(bind_required_sensor imx355 001a "$imx_of"); then
+            printf 'marble_camera_sensor=rebound|sensor=imx355|dev=%s\n' "$imx_rebound"
+        fi
+        if [ -e "$front_of/xiaomi,optional-camss-endpoint" ]; then
+            front=$(bind_sensor_once s5k3p9sp04 0010 "$front_of" || :)
+        fi
+        if [ -e "$rear_of/xiaomi,optional-camss-endpoint" ]; then
+            rear=$(bind_sensor_once ov64b40 0010 "$rear_of" || :)
+        fi
+        # A previously bound CAMSS may have missed routes published on probe.
+        if [ -n "$imx_rebound" ] && [ -L "$camss_driver/acb6000.isp" ]; then
+            rebind_camss || :
+        elif [ -L "$camss_driver/acb6000.isp" ] && { [ -n "$front" ] || [ -n "$rear" ]; }; then
+            if ! scan_camss ||
+                { [ -n "$front" ] && ! graph_contains s5k3p9sp04 "$front"; } ||
+                { [ -n "$rear" ] && ! graph_contains ov64b40 "$rear"; }; then
+                rebind_camss || :
+            fi
+        fi
+    fi
+    if [ ! -d "/sys/module/$module" ]; then
+        case "$module" in
+            ov64b40|s5k3p9sp04)
+                if ! "$bb" insmod "$path"; then
+                    printf 'marble_camera_sensor=skipped|sensor=%s|reason=insmod\n' "$module"
+                fi ;;
+            *) "$bb" insmod "$path" ;;
+        esac
+    fi
+done < load.order
+
+rear_parked=no
+front_parked=no
+for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    # Handle optional sensor probes deferred until after CAMSS registration.
+    new_front=
+    new_rear=
+    if [ "$front_parked" = no ]; then new_front=$(bound_sensor s5k3p9sp04 0010 "$front_of" || :); fi
+    if [ "$rear_parked" = no ]; then new_rear=$(bound_sensor ov64b40 0010 "$rear_of" || :); fi
+    if { [ -n "$new_front" ] && [ "$new_front" != "$front" ]; } ||
+        { [ -n "$new_rear" ] && [ "$new_rear" != "$rear" ]; } ||
+        { [ "$attempt" = 1 ] && [ ! -L "$camss_driver/acb6000.isp" ] &&
+            [ -w "$camss_driver/bind" ]; }; then
+        rebind_camss || :
+    fi
+    front=$new_front
+    rear=$new_rear
+    imx=$(bound_sensor imx355 001a "$imx_of" || :)
+    if [ -n "$imx" ] && scan_camss && graph_contains imx355 "$imx" &&
+        { [ -z "$front" ] || graph_contains s5k3p9sp04 "$front"; } &&
+        { [ -z "$rear" ] || graph_contains ov64b40 "$rear"; }; then
+        sensors=imx355
+        if [ -n "$front" ]; then sensors=$sensors,s5k3p9sp04; fi
+        if [ -n "$rear" ]; then sensors=$sensors,ov64b40; fi
+        printf '%s\n' "$media" > media-device
+        printf '%s\n' "$sensors" > sensors
+        boot=$(cat /proc/sys/kernel/random/boot_id)
+        exec /bin/sh ./phone-android-camera3.sh "$boot" "$media" topology none serve
+    fi
+    # Revert the rear route first so an incomplete notifier cannot hide
+    # either of the existing D-PHY cameras.
+    if [ "$attempt" = 4 ] && [ -n "$rear" ]; then
+        park_sensor ov64b40 "$rear"
+        rear_parked=yes
+        rear=
+        rebind_camss || :
+    fi
+    if [ "$attempt" = 8 ] && [ -n "$front" ]; then
+        park_sensor s5k3p9sp04 "$front"
+        front_parked=yes
+        front=
+        rebind_camss || :
+    fi
+    sleep 1
+done
+printf 'marble_halium_camera_service=blocked|reason=imx355-media-link\n' >&2
+exit 1

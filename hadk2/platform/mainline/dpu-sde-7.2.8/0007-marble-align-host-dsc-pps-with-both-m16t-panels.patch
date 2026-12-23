@@ -1,0 +1,115 @@
+diff --git a/drivers/gpu/drm/panel/panel-xiaomi-m16t-36-02-0a.c b/drivers/gpu/drm/panel/panel-xiaomi-m16t-36-02-0a.c
+--- a/drivers/gpu/drm/panel/panel-xiaomi-m16t-36-02-0a.c
++++ b/drivers/gpu/drm/panel/panel-xiaomi-m16t-36-02-0a.c
+@@ -268,34 +268,34 @@
+ 	ret = ctx->panel_0b ? xiaomi_m16t_0b_on(ctx) : xiaomi_m16t_on(ctx);
+ 	if (ret < 0) {
+ 		dev_err(dev, "Failed to initialize panel: %d\n", ret);
+-		gpiod_set_value_cansleep(ctx->reset_gpio, 1);
+-		regulator_bulk_disable(ARRAY_SIZE(ctx->supplies), ctx->supplies);
+-		return ret;
+-	}
+-
+-	/* The 0b DDIC receives its compression enable and PPS through DCS. */
+-	if (ctx->panel_0b)
+-		goto ready;
+-
++		goto err_unprepare_panel;
++	}
++
++	/* Stock sends the host PPS after the panel's DCS initialization. */
+ 	drm_dsc_pps_payload_pack(&pps, &ctx->dsc);
+-
+ 	ret = mipi_dsi_picture_parameter_set(ctx->dsi, &pps);
+ 	if (ret < 0) {
+ 		dev_err(panel->dev, "failed to transmit PPS: %d\n", ret);
+-		return ret;
+-	}
+-
+-	ret = mipi_dsi_compression_mode(ctx->dsi, true);
+-	if (ret < 0) {
+-		dev_err(dev, "failed to enable compression mode: %d\n", ret);
+-		return ret;
+-	}
+-
+-ready:
++		goto err_unprepare_panel;
++	}
++
++	/* The 36 0d 0b initialization has already enabled compression. */
++	if (!ctx->panel_0b) {
++		ret = mipi_dsi_compression_mode(ctx->dsi, true);
++		if (ret < 0) {
++			dev_err(dev, "failed to enable compression mode: %d\n", ret);
++			goto err_unprepare_panel;
++		}
++	}
++
+ 	msleep(28);
+ 
+ 	return 0;
+ 
++err_unprepare_panel:
++	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
++	regulator_bulk_disable(ARRAY_SIZE(ctx->supplies), ctx->supplies);
++	return ret;
+ err_second_supply:
+ 	regulator_disable(ctx->supplies[1].consumer);
+ err_vddio:
+@@ -484,36 +484,26 @@
+ 	ctx->dsc.bits_per_pixel = 8 << 4; /* 4 fractional bits */
+ 	ctx->dsc.block_pred_enable = true;
+ 
+-	if (!ctx->panel_0b) {
+-		/*
+-		 * The NT37703-class DDIC decodes with a fixed config (registers 0x91/
+-		 * 0x93/0x95 in the init sequence). Match stock's sde_dsc_helper for
+-		 * this panel id (is_use_nt37703/nvt_dsc_config, DSC 1.2 444 10bpc
+-		 * 8bpp): first_line_bpg_offset 13 and the Novatek RC tables. With
+-		 * these, the derived initial_dec_delay 0x225, scale_increment 0x1d5,
+-		 * nfl_bpg 0x57a, slice_bpg 0x516, final_offset 0x10f0 equal the 0x91
+-		 * register contents.
+-		 */
+-		ctx->dsc.first_line_bpg_offset = 13;
+-		ctx->dsc.initial_offset = 6144;
+-		ctx->dsc.initial_xmit_delay = 512;
+-		ctx->dsc.flatness_min_qp = 7;
+-		ctx->dsc.flatness_max_qp = 16;
+-		ctx->dsc.rc_quant_incr_limit0 = 15;
+-		ctx->dsc.rc_quant_incr_limit1 = 15;
+-		for (int i = 0; i < DSC_NUM_BUF_RANGES; i++) {
+-			static const u8 min_qp[DSC_NUM_BUF_RANGES] = {
+-				0, 4, 5, 5, 7, 7, 7, 7, 7, 8, 9, 9, 9, 12, 16 };
+-			static const u8 max_qp[DSC_NUM_BUF_RANGES] = {
+-				8, 8, 9, 10, 11, 11, 11, 12, 13, 14, 14, 15, 15, 16, 17 };
+-			static const s8 bpg[DSC_NUM_BUF_RANGES] = {
+-				2, 0, 0, -2, -4, -6, -8, -8, -8, -10, -10, -10, -12, -12, -12 };
+-
+-			ctx->dsc.rc_range_params[i].range_min_qp = min_qp[i];
+-			ctx->dsc.rc_range_params[i].range_max_qp = max_qp[i];
+-			ctx->dsc.rc_range_params[i].range_bpg_offset =
+-				bpg[i] & DSC_RANGE_BPG_OFFSET_MASK;
+-		}
++	/* Both M16T panel IDs use the stock NT37703 DSC 1.2 RC profile. */
++	ctx->dsc.first_line_bpg_offset = 13;
++	ctx->dsc.initial_offset = 6144;
++	ctx->dsc.initial_xmit_delay = 512;
++	ctx->dsc.flatness_min_qp = 7;
++	ctx->dsc.flatness_max_qp = 16;
++	ctx->dsc.rc_quant_incr_limit0 = 15;
++	ctx->dsc.rc_quant_incr_limit1 = 15;
++	for (int i = 0; i < DSC_NUM_BUF_RANGES; i++) {
++		static const u8 min_qp[DSC_NUM_BUF_RANGES] = {
++			0, 4, 5, 5, 7, 7, 7, 7, 7, 8, 9, 9, 9, 12, 16 };
++		static const u8 max_qp[DSC_NUM_BUF_RANGES] = {
++			8, 8, 9, 10, 11, 11, 11, 12, 13, 14, 14, 15, 15, 16, 17 };
++		static const s8 bpg[DSC_NUM_BUF_RANGES] = {
++			2, 0, 0, -2, -4, -6, -8, -8, -8, -10, -10, -10, -12, -12, -12 };
++
++		ctx->dsc.rc_range_params[i].range_min_qp = min_qp[i];
++		ctx->dsc.rc_range_params[i].range_max_qp = max_qp[i];
++		ctx->dsc.rc_range_params[i].range_bpg_offset =
++			bpg[i] & DSC_RANGE_BPG_OFFSET_MASK;
+ 	}
+ 
+ 	ret = mipi_dsi_attach(dsi);

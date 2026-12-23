@@ -1,0 +1,83 @@
+--- a/sound/soc/qcom/sc8280xp.c
++++ b/sound/soc/qcom/sc8280xp.c
+@@ -255,15 +255,45 @@
+ 	}
+ }
+ 
+-static void marble_media_trigger_order(struct snd_soc_card *card)
+-{
+-	struct snd_soc_dai_link *link;
+-	int i;
+-
+-	for_each_card_prelinks(card, i, link) {
+-		if (link->dynamic && !link->no_pcm && link->id == 0)
+-			link->trigger[SNDRV_PCM_STREAM_PLAYBACK] = SND_SOC_DPCM_TRIGGER_POST;
+-	}
++/* Topology adds the ordinary FEs while the card's components are probed.
++ * Only the late hook sees those runtimes, before snd_card_register().
++ */
++static int marble_media_trigger_order(struct snd_soc_card *card)
++{
++	struct snd_soc_pcm_runtime *rtd, *media = NULL;
++	struct snd_soc_dai *cpu;
++	unsigned int matches = 0;
++
++	for_each_card_rtds(card, rtd) {
++		struct snd_soc_dai_link *link = rtd->dai_link;
++
++		cpu = snd_soc_rtd_to_cpu(rtd, 0);
++		if (!link->dynamic || link->no_pcm || !cpu || !cpu->driver ||
++		    cpu->driver->id != 0 || marble_voice_fe(rtd))
++			continue;
++		media = rtd;
++		matches++;
++	}
++	if (matches != 1 || media->dai_link->id != 0 ||
++	    !media->pcm || !media->pcm->nonatomic ||
++	    !media->dai_link->nonatomic ||
++	    !media->pcm->streams[SNDRV_PCM_STREAM_PLAYBACK].substream) {
++		dev_err(card->dev,
++			"marble_media_start_order=blocked|phase=late-probe|matches=%u\n",
++			matches);
++		return -EINVAL;
++	}
++
++	/* CPU DAI id selects the AudioReach graph. The topology PCM id is
++	 * checked separately because the unchanged AW synchronous scope pins
++	 * media PCM 0. Capture and all other FEs retain their original order.
++	 */
++	media->dai_link->trigger[SNDRV_PCM_STREAM_PLAYBACK] = SND_SOC_DPCM_TRIGGER_POST;
++	cpu = snd_soc_rtd_to_cpu(media, 0);
++	dev_info(card->dev,
++		 "marble_media_start_order=ready|phase=late-probe|link_id=%d|cpu_dai_id=%d|nonatomic=1|playback=POST\n",
++		 media->dai_link->id, cpu->driver->id);
++	return 0;
+ }
+ 
+ static int marble_speaker_path_get(struct snd_kcontrol *kcontrol,
+@@ -433,7 +463,10 @@
+ 	snd_soc_dapm_mutex_lock(dapm);
+ 	ret = marble_amps_off(dapm);
+ 	snd_soc_dapm_mutex_unlock(dapm);
+-	return ret ? ret : marble_voice_routes(card);
++	if (ret)
++		return ret;
++	ret = marble_voice_routes(card);
++	return ret ? ret : marble_media_trigger_order(card);
+ }
+ 
+ static int sc8280xp_platform_probe(struct platform_device *pdev)
+@@ -494,7 +527,6 @@
+ 		card->controls = marble_speaker_controls;
+ 		card->num_controls = ARRAY_SIZE(marble_speaker_controls);
+ 		card->late_probe = marble_audio_late_probe;
+-		marble_media_trigger_order(card);
+ 		ret = marble_voice_add_fes(card);
+ 		if (ret)
+ 			return ret;
+@@ -534,4 +566,4 @@
+ MODULE_DESCRIPTION("SC8280XP ASoC Machine Driver");
+ MODULE_LICENSE("GPL");
+ 
+-MODULE_VERSION("r56.media-start1");
++MODULE_VERSION("r56.media-start2");

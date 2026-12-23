@@ -1,0 +1,226 @@
+Subject: [PATCH] drm/msm: expose a Marble SDE plane compatibility profile
+
+In a separate KMS device on xiaomi,marble, opt in to the display name and
+immutable per-plane capabilities blob consumed by the stock Android
+Composer. Generate the data from the active DPU pipe catalog and format
+validator. Keep the KMS API, framebuffer validation, and atomic commit
+implementation in the mainline driver. The physical pipe profile does
+not advertise virtual multirect planes or downstream-only features.
+
+diff --git a/drivers/gpu/drm/msm/msm_drv.c b/drivers/gpu/drm/msm/msm_drv.c
+--- a/drivers/gpu/drm/msm/msm_drv.c
++++ b/drivers/gpu/drm/msm/msm_drv.c
+@@ -8,6 +8,7 @@
+ #include <linux/dma-mapping.h>
+ #include <linux/fault-inject.h>
+ #include <linux/debugfs.h>
++#include <linux/of.h>
+ #include <linux/of_address.h>
+ #include <linux/uaccess.h>
+ 
+@@ -57,6 +58,15 @@
+ static bool separate_gpu_kms;
+ MODULE_PARM_DESC(separate_gpu_kms, "Use separate DRM device for the GPU (0=single DRM device for both GPU and display (default), 1=two DRM devices)");
+ module_param(separate_gpu_kms, bool, 0400);
++
++static bool marble_sde_compat;
++MODULE_PARM_DESC(marble_sde_compat, "Expose the vendor SDE plane interface on Marble's separate KMS device");
++module_param(marble_sde_compat, bool, 0400);
++
++bool msm_marble_sde_enabled(void)
++{
++	return marble_sde_compat;
++}
+ 
+ DECLARE_FAULT_ATTR(fail_gem_alloc);
+ DECLARE_FAULT_ATTR(fail_gem_iova);
+@@ -860,7 +870,7 @@
+ 	.patchlevel         = MSM_VERSION_PATCHLEVEL,
+ };
+ 
+-static const struct drm_driver msm_kms_driver = {
++static struct drm_driver msm_kms_driver __ro_after_init = {
+ 	.driver_features    = DRIVER_FEATURES_KMS,
+ 	.open               = msm_open,
+ 	.postclose          = msm_postclose,
+@@ -1126,6 +1136,12 @@
+ 	if (!modeset)
+ 		return -EINVAL;
+ 
++	if (marble_sde_compat &&
++	    (!separate_gpu_kms || !of_machine_is_compatible("xiaomi,marble")))
++		marble_sde_compat = false;
++	if (marble_sde_compat)
++		msm_kms_driver.name = "msm_drm";
++
+ 	DBG("init");
+ 	msm_mdp_register();
+ 	msm_dpu_register();
+diff --git a/drivers/gpu/drm/msm/msm_drv.h b/drivers/gpu/drm/msm/msm_drv.h
+--- a/drivers/gpu/drm/msm/msm_drv.h
++++ b/drivers/gpu/drm/msm/msm_drv.h
+@@ -544,5 +544,6 @@
+ bool msm_disp_drv_should_bind(struct device *dev, bool dpu_driver);
+ 
+ bool msm_gpu_no_components(void);
++bool msm_marble_sde_enabled(void);
+ 
+ #endif /* __MSM_DRV_H__ */
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.h
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.h
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.h
+@@ -60,6 +60,7 @@
+ 	struct msm_kms base;
+ 	struct drm_device *dev;
+ 	const struct dpu_mdss_cfg *catalog;
++	struct drm_property *sde_plane_capabilities;
+ 	const struct qcom_ubwc_cfg_data *mdss;
+ 
+ 	/* io/register spaces: */
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
+@@ -851,7 +851,7 @@
+ 			  type, catalog->sspp[i].features,
+ 			  catalog->sspp[i].features & BIT(DPU_SSPP_CURSOR));
+ 
+-		if (dpu_use_virtual_planes)
++		if (dpu_use_virtual_planes && !msm_marble_sde_enabled())
+ 			plane = dpu_plane_init_virtual(dev, type, (1UL << max_crtc_count) - 1);
+ 		else
+ 			plane = dpu_plane_init(dev, catalog->sspp[i].id, type,
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
+@@ -9,6 +9,8 @@
+ 
+ #include <linux/debugfs.h>
+ #include <linux/dma-buf.h>
++#include <linux/seq_buf.h>
++#include <linux/sizes.h>
+ 
+ #include <drm/drm_atomic.h>
+ #include <drm/drm_atomic_uapi.h>
+@@ -16,6 +18,8 @@
+ #include <drm/drm_damage_helper.h>
+ #include <drm/drm_framebuffer.h>
+ #include <drm/drm_gem_atomic_helper.h>
++#include <drm/drm_managed.h>
++#include <drm/drm_property.h>
+ 
+ #include <linux/soc/qcom/ubwc.h>
+ 
+@@ -1817,6 +1821,92 @@
+ 	.atomic_update = dpu_plane_atomic_update,
+ };
+ 
++static void dpu_sde_blob_release(struct drm_device *dev, void *data)
++{
++	drm_property_blob_put(data);
++}
++
++static int dpu_sde_plane_capabilities(struct drm_plane *plane,
++				      struct dpu_kms *kms,
++				      const struct dpu_sspp_cfg *cfg)
++{
++	const struct dpu_sspp_sub_blks *sblk = cfg->sblk;
++	struct drm_device *dev = plane->dev;
++	struct drm_property_blob *blob;
++	struct seq_buf caps;
++	unsigned int i, j, formats = 0;
++	unsigned int pipe_idx;
++	bool scaler = sblk->scaler_blk.len;
++	char *text;
++	int ret;
++
++	if (cfg->type == SSPP_TYPE_VIG)
++		pipe_idx = cfg->id - SSPP_VIG0;
++	else if (cfg->type == SSPP_TYPE_DMA)
++		pipe_idx = cfg->id - SSPP_DMA0;
++	else
++		return -EINVAL;
++
++	text = kmalloc(SZ_4K, GFP_KERNEL);
++	if (!text)
++		return -ENOMEM;
++	seq_buf_init(&caps, text, SZ_4K);
++	seq_buf_printf(&caps, "pixel_formats=");
++	for (i = 0; i < sblk->num_formats; i++) {
++		u32 format = sblk->format_list[i];
++
++		for (j = 0; supported_format_modifiers[j] != DRM_FORMAT_MOD_INVALID; j++) {
++			u64 modifier = supported_format_modifiers[j];
++
++			if (!dpu_plane_format_mod_supported(plane, format, modifier))
++				continue;
++
++			seq_buf_printf(&caps, "%s%c%c%c%c", formats++ ? " " : "",
++				       (u8)format, (u8)(format >> 8),
++				       (u8)(format >> 16), (u8)(format >> 24));
++			if (modifier != DRM_FORMAT_MOD_LINEAR)
++				seq_buf_printf(&caps, "/%u/%llu",
++					       (unsigned int)fourcc_mod_get_vendor(modifier),
++					       modifier & GENMASK_ULL(55, 0));
++		}
++	}
++	seq_buf_printf(&caps,
++		       "\nscaler_step_ver=%u\nmax_linewidth=%u\nmax_upscale=%u\n"
++		       "max_downscale=%u\nmax_horizontal_deci=%u\nmax_vertical_deci=%u\n"
++		       "pipe_idx=%u\n",
++		       sblk->qseed_ver, kms->catalog->caps->max_linewidth,
++		       scaler ? MAX_UPSCALE_RATIO : 1, scaler ? MAX_DOWNSCALE_RATIO : 1,
++		       kms->catalog->caps->max_hdeci_exp, kms->catalog->caps->max_vdeci_exp,
++		       pipe_idx);
++	if (sblk->max_per_pipe_bw)
++		seq_buf_printf(&caps, "max_per_pipe_bw=%llu\n",
++			       (u64)sblk->max_per_pipe_bw * 1000);
++	if (!formats || seq_buf_has_overflowed(&caps)) {
++		kfree(text);
++		return -EOVERFLOW;
++	}
++
++	if (!kms->sde_plane_capabilities)
++		kms->sde_plane_capabilities = drm_property_create(dev,
++			DRM_MODE_PROP_BLOB | DRM_MODE_PROP_IMMUTABLE,
++			"capabilities", 0);
++	if (!kms->sde_plane_capabilities) {
++		kfree(text);
++		return -ENOMEM;
++	}
++	blob = drm_property_create_blob(dev, seq_buf_used(&caps), text);
++	kfree(text);
++	if (IS_ERR(blob))
++		return PTR_ERR(blob);
++
++	ret = drmm_add_action_or_reset(dev, dpu_sde_blob_release, blob);
++	if (ret)
++		return ret;
++	drm_object_attach_property(&plane->base, kms->sde_plane_capabilities,
++				   blob->base.id);
++	return 0;
++}
++
+ /* initialize plane */
+ static struct drm_plane *dpu_plane_init_common(struct drm_device *dev,
+ 					       enum drm_plane_type type,
+@@ -1888,6 +1978,7 @@
+ 	struct msm_drm_private *priv = dev->dev_private;
+ 	struct dpu_kms *kms = to_dpu_kms(priv->kms);
+ 	struct dpu_hw_sspp *pipe_hw;
++	int ret;
+ 
+ 	/* initialize underlying h/w driver */
+ 	pipe_hw = dpu_rm_get_sspp(&kms->rm, pipe);
+@@ -1904,6 +1995,12 @@
+ 				      pipe);
+ 	if (IS_ERR(plane))
+ 		return plane;
++
++	if (msm_marble_sde_enabled()) {
++		ret = dpu_sde_plane_capabilities(plane, kms, pipe_hw->cap);
++		if (ret)
++			return ERR_PTR(ret);
++	}
+ 
+ 	drm_plane_helper_add(plane, &dpu_plane_helper_funcs);
+ 

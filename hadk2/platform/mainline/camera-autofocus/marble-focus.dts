@@ -1,0 +1,26 @@
+/dts-v1/;
+/plugin/;
+
+/ {
+    fragment@0 {
+        target-path = "/soc@0/cci@ac15000/i2c-bus@1";
+        __overlay__ {
+            #address-cells = <1>;
+            #size-cells = <0>;
+            marble_vcm: lens@c {
+                compatible = "giantec,gt9764", "giantec,gt9769";
+                reg = <0x0c>;
+                /* Verified existing main-camera rails in the 7.2.8 DT. */
+                vin-supply = <0xe2>;
+                vdd-supply = <0x16d>;
+                status = "okay";
+            };
+        };
+    };
+    fragment@1 {
+        target-path = "/soc@0/cci@ac15000/i2c-bus@1/camera@10";
+        __overlay__ {
+            lens-focus = <&marble_vcm>;
+        };
+    };
+};

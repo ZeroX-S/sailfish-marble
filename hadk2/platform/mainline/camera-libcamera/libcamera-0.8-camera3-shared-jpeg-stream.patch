@@ -1,0 +1,112 @@
+diff --git a/src/android/camera_device.cpp b/src/android/camera_device.cpp
+index 74981af..dd5444e 100644
+--- a/src/android/camera_device.cpp
++++ b/src/android/camera_device.cpp
+@@ -674,6 +674,22 @@ int CameraDevice::configureStreams(camera3_stream_configuration_t *stream_list)
+ 			break;
+ 		}
+ 
++#if HAVE_SOFTISP_LIBYUV && !defined(OS_CHROMEOS)
++		if (index < 0) {
++			for (size_t i = 0; i < streamConfigs.size(); ++i) {
++				const auto &cfg = streamConfigs[i].config;
++				if (cfg.pixelFormat != formats::NV12 || cfg.size.width < jpegStream->width ||
++				    cfg.size.height < jpegStream->height)
++					continue;
++
++				type = CameraStream::Type::Mapped;
++				index = i;
++				streamConfigs[i].streams.front().stream->usage |= GRALLOC_USAGE_SW_READ_OFTEN;
++				break;
++			}
++		}
++#endif
++
+ 		/*
+ 		 * Without a compatible match for JPEG encoding we must
+ 		 * introduce a new stream to satisfy the request requirements.
+diff --git a/src/android/jpeg/post_processor_jpeg.cpp b/src/android/jpeg/post_processor_jpeg.cpp
+index 64a22c9..83d4cd1 100644
+--- a/src/android/jpeg/post_processor_jpeg.cpp
++++ b/src/android/jpeg/post_processor_jpeg.cpp
+@@ -29,16 +29,25 @@ using namespace std::chrono_literals;
+ LOG_DEFINE_CATEGORY(JPEG)
+ 
+ PostProcessorJpeg::PostProcessorJpeg(CameraDevice *const device)
+-	: cameraDevice_(device)
++	: cameraDevice_(device), resizeInput_(false)
+ {
+ }
+ 
+ int PostProcessorJpeg::configure(const StreamConfiguration &inCfg,
+ 				 const StreamConfiguration &outCfg)
+ {
+-	if (inCfg.size != outCfg.size) {
+-		LOG(JPEG, Error) << "Mismatch of input and output stream sizes";
++	resizeInput_ = inCfg.size != outCfg.size;
++	if (resizeInput_) {
++#if HAVE_SOFTISP_LIBYUV && !defined(OS_CHROMEOS)
++		if (inCfg.pixelFormat != formats::NV12 ||
++		    inCfg.stride != inCfg.size.width ||
++		    outCfg.size.width == 0 || outCfg.size.height == 0 ||
++		    outCfg.size.width % 2 || outCfg.size.height % 2 ||
++		    outCfg.size.width > inCfg.size.width || outCfg.size.height > inCfg.size.height)
++			return -EINVAL;
++#else
+ 		return -EINVAL;
++#endif
+ 	}
+ 
+ 	if (outCfg.pixelFormat != formats::MJPEG) {
+@@ -56,7 +65,9 @@ int PostProcessorJpeg::configure(const StreamConfiguration &inCfg,
+ 	encoder_ = std::make_unique<EncoderLibJpeg>();
+ #endif
+ 
+-	return encoder_->configure(inCfg);
++	StreamConfiguration encoderConfig = inCfg;
++	encoderConfig.size = streamSize_;
++	return encoder_->configure(encoderConfig);
+ }
+ 
+ void PostProcessorJpeg::generateThumbnail(const FrameBuffer &source,
+@@ -209,7 +220,27 @@ void PostProcessorJpeg::process(Camera3RequestDescriptor::StreamBuffer *streamBu
+ 	const uint8_t quality = ret ? *entry.data.u8 : 95;
+ 	resultMetadata->addEntry(ANDROID_JPEG_QUALITY, quality);
+ 
+-	int jpeg_size = encoder_->encode(streamBuffer, exif.data(), quality);
++	int jpeg_size;
++#if HAVE_SOFTISP_LIBYUV && !defined(OS_CHROMEOS)
++	if (resizeInput_) {
++		std::vector<unsigned char> scaled;
++		thumbnailer_.createThumbnail(source, streamSize_, &scaled);
++		const size_t lumaSize = static_cast<size_t>(streamSize_.width) * streamSize_.height;
++		if (scaled.size() != lumaSize + lumaSize / 2) {
++			processComplete.emit(streamBuffer, PostProcessor::Status::Error);
++			return;
++		}
++		std::vector<std::span<uint8_t>> planes{
++			{ scaled.data(), lumaSize },
++			{ scaled.data() + lumaSize, lumaSize / 2 },
++		};
++		jpeg_size = static_cast<EncoderLibJpeg *>(encoder_.get())->encode(
++			planes, destination->plane(0), exif.data(), quality);
++	} else
++#endif
++	{
++		jpeg_size = encoder_->encode(streamBuffer, exif.data(), quality);
++	}
+ 	if (jpeg_size < 0 ||
+ 	    static_cast<size_t>(jpeg_size) > blobSize - sizeof(camera3_jpeg_blob)) {
+ 		LOG(JPEG, Error) << "JPEG does not fit in the destination buffer";
+diff --git a/src/android/jpeg/post_processor_jpeg.h b/src/android/jpeg/post_processor_jpeg.h
+index 6fe2145..4daa438 100644
+--- a/src/android/jpeg/post_processor_jpeg.h
++++ b/src/android/jpeg/post_processor_jpeg.h
+@@ -33,6 +33,7 @@ private:
+ 	CameraDevice *const cameraDevice_;
+ 	std::unique_ptr<Encoder> encoder_;
+ 	libcamera::Size streamSize_;
++	bool resizeInput_;
+ 	EncoderLibJpeg thumbnailEncoder_;
+ 	Thumbnailer thumbnailer_;
+ };

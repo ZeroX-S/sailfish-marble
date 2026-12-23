@@ -1,0 +1,157 @@
+#!/bin/sh
+set -eu
+umask 077
+export LC_ALL=C
+assets=/usr/libexec/marble-halium-modem
+archive=/var/lib/marble-halium-modem/r54-modem-private-assets.tar.gz
+bb=/usr/libexec/marble-official/busybox
+firmware_path=/sys/module/firmware_class/parameters/path
+expected=qcom/sm8475/xiaomi/marble/modem.mdt
+boot=$(cat /proc/sys/kernel/random/boot_id)
+base=/run/marble-halium-modem
+loader=$assets/lib/ld-linux-aarch64.so.1
+phase=preflight
+stage=
+oem_tftp_stage=
+oem_tftp_unit=
+slot1=
+slot2=
+netmgr_unit=
+netd_unit=
+rmtfs_pid=
+created_mountpoints=
+start_attempted=0
+path_leased=0
+tipc_loaded=no
+
+stop_unit() {
+    [ -n "$1" ] || return 0
+    [ "$(systemctl show -p LoadState --value "$1")" != not-found ] || return 0
+    "$bb" timeout -k 1 10 systemctl stop "$1"
+}
+cleanup() {
+    rc=$?
+    trap - 0 HUP INT TERM
+    if [ "$rc" != 0 ]; then
+        printf 'marble_halium_modem=blocked|phase=%s\n' "$phase" >&2
+    fi
+    for unit in "$slot2" "$slot1" "$netmgr_unit" "$netd_unit"; do
+        stop_unit "$unit" || rc=1
+    done
+    if [ "$start_attempted" = 1 ] && [ "$(cat "$modem/state" 2>/dev/null || :)" = running ]; then
+        "$bb" timeout -k 2 15 sh -c 'echo stop > "$1/state"' sh "$modem" || rc=1
+    fi
+    stop_unit "$oem_tftp_unit" || rc=1
+    if [ -n "$rmtfs_pid" ]; then
+        kill "$rmtfs_pid" 2>/dev/null || :
+        wait "$rmtfs_pid" 2>/dev/null || :
+    fi
+    if [ "$path_leased" = 1 ] && [ "$(cat "$firmware_path")" = "$base/search" ]; then
+        printf '%s\n' "$previous_firmware_path" > "$firmware_path" || rc=1
+    fi
+    if [ "$tipc_loaded" = yes ]; then
+        "$bb" rmmod tipc || rc=1
+    fi
+    if [ -n "$stage" ] && [ -d "$stage" ]; then rm -rf -- "$stage" || rc=1; fi
+    if [ -n "$oem_tftp_stage" ] && [ -d "$oem_tftp_stage" ]; then
+        rm -rf -- "$oem_tftp_stage" || rc=1
+    fi
+    for path in $created_mountpoints; do
+        if [ -d "$root/$path" ]; then rmdir "$root/$path" || rc=1; fi
+    done
+    exit "$rc"
+}
+android() { "$bb" timeout -k 2 6 lxc-attach -n android --clear-env -- "$@" </dev/null; }
+qmi() {
+    "$bb" timeout -k 1 10 "$loader" --library-path "$assets/lib" "$assets/bin/qmicli" \
+        -d "qrtr://$endpoint" "$@"
+}
+
+[ "$(uname -r)" = 7.2.8-marble-hadk2 ]
+/usr/libexec/marble-hadk2-dual/prod/marble-official/assert-lv / root
+[ -f /run/marble-hardware ]
+[ -f /run/marble-hardware ]
+/usr/libexec/marble-hadk2-dual/prod/marble-official/assert-lv / root
+/usr/libexec/marble-hadk2-dual/prod/marble-official/assert-lv /home home
+[ "$(findmnt -nr -o FSTYPE --target "$base")" = tmpfs ]
+[ "$(readlink /proc/self/ns/net)" = "$(readlink /proc/1/ns/net)" ]
+[ -x "$bb" ]
+exec 9>/run/marble-halium-modem.lock
+flock -n 9
+
+trap cleanup 0
+trap 'exit 0' HUP INT TERM
+phase=firmware
+cd "$base"
+"$bb" sha256sum -s -c "$assets/private-archive.sha256"
+tar -xzf "$archive"
+"$bb" sha256sum -s -c "$assets/firmware.sha256"
+
+phase=android-readiness
+for _ in $(seq 1 30); do
+    guest=$(lxc-info -n android -pH || :)
+    if [ -n "$guest" ] && [ "$guest" -gt 1 ]; then
+        root=/proc/$guest/root
+        if [ -c "$root/dev/hwbinder" ] && [ -d "$root/dev/socket" ] &&
+            [ -d "$root/data/vendor" ] && [ ! -L "$root/data/vendor" ] &&
+            [ -f "$root/apex/com.android.vndk.v32/lib64/libminijail.so" ] &&
+            [ "$(android /system/bin/getprop init.svc.hwservicemanager || :)" = running ]; then
+            break
+        fi
+    fi
+    sleep 1
+done
+[ -n "$guest" ] && [ "$guest" -gt 1 ]
+[ "$(readlink /proc/1/ns/net)" != "$(readlink "/proc/$guest/ns/net")" ]
+[ "$(readlink /proc/1/ns/user)" = "$(readlink "/proc/$guest/ns/user")" ]
+[ "$(android /system/bin/getprop init.svc.hwservicemanager)" = running ]
+
+phase="modem-storage"
+modem=
+for device in /sys/class/remoteproc/remoteproc*; do
+    [ -r "$device/firmware" ] && [ "$(cat "$device/firmware")" = "$expected" ] || continue
+    [ -z "$modem" ]
+    modem=$device
+done
+[ -n "$modem" ] && [ "$(cat "$modem/state")" = offline ]
+if pidof rmtfs tqftpserv >/dev/null; then exit 1; fi
+[ ! -e /run/marble-tqftp-storage ] && [ ! -L /run/marble-tqftp-storage ]
+previous_firmware_path=$(cat "$firmware_path")
+
+. "/usr/libexec/marble-hadk2-dual/prod/marble-halium-modem/modem-storage.sh"
+phase=radio
+. "/usr/libexec/marble-hadk2-dual/prod/marble-halium-modem/modem-radio.sh"
+
+check_modem_helpers() {
+    kill -0 "$rmtfs_pid" "$primary_pid" "$secondary_pid" "$netmgr_pid" || return 1
+    [ -S "$stage/netmgr/socket/netmgr_connect_socket" ] || return 1
+    for unit in "$slot1" "$slot2" "$netmgr_unit" "$oem_tftp_unit" $netd_unit; do
+        systemctl is-active --quiet "$unit" || return 1
+    done
+}
+
+wait_modem_ssr_recovery() {
+    mstate=$(cat "$modem/state" 2>/dev/null || echo unknown)
+    [ "$mstate" != running ] || return 0
+    printf 'marble_halium_modem_ssr=waiting|state=%s|boot_id=%s\n' "$mstate" "$boot" >&2
+    for _ in $(seq 1 15); do
+        check_modem_helpers || return 1
+        sleep 2
+        mstate=$(cat "$modem/state" 2>/dev/null || echo unknown)
+        if [ "$mstate" = running ]; then
+            printf 'marble_halium_modem_ssr=recovered|boot_id=%s\n' "$boot" >&2
+            return 0
+        fi
+    done
+    printf 'marble_halium_modem_ssr=timeout|state=%s|boot_id=%s\n' "$mstate" "$boot" >&2
+    return 1
+}
+
+phase=supervise
+systemd-notify --ready
+printf 'marble_halium_modem=ready|boot_id=%s|slots=2|radioInterface=1.5\n' "$boot"
+while :; do
+    check_modem_helpers
+    wait_modem_ssr_recovery
+    sleep 2
+done

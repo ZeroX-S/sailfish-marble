@@ -1,0 +1,29 @@
+--- a/sound/soc/codecs/aw88263s-lifecycle.h
++++ b/sound/soc/codecs/aw88263s-lifecycle.h
+@@ -63,7 +63,9 @@
+     if (!aw88263s_start_requested(aw)) {
+         aw88263s_power_down_locked(aw);
+     } else {
++        aw->media_legacy_request = READ_ONCE(marble_top_legacy);
+         ret = aw88263s_start_locked(aw);
++        aw->media_legacy_request = false;
+         if (ret) {
+             aw88263s_power_down_locked(aw);
+             aw->profile_dirty = true;
+--- a/sound/soc/codecs/aw88261.c
++++ b/sound/soc/codecs/aw88261.c
+@@ -447,7 +447,7 @@
+  */
+ static bool marble_top_legacy = true;
+ module_param(marble_top_legacy, bool, 0600);
+-MODULE_PARM_DESC(marble_top_legacy, "Legacy ultrasonic input on next top Music media start");
++MODULE_PARM_DESC(marble_top_legacy, "Legacy ultrasonic input on next top Music start (media and voice speaker)");
+ 
+ static bool aw88263s_match_top_music(struct aw88261 *aw, const void *data,
+ 				    unsigned int len)
+@@ -1737,4 +1737,4 @@
+ MODULE_DESCRIPTION("ASoC AW88261 Smart PA Driver");
+ MODULE_LICENSE("GPL v2");
+ 
+-MODULE_VERSION("r56.aw88263s5-uls");
++MODULE_VERSION("r56.aw88263s6-uls-voice");

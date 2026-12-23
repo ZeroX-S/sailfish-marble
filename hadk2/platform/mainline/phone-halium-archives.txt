@@ -1,0 +1,6 @@
+# SHA-256 of the RAM root archive, followed by its Android image names.
+9b5e08f41d2bc2ca79c8560ef65a7ec6f20e53c457ff0cccb82c51884ee49db9 android-rootfs.img vendor.img
+33f6b9a37b908c9cfd0c0b0f07047300af173e39c5a29c75d3f69c368aeae68b android-rootfs.img vendor.img odm.img
+# Mainline RAM root with the locked official Sailfish 5.3.0.26 application set.
+900cb4d3e961d0f2326e7784760b2834f1eb8da421c260a1ea1139347b9caa01 android-rootfs.img vendor.img odm.img
+# archive_bytes 900cb4d3e961d0f2326e7784760b2834f1eb8da421c260a1ea1139347b9caa01 2080683864

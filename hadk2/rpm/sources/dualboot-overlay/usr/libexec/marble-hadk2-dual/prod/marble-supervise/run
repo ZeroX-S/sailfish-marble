@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+[ "$#" = 1 ] ||exit 20
+case "$1" in
+ modem) legacy=/usr/libexec/marble-hadk2-dual/prod/marble-official/marble-halium-modem/modem-start;script=modem-start;;
+ camera) legacy=/usr/libexec/marble-hadk2-dual/prod/marble-official/marble-halium-camera/start;script=camera;;
+ vibrator) legacy=/usr/libexec/marble-hadk2-dual/prod/marble-official/marble-halium-vibrator/start;script=vibrator;;
+ ims) legacy=/usr/libexec/marble-hadk2-dual/prod/marble-official/ims/start-official-ims.sh;script=start-official-ims.sh;;
+ gnss) legacy=/usr/libexec/marble-hadk2-dual/prod/marble-official/gnss/start-gnss.sh;script=start-gnss.sh;;
+ *)exit 21;;
+esac
+root=/usr/libexec/marble-hadk2-dual/prod/marble-supervise
+if [ "$(uname -r)" = 7.2.8-marble-hadk2 ] && [ -f /run/marble-hardware ] &&
+   sha256sum -c "$root/$1.sha256" >/dev/null 2>&1;then
+    case "$1" in
+      camera|vibrator) exec /bin/sh "$root/$script";;
+      *) exec "$root/$script";;
+    esac
+fi
+echo "marble_supervision=fallback|role=$1|reason=provider-change" >&2
+case "$1" in
+ camera|vibrator) exec /bin/sh "$legacy";;
+ *) exec "$legacy";;
+esac

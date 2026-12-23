@@ -1,0 +1,54 @@
+--- a/q6prm-clocks.c
++++ b/q6prm-clocks.c
+@@ -11,6 +11,7 @@
+ #include <linux/platform_device.h>
+ #include "q6dsp-lpass-clocks.h"
+ #include "q6prm.h"
++#include "marble-tdm.h"
+ 
+ #define Q6PRM_CLK(id) {					\
+ 		.clk_id	= id,				\
+@@ -74,7 +75,6 @@
+  * The speaker backend is also shared with voice. Keep DT parsing,
+  * core votes, other rates and the ID-only release path unchanged.
+  */
+-#define MARBLE_V9_TDM_ATTR_INVERT_NO_COUPLING    4
+ #define MARBLE_TDM_BCLK_HZ                       12288000U
+ 
+ static bool marble_v9_tdm = true;
+@@ -84,18 +84,22 @@
+ static int marble_q6prm_set_clock(struct device *dev, int id, int attr,
+ 				  int root, unsigned int rate)
+ {
+-	int requested, ret;
++	int requested = attr, ret;
+ 
+ 	if (id != Q6PRM_LPASS_CLK_ID_TER_TDM_IBIT ||
+-	    rate != MARBLE_TDM_BCLK_HZ ||
+-	    attr != LPASS_CLK_ATTRIBUTE_COUPLE_NO ||
+-	    root != Q6PRM_LPASS_CLK_ROOT_DEFAULT ||
+ 	    !of_machine_is_compatible("xiaomi,marble"))
+ 		return q6prm_set_lpass_clock(dev, id, attr, root, rate);
+ 
+-	requested = READ_ONCE(marble_v9_tdm) ?
+-		MARBLE_V9_TDM_ATTR_INVERT_NO_COUPLING : attr;
++	if (rate == MARBLE_TDM_BCLK_HZ &&
++	    attr == LPASS_CLK_ATTRIBUTE_COUPLE_NO &&
++	    root == Q6PRM_LPASS_CLK_ROOT_DEFAULT &&
++	    READ_ONCE(marble_v9_tdm))
++		requested = MARBLE_V9_TDM_ATTR_INVERT_NO_COUPLING;
++
+ 	ret = q6prm_set_lpass_clock(dev, id, requested, root, rate);
++	marble_ter_tdm_clock_applied(!ret && rate && requested != attr);
++	if (!rate)
++		return ret;
+ 	dev_info_ratelimited(dev,
+ 			 "marble_tdm_bclk|id=%#x|rate=%u|attr=%d|root=%d|rc=%d\n",
+ 			 id, rate, requested, root, ret);
+@@ -128,5 +132,5 @@
+ module_platform_driver(q6prm_clock_platform_driver);
+ 
+ MODULE_DESCRIPTION("Q6 Proxy Resource Manager LPASS clock driver");
+-MODULE_VERSION("r56.v9-bclk1");
++MODULE_VERSION("r56.v9-bclk2");
+ MODULE_LICENSE("GPL");

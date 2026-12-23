@@ -1,0 +1,10 @@
+[Unit]
+Description=Prepare the Marble QCA6490 WLAN driver and calibration trigger
+ConditionPathExists=/run/marble-halium-dedicated-kernel
+Before=connman.service marble-halium-audio-prepare.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=30s
+ExecStart=/usr/libexec/marble-halium-peripherals/prepare.sh wifi

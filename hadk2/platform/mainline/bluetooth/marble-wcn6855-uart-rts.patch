@@ -1,0 +1,57 @@
+diff --git a/drivers/tty/serial/qcom_geni_serial.c b/drivers/tty/serial/qcom_geni_serial.c
+--- a/drivers/tty/serial/qcom_geni_serial.c
++++ b/drivers/tty/serial/qcom_geni_serial.c
+@@ -7,6 +7,7 @@
+ #define __DISABLE_TRACE_MMIO__
+ 
+ #include <linux/clk.h>
+ #include <linux/console.h>
++#include <linux/delay.h>
+ #include <linux/io.h>
+ #include <linux/iopoll.h>
+@@ -148,6 +149,7 @@ struct qcom_geni_serial_port {
+ 	bool rx_tx_swap;
+ 	bool cts_rts_swap;
+ 	bool manual_flow;
++	bool explicit_rts;
+ 
+ 	struct qcom_geni_private_data private_data;
+ 	const struct qcom_geni_device_data *dev_data;
+@@ -253,9 +255,22 @@ static void qcom_geni_serial_set_mctrl(struct uart_port *uport,
+ 	if (mctrl & TIOCM_LOOP)
+ 		port->loopback = RX_TX_CTS_RTS_SORTED;
+ 
+-	if (port->manual_flow && !(mctrl & TIOCM_RTS) && !uport->suspended)
++	if ((port->manual_flow || port->explicit_rts) &&
++	    !(mctrl & TIOCM_RTS) && !uport->suspended) {
++		if (port->explicit_rts) {
++			/*
++			 * The firmware needs time to enter manual mode
++			 * before the host blocks controller TX.
++			 */
++			writel(UART_MANUAL_RFR_EN, uport->membase + SE_UART_MANUAL_RFR);
++			readl(uport->membase + SE_UART_MANUAL_RFR);
++			udelay(10);
++		}
+ 		uart_manual_rfr = UART_MANUAL_RFR_EN | UART_RFR_NOT_READY;
++	}
+ 	writel(uart_manual_rfr, uport->membase + SE_UART_MANUAL_RFR);
++	if (port->explicit_rts)
++		readl(uport->membase + SE_UART_MANUAL_RFR);
+ }
+ 
+ static const char *qcom_geni_serial_get_type(struct uart_port *uport)
+@@ -1900,6 +1915,13 @@ static int qcom_geni_serial_probe(struct platform_device *pdev)
+ 
+ 	if (of_property_read_bool(pdev->dev.of_node, "cts-rts-swap"))
+ 		port->cts_rts_swap = true;
++
++	/*
++	 * The Android controller loader brackets the baud change with explicit
++	 * RTS ioctls while keeping CRTSCTS enabled.
++	 */
++	port->explicit_rts = of_machine_is_compatible("xiaomi,marble") &&
++		of_property_read_bool(pdev->dev.of_node, "xiaomi,bt-uart-explicit-rts");
+ 
+ 	port->private_data.drv = drv;
+ 	uport->private_data = &port->private_data;

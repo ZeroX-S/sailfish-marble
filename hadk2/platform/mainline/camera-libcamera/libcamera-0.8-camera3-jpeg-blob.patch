@@ -1,0 +1,125 @@
+diff --git a/src/android/camera_stream.cpp b/src/android/camera_stream.cpp
+index 80f00e2..8ff0893 100644
+--- a/src/android/camera_stream.cpp
++++ b/src/android/camera_stream.cpp
+@@ -202,9 +202,11 @@ int CameraStream::process(Camera3RequestDescriptor::StreamBuffer *streamBuffer)
+ 		streamBuffer->fence.reset();
+ 	}
+ 
+-	const StreamConfiguration &output = configuration();
++	const PixelFormat outputFormat =
++		cameraDevice_->capabilities()->toPixelFormat(camera3Stream_->format);
++	const Size outputSize{ camera3Stream_->width, camera3Stream_->height };
+ 	streamBuffer->dstBuffer = std::make_unique<CameraBuffer>(
+-		*streamBuffer->camera3Buffer, output.pixelFormat, output.size,
++		*streamBuffer->camera3Buffer, outputFormat, outputSize,
+ 		PROT_READ | PROT_WRITE);
+ 	if (!streamBuffer->dstBuffer->isValid()) {
+ 		LOG(HAL, Error) << "Failed to create destination buffer";
+diff --git a/src/android/jpeg/encoder_libjpeg.cpp b/src/android/jpeg/encoder_libjpeg.cpp
+index e988bcd..6224752 100644
+--- a/src/android/jpeg/encoder_libjpeg.cpp
++++ b/src/android/jpeg/encoder_libjpeg.cpp
+@@ -11,6 +11,7 @@
+ #include <iomanip>
+ #include <iostream>
+ #include <sstream>
++#include <stdlib.h>
+ #include <string.h>
+ #include <unistd.h>
+ #include <vector>
+@@ -235,5 +236,10 @@ int EncoderLibJpeg::encode(const std::vector<std::span<uint8_t>> &src,
+ 
+ 	jpeg_finish_compress(&compress_);
+ 
++	if (destination != dest.data()) {
++		free(destination);
++		return -ENOSPC;
++	}
++
+ 	return size;
+ }
+diff --git a/src/android/jpeg/post_processor_jpeg.cpp b/src/android/jpeg/post_processor_jpeg.cpp
+index 222fcdb..64a22c9 100644
+--- a/src/android/jpeg/post_processor_jpeg.cpp
++++ b/src/android/jpeg/post_processor_jpeg.cpp
+@@ -113,7 +113,14 @@ void PostProcessorJpeg::process(Camera3RequestDescriptor::StreamBuffer *streamBu
+ 	const FrameBuffer &source = *streamBuffer->srcBuffer;
+ 	CameraBuffer *destination = streamBuffer->dstBuffer.get();
+ 
+-	ASSERT(destination->numPlanes() == 1);
++	const size_t blobSize =
++		destination->jpegBufferSize(cameraDevice_->maxJpegBufferSize());
++	if (destination->numPlanes() != 1 || blobSize <= sizeof(camera3_jpeg_blob) ||
++	    destination->plane(0).size() < blobSize) {
++		LOG(JPEG, Error) << "Invalid JPEG destination buffer";
++		processComplete.emit(streamBuffer, PostProcessor::Status::Error);
++		return;
++	}
+ 
+ 	const CameraMetadata &requestMetadata = streamBuffer->request->settings_;
+ 	CameraMetadata *resultMetadata = streamBuffer->request->resultMetadata_.get();
+@@ -203,16 +210,16 @@ void PostProcessorJpeg::process(Camera3RequestDescriptor::StreamBuffer *streamBu
+ 	resultMetadata->addEntry(ANDROID_JPEG_QUALITY, quality);
+ 
+ 	int jpeg_size = encoder_->encode(streamBuffer, exif.data(), quality);
+-	if (jpeg_size < 0) {
+-		LOG(JPEG, Error) << "Failed to encode stream image";
++	if (jpeg_size < 0 ||
++	    static_cast<size_t>(jpeg_size) > blobSize - sizeof(camera3_jpeg_blob)) {
++		LOG(JPEG, Error) << "JPEG does not fit in the destination buffer";
+ 		processComplete.emit(streamBuffer, PostProcessor::Status::Error);
+ 		return;
+ 	}
+ 
+ 	/* Fill in the JPEG blob header. */
+ 	uint8_t *resultPtr = destination->plane(0).data()
+-			   + destination->jpegBufferSize(cameraDevice_->maxJpegBufferSize())
+-			   - sizeof(struct camera3_jpeg_blob);
++			   + blobSize - sizeof(camera3_jpeg_blob);
+ 	auto *blob = reinterpret_cast<struct camera3_jpeg_blob *>(resultPtr);
+ 	blob->jpeg_blob_id = CAMERA3_JPEG_BLOB_ID;
+ 	blob->jpeg_size = jpeg_size;
+diff --git a/src/android/mm/generic_camera_buffer.cpp b/src/android/mm/generic_camera_buffer.cpp
+index 4aeb254..79acb7c 100644
+--- a/src/android/mm/generic_camera_buffer.cpp
++++ b/src/android/mm/generic_camera_buffer.cpp
+@@ -7,11 +7,14 @@
+ 
+ #include "../camera_buffer.h"
+ 
++#include <limits>
+ #include <sys/mman.h>
+ #include <unistd.h>
+ 
+ #include <libcamera/base/log.h>
+ 
++#include <libcamera/formats.h>
++
+ #include "libcamera/internal/formats.h"
+ #include "libcamera/internal/mapped_framebuffer.h"
+ 
+@@ -101,6 +104,15 @@ CameraBuffer::Private::Private([[maybe_unused]] CameraBuffer *cameraBuffer,
+ 		return;
+ 	}
+ 
++	if (pixelFormat == formats::MJPEG) {
++		if (bufferLength_ > std::numeric_limits<unsigned int>::max()) {
++			error_ = -EOVERFLOW;
++			return;
++		}
++		planeInfo_.push_back({ 0, 0, static_cast<unsigned int>(bufferLength_) });
++		return;
++	}
++
+ 	const unsigned int numPlanes = info.numPlanes();
+ 	planeInfo_.resize(numPlanes);
+ 
+@@ -117,6 +129,7 @@ CameraBuffer::Private::Private([[maybe_unused]] CameraBuffer *cameraBuffer,
+ 					<< " plane offset=" << offset
+ 					<< ", plane size=" << planeSize
+ 					<< ", buffer length=" << bufferLength_;
++			error_ = -EINVAL;
+ 			return;
+ 		}
+ 

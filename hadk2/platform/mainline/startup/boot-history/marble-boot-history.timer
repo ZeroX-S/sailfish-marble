@@ -1,0 +1,10 @@
+[Unit]
+Description=Capture missed Marble startup reports and settled service states
+ConditionPathExists=/run/marble-hardware
+
+[Timer]
+OnBootSec=90s
+AccuracySec=2s
+
+[Install]
+WantedBy=timers.target

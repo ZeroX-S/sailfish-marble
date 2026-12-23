@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+[ -f /run/marble-hardware ]
+set -- "$1" "/dev/sailfish/$2"
+[ -b "$2" ]
+expected=$(stat -Lc '%t:%T' "$2")
+actual=$(findmnt -nro SOURCE --mountpoint "$1" -t ext4)
+[ -b "$actual" ] && [ "$(stat -Lc '%t:%T' "$actual")" = "$expected" ]

@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+umask 077
+
+stage=/run/marble-halium-vibrator
+[ "$(id -u)" = 0 ] && [ "$(uname -r)" = 7.2.8-marble-hadk2 ]
+test -f /run/marble-hardware
+[ -f /run/marble-hardware ]
+grep -Fxq VERSION_ID=5.3.0.26 /etc/sailfish-release
+/usr/libexec/marble-hadk2-dual/prod/marble-official/assert-lv / root
+findmnt -nr -o FSTYPE --target "$stage" | grep -Fxq tmpfs
+cd "$stage"
+cp -R /usr/share/marble-hadk2-dual/vibrator/. ./
+sha256sum -c SHA256SUMS >/dev/null
+boot=$(cat /proc/sys/kernel/random/boot_id)
+exec /bin/sh /usr/libexec/marble-hadk2-dual/prod/marble-supervise/vibrator-body "$boot" --serve

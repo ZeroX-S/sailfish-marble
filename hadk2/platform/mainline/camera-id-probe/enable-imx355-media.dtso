@@ -1,0 +1,13 @@
+/include/ "enable-imx355.dtso"
+
+/ {
+	fragment@5 {
+		target-path = "/soc@0/phy@ace4000";
+		__overlay__ { status = "okay"; };
+	};
+
+	fragment@6 {
+		target-path = "/soc@0/isp@acb6000";
+		__overlay__ { status = "okay"; };
+	};
+};

@@ -1,0 +1,21 @@
+--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
+@@ -2132,7 +2132,18 @@
+             break;
+       }
+ 
++      /* Only the non-context RB entries from a730_raw_magic_regs.
++       * Leave the context register RB_LRZ_CNTL2 on its normal path. */
++      const bool marble_rb = CHIP == A7XX &&
++         phys_dev->dev_id.chip_id == 0x07030002 &&
++         (magic_reg.reg == REG_A7XX_RB_UNKNOWN_8E79 ||
++          magic_reg.reg == REG_A7XX_RB_CCU_DBG_ECO_CNTL);
++      if (marble_rb)
++         tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(THREAD_MODE) |
++                                CP_COND_REG_EXEC_0_BR);
+       tu_cs_emit_write_reg(cs, magic_reg.reg, value);
++      if (marble_rb)
++         tu_cond_exec_end(cs);
+    }
+ 
+    if (dev->physical_device->info->props.has_attachment_shading_rate) {

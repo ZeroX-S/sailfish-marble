@@ -1,0 +1,78 @@
+#!/bin/sh
+set -eu
+cd /run
+mode=$(cat /run/marble-test-only)
+grep -E '^(CapEff|CapBnd|NoNewPrivs)' /proc/1/status
+grep -Eq '^CapEff:[[:space:]]+0+2$' /proc/1/status
+grep -Eq '^CapBnd:[[:space:]]+0+2$' /proc/1/status
+grep -Eq '^NoNewPrivs:[[:space:]]+1$' /proc/1/status
+[ ! -e /sys/power ] && [ ! -e /dev/watchdog ] && [ ! -e /dev/snd ] && [ ! -e /run/dbus/system_bus_socket ] ||exit 6
+cat > private.conf <<'CONF'
+<busconfig><type>system</type><listen>unix:path=/run/dbus/system_bus_socket</listen>
+<auth>EXTERNAL</auth><policy context="default"><allow user="root"/><allow own="*"/><allow send_destination="*"/><allow receive_sender="*"/></policy></busconfig>
+CONF
+trap 'rc=$?; if [ "$rc" != 0 ];then tail -10 /run/mce.log || :;tail -12 /run/dsme.log || :;fi;exit "$rc"' EXIT
+dbus-daemon --config-file=/run/private.conf --fork --nopidfile
+read_mem(){ gdbus call --system --timeout 2 -d com.nokia.mce -o /com/nokia/mce/request -m com.nokia.mce.request.get_memory_level; }
+thermal(){ gdbus call --system --timeout 2 -d com.nokia.thermalmanager -o /com/nokia/thermalmanager -m "com.nokia.thermalmanager.$1"; }
+cpu(){
+ for f in /sys/class/thermal/*/temp;do [ -r "$f" ] && cat "$f";done |sort -n|tail -1
+}
+bat(){ cat /sys/class/power_supply/qcom-battmgr-bat/temp; }
+stat -c "pressure_mode=%a|owner=%u:%g" /proc/pressure/memory
+/run/psi-fd
+pre=$(cpu);bpre=$(bat)
+/usr/libexec/marble-official/mce/mce --force-stderr -v >mce.log 2>&1 & m=$!
+/usr/sbin/dsme-server -l stderr -v debug -p /usr/lib64/dsme/startup.so >dsme.log 2>&1 & d=$!
+(
+ n=0
+ while [ "$n" -lt 14 ];do cpu; n=$((n+1)); sleep 0.06;done
+) > /run/series &
+reader=$!
+sleep 2
+wait "$reader"
+kill -0 "$m";kill -0 "$d"
+inode=$(stat -Lc %i /usr/lib64/mce/modules/marble-mempsi.so)
+awk -v i="$inode" '$5==i && $2~/x/ && $6~/\/(marble-mempsi|v1|v2)[.]so$/{ok=1}END{exit !ok}' /proc/$m/maps
+grep -qF /marble-thermal.so /proc/$d/maps
+for pid in "$m" "$d";do
+ grep -Eq '^CapEff:[[:space:]]+0+2$' /proc/$pid/status
+ grep -Eq '^CapBnd:[[:space:]]+0+2$' /proc/$pid/status
+done
+echo "private_mce=$m|private_dsme=$d|mapped=2"
+post=$(cpu);bpost=$(bat)
+mem=$(read_mem)
+b=$(thermal battery_temperature);c=$(thermal core_temperature);surf=$(thermal estimate_surface_temperature)
+peak=$(sort -n /run/series|tail -1)
+minimum=$(sort -n /run/series|head -1)
+[ "$(wc -l < /run/series)" -eq 14 ]
+echo "reference_min_mC=$minimum|reference_max_mC=$peak|samples=14"
+echo "dsme=$mode|pre_dC=$bpre|battery=$b|post_dC=$bpost|pre_cpu_mC=$pre|core=$c|post_cpu_mC=$post|surface=$surf"
+echo "mce=$mode|memory=$mem"
+awk '/^MemTotal:|^MemAvailable:/{print}' /proc/meminfo
+cat /proc/pressure/memory
+psi=$(stat -Lc '%d:%i' /proc/pressure/memory)
+monitors=0
+for f in /proc/$m/fd/*;do
+ if [ "$(stat -Lc '%d:%i' "$f" 2>/dev/null||:)" = "$psi" ];then monitors=$((monitors+1));fi
+done
+echo "psi_fds=$monitors"
+awk '/^some /{a=$2}/^full /{b=$2}END{split(a,t,"=");split(b,u,"=");exit !(a && b && t[2]<5 && u[2]<1)}' /proc/pressure/memory
+expected=2
+if [ "$mode" = old ];then expected=0;fi
+if [ "$monitors" != "$expected" ];then
+ ls -l /proc/$m/fd|head -24 || :
+ grep -E 'memory|mempsi|memnotify' /run/mce.log|tail -6 || :
+ grep -E 'pressure/memory' /proc/self/mountinfo |cut -c1-160
+ exit 33
+fi
+[ "$surf" = '(-9999,)' ]
+[ "$mem" = "('normal',)" ]
+awk '/^MemTotal:/{t=$2}/^MemAvailable:/{a=$2}END{exit !(t>0 && a*100>t*10)}' /proc/meminfo
+awk -v x="$bpre" -v y="$bpost" -v val="$b" 'BEGIN{gsub(/[(),]/,"",val); exit !(val~/^[0-9]+$/ && val>=int(x/10)-1 && val<=int(y/10)+2)}'
+if [ "$mode" = missing ] || [ "$mode" = fixed-missing ];then
+ [ "$c" = '(-9999,)' ]
+else
+ awk -v x="$minimum" -v y="$peak" -v val="$c" 'BEGIN{gsub(/[(),]/,"",val);a=x<y?x:y;b=x>y?x:y;exit !(val~/^[0-9]+$/ && val>=int(a/1000)-1 && val<=int(b/1000)+2)}'
+fi
+echo "private_readings=pass|mode=$mode|real_samples=1|physical_suspend=0"

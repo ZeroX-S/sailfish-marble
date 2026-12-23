@@ -1,0 +1,30 @@
+diff --git a/src/nci_sm.c b/src/nci_sm.c
+index 0bc383b..fa7a68f 100644
+--- a/src/nci_sm.c
++++ b/src/nci_sm.c
+@@ -122,10 +122,12 @@ static const char CONFIG_TECH_TYPE_V[] = "V";
+ static const char CONFIG_TECH_POLL_A[] = "Poll-A";
+ static const char CONFIG_TECH_POLL_B[] = "Poll-B";
+ static const char CONFIG_TECH_POLL_F[] = "Poll-F";
++static const char CONFIG_TECH_POLL_F_PASSIVE[] = "Poll-F-Passive";
+ static const char CONFIG_TECH_POLL_V[] = "Poll-V";
+ static const char CONFIG_TECH_LISTEN_A[] = "Listen-A";
+ static const char CONFIG_TECH_LISTEN_B[] = "Listen-B";
+ static const char CONFIG_TECH_LISTEN_F[] = "Listen-F";
++static const char CONFIG_TECH_LISTEN_F_PASSIVE[] = "Listen-F-Passive";
+ static const char CONFIG_TECH_LISTEN_V[] = "Listen-V";
+ 
+ typedef struct nci_tech_option {
+@@ -451,10 +453,12 @@ nci_sm_parse_config(
+             { CONFIG_TECH_POLL_A, NCI_TECH_A_POLL },
+             { CONFIG_TECH_POLL_B, NCI_TECH_B_POLL },
+             { CONFIG_TECH_POLL_F, NCI_TECH_F_POLL },
++            { CONFIG_TECH_POLL_F_PASSIVE, NCI_TECH_F_POLL_PASSIVE },
+             { CONFIG_TECH_POLL_V, NCI_TECH_V_POLL },
+             { CONFIG_TECH_LISTEN_A, NCI_TECH_A_LISTEN },
+             { CONFIG_TECH_LISTEN_B, NCI_TECH_B_LISTEN },
+             { CONFIG_TECH_LISTEN_F, NCI_TECH_F_LISTEN },
++            { CONFIG_TECH_LISTEN_F_PASSIVE, NCI_TECH_F_LISTEN_PASSIVE },
+             { CONFIG_TECH_LISTEN_V, NCI_TECH_V_LISTEN }
+         };
+ 

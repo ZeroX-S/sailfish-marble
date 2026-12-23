@@ -1,0 +1,96 @@
+--- a/include/linux/dma-heap.h
++++ b/include/linux/dma-heap.h
+@@ -46,6 +46,11 @@
+ 
+ struct dma_heap *dma_heap_add(const struct dma_heap_export_info *exp_info);
+ 
++struct dma_heap *dma_heap_find(const char *name);
++
++struct dma_buf *dma_heap_buffer_alloc(struct dma_heap *heap, u64 len,
++                                     u32 fd_flags, u64 heap_flags);
++
+ extern bool mem_accounting;
+ 
+ #endif /* _DMA_HEAPS_H */
+--- a/drivers/dma-buf/dma-heap.c
++++ b/drivers/dma-buf/dma-heap.c
+@@ -72,29 +72,65 @@
+ 	return 0;
+ }
+ 
++/**
++ * dma_heap_find() - look up a registered DMA-BUF heap by name
++ * @name: name registered by the exporter
++ *
++ * Registered heaps have no unregister operation and remain valid for callers.
++ * Return: the heap, or NULL if there is no matching registered heap.
++ */
++struct dma_heap *dma_heap_find(const char *name)
++{
++	struct dma_heap *heap;
++
++	mutex_lock(&heap_list_lock);
++	list_for_each_entry(heap, &heap_list, list) {
++		if (!strcmp(heap->name, name)) {
++			mutex_unlock(&heap_list_lock);
++			return heap;
++		}
++	}
++	mutex_unlock(&heap_list_lock);
++
++	return NULL;
++}
++EXPORT_SYMBOL_NS_GPL(dma_heap_find, "DMA_BUF_HEAP");
++
++/**
++ * dma_heap_buffer_alloc() - allocate a DMA-BUF for a kernel client
++ * @heap: registered heap that owns the allocation
++ * @len: requested allocation size, rounded up to a page
++ * @fd_flags: DMA-heap file flags
++ * @heap_flags: DMA-heap allocation flags
++ *
++ * Return: a referenced DMA-BUF, or ERR_PTR(-errno) on error.
++ */
++struct dma_buf *dma_heap_buffer_alloc(struct dma_heap *heap, u64 len,
++			     u32 fd_flags, u64 heap_flags)
++{
++	size_t size = PAGE_ALIGN(len);
++
++	if (!heap || !size ||
++	    (fd_flags & ~DMA_HEAP_VALID_FD_FLAGS) ||
++	    (heap_flags & ~DMA_HEAP_VALID_HEAP_FLAGS))
++		return ERR_PTR(-EINVAL);
++
++	return heap->ops->allocate(heap, size, fd_flags, heap_flags);
++}
++EXPORT_SYMBOL_NS_GPL(dma_heap_buffer_alloc, "DMA_BUF_HEAP");
++
+ static struct dma_buf *dma_heap_ioctl_allocate(struct file *file, void *data)
+ {
+ 	struct dma_heap_allocation_data *heap_allocation = data;
+-	struct dma_heap *heap = file->private_data;
+ 	struct dma_buf *dmabuf;
+ 	int fd;
+-	size_t len;
+ 
+ 	if (heap_allocation->fd)
+ 		return ERR_PTR(-EINVAL);
+ 
+-	if (heap_allocation->fd_flags & ~DMA_HEAP_VALID_FD_FLAGS)
+-		return ERR_PTR(-EINVAL);
+-
+-	if (heap_allocation->heap_flags & ~DMA_HEAP_VALID_HEAP_FLAGS)
+-		return ERR_PTR(-EINVAL);
+-
+-	len = PAGE_ALIGN(heap_allocation->len);
+-	if (!len)
+-		return ERR_PTR(-EINVAL);
+-
+-	dmabuf = heap->ops->allocate(heap, len, heap_allocation->fd_flags,
+-				     heap_allocation->heap_flags);
++	dmabuf = dma_heap_buffer_alloc(file->private_data, heap_allocation->len,
++				      heap_allocation->fd_flags,
++				      heap_allocation->heap_flags);
+ 
+ 	if (IS_ERR(dmabuf))
+ 		return dmabuf;

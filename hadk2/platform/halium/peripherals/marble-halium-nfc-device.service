@@ -1,0 +1,17 @@
+[Unit]
+Description=Expose the Marble NFC controller to the Android HAL
+BindsTo=droid-hal-init.service
+PartOf=droid-hal-init.service
+After=droid-hal-init.service
+Before=nfcd.service
+ConditionPathExists=/proc/device-tree/soc@0/geniqup@ac0000/i2c@a84000/nfc@28
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+RuntimeDirectory=marble-halium-nfc
+RuntimeDirectoryMode=0700
+ExecStart=/usr/libexec/marble-halium-nfc/prepare.sh start
+ExecStop=/usr/libexec/marble-halium-nfc/prepare.sh stop
+TimeoutStartSec=25
+TimeoutStopSec=20

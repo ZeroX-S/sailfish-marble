@@ -1,0 +1,74 @@
+Subject: [PATCH] drm/msm: identify Marble's primary DSI panel to SDE
+
+Describe the single internal DSI panel and its actual video/command
+mode to the vendor Composer. Attach the immutable property only to the
+connector for the initialized DSI encoder in the Marble profile.
+
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
+@@ -14,6 +14,7 @@
+ #include <linux/of_irq.h>
+ #include <linux/pm_opp.h>
+ 
++#include <drm/drm_connector.h>
+ #include <drm/drm_crtc.h>
+ #include <drm/drm_file.h>
+ #include <drm/drm_framebuffer.h>
+@@ -609,6 +610,32 @@
+ 	return -EINVAL;
+ }
+ 
++static int dpu_sde_dsi_capabilities(struct dpu_kms *kms, struct drm_encoder *encoder,
++				    bool command_mode)
++{
++	struct drm_connector_list_iter iterator;
++	struct drm_connector *connector;
++	char text[96];
++	int ret = -ENODEV;
++	int length;
++
++	length = scnprintf(text, sizeof(text),
++			   "display type=primary\ndisplay config=single display\npanel mode=%s\n",
++			   command_mode ? "command" : "video");
++	drm_connector_list_iter_begin(kms->dev, &iterator);
++	drm_for_each_connector_iter(connector, &iterator) {
++		if (connector->connector_type != DRM_MODE_CONNECTOR_DSI ||
++		    !drm_connector_has_possible_encoder(connector, encoder))
++			continue;
++		ret = dpu_kms_attach_sde_capabilities(kms->dev, &connector->base,
++						      &kms->sde_connector_capabilities,
++						      text, length);
++		break;
++	}
++	drm_connector_list_iter_end(&iterator);
++	return ret;
++}
++
+ static int _dpu_kms_initialize_dsi(struct drm_device *dev,
+ 				    struct msm_drm_private *priv,
+ 				    struct dpu_kms *dpu_kms)
+@@ -664,6 +691,12 @@
+ 			DPU_ERROR("modeset_init failed for dsi[%d], rc = %d\n",
+ 				i, rc);
+ 			break;
++		}
++
++		if (msm_marble_sde_enabled() && !dpu_kms->sde_connector_capabilities) {
++			rc = dpu_sde_dsi_capabilities(dpu_kms, encoder, info.is_cmd_mode);
++			if (rc)
++				break;
+ 		}
+ 
+ 		if (msm_dsi_is_bonded_dsi(priv->kms->dsi[i]) && priv->kms->dsi[other]) {
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.h
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.h
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.h
+@@ -62,6 +62,7 @@
+ 	const struct dpu_mdss_cfg *catalog;
+ 	struct drm_property *sde_plane_capabilities;
+ 	struct drm_property *sde_crtc_capabilities;
++	struct drm_property *sde_connector_capabilities;
+ 	u32 core_revision;
+ 	const struct qcom_ubwc_cfg_data *mdss;
+ 

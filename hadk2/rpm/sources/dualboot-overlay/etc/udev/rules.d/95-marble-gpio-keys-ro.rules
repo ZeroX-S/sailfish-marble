@@ -1,0 +1,2 @@
+# Marble gpio-keys only exports KEY_VOLUMEUP; prevent mce from writing KEY_CAMERA_FOCUS (EINVAL)
+ACTION=="add|change", SUBSYSTEM=="platform", KERNEL=="gpio-keys", TEST=="disabled_keys", RUN+="/bin/chmod 0444 /sys/devices/platform/gpio-keys/disabled_keys"

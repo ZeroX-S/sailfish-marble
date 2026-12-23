@@ -1,0 +1,29 @@
+/dts-v1/;
+/plugin/;
+
+/ {
+	fragment@0 {
+		target-path = "/soc@0/geniqup@8c0000/serial@894000/bluetooth";
+		__overlay__ {
+			status = "disabled";
+		};
+	};
+
+	fragment@1 {
+		target-path = "/soc@0/geniqup@8c0000/serial@894000";
+		__overlay__ {
+			xiaomi,bt-uart-explicit-rts;
+		};
+	};
+
+	fragment@2 {
+		target-path = "/";
+		__overlay__ {
+			marble-bluetooth-power {
+				compatible = "xiaomi,marble-btpower-halium";
+				vddaon-supply = <&wcn_aon>;
+				swctrl-gpios = <&tlmm 82 0>;
+			};
+		};
+	};
+};

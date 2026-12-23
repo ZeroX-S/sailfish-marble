@@ -1,0 +1,9 @@
+# Sailfish owns charging and alarms. The Android clients need read access.
+service health-hal-2-1 /vendor/bin/hw/android.hardware.health@2.1-service
+    interface android.hardware.health@2.1::IHealth default
+    interface android.hardware.health@2.0::IHealth default
+    class hal
+    disabled
+    oneshot
+    user system
+    group system

@@ -1,0 +1,35 @@
+#!/bin/sh
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
+[ "$(uname -r)" = 7.2.8-marble-hadk2 ] || exit 0
+printf '%s\n' s2idle > /sys/power/mem_sleep
+
+command -v iw >/dev/null
+phy=''
+tries=0
+while [ "$tries" -lt 20 ]; do
+    if [ -d /sys/class/net/wlan0/phy80211 ]; then
+        phy=$(basename "$(readlink -f /sys/class/net/wlan0/phy80211)")
+        break
+    fi
+    for p in /sys/class/ieee80211/phy*; do
+        if [ -d "$p" ]; then
+            phy=$(basename "$p")
+            break
+        fi
+    done
+    [ -n "$phy" ] && break
+    tries=$((tries + 1))
+    sleep 1
+done
+if [ -z "$phy" ]; then
+    printf '%s\n' 'marble_hadk2_fastwake=s2idle|wowlan=no-phy'
+    exit 0
+fi
+
+# Keep WCN6855 in cold suspend (ATH11K_PM_DEFAULT / wowlan disable) during s2idle:
+# Wave 22 unattended soak verified MHI M3 WoWLAN triggers WCN6855 firmware RDDM after ~5 min
+# even with pcie-qcom s2idle OPP retention and PCI D0 retention. Cold suspend + s2idle
+# provides ~1.87s wake and 0 AER / 0 RDDM / 0 hard reboots across extended unattended sleep.
+iw phy "$phy" wowlan disable >/dev/null 2>&1 || true
+printf 'marble_hadk2_fastwake=safe-cold|mem_sleep=s2idle|phy=%s|wowlan=disabled\n' "$phy"

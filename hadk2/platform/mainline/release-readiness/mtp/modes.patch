@@ -1,0 +1,40 @@
+--- a/src/usb_moded-dyn-config.c
++++ b/src/usb_moded-dyn-config.c
+@@ -365,6 +365,7 @@
+     const char *dirpath  = diag ? DIAG_DIR_PATH : MODE_DIR_PATH;
+     gchar      *pattern  = g_strdup_printf("%s/*.ini", dirpath);
+     glob_t      gb       = {};
++    bool marble_developer = false;
+ 
+     if( glob(pattern, 0, 0, &gb) != 0 )
+         log_debug("no mode configuration ini-files found");
+@@ -373,8 +374,27 @@
+         const char *filepath = gb.gl_pathv[i];
+         log_debug("Read file %s\n", filepath);
+         modedata_t *list_item = modedata_load(filepath);
+-        if(list_item)
+-            modelist = g_list_append(modelist, list_item);
++        if( !list_item )
++            continue;
++
++        /* The board profile must win over both optional legacy RPMs.
++         * Leave unrelated modes, policy and diagnostic mode alone. */
++        if( !diag && !g_strcmp0(list_item->mode_name, "developer_mode") ) {
++            if( marble_developer &&
++                (!g_strcmp0(filepath, MODE_DIR_PATH "/developer_mode-android.ini") ||
++                 !g_strcmp0(filepath, MODE_DIR_PATH "/developer_mode.ini")) ) {
++                log_debug("Skipping redundant developer profile %s", filepath);
++                modedata_free(list_item);
++                continue;
++            }
++            if( !g_strcmp0(filepath, MODE_DIR_PATH "/00-marble-official-developer.ini") &&
++                !g_strcmp0(list_item->mode_module, "none") &&
++                !g_strcmp0(list_item->network_interface, "usb0") &&
++                !g_strcmp0(list_item->sysfs_value, "rndis") &&
++                list_item->appsync && list_item->network && list_item->dhcp_server )
++                marble_developer = true;
++        }
++        modelist = g_list_append(modelist, list_item);
+     }
+ 
+     globfree(&gb);

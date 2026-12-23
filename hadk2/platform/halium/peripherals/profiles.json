@@ -1,0 +1,150 @@
+{
+  "packages": {
+    "board": ["droid-config-marble-1.0-9.marble1.aarch64.rpm", "a127087290fed7e72e7c13c1739b02ecc03975ce5b4012b215e714c959b39532"],
+    "modules": ["droid-hal-marble-kernel-modules-1.0-3.marble1.aarch64.rpm", "bacd28c2222d063916fb82b415bea9acef222d60cd8572e7cf08b166bd3a199f"],
+    "audio": ["adaptation-marble-audio-1.0-3.marble1.aarch64.rpm", "2410e40279722efde64eaea0c59b9952297ba7e4f4af3f2de80b111dcc755377"],
+    "bluetooth": ["adaptation-marble-bluetooth-1.0-1.marble1.aarch64.rpm", "72b54682ae43b6944aea4cca6e52971e4762584204a71306c4e49eddc617b227"],
+    "hal": ["adaptation-marble-hal-runtime-1.0-2.marble1.aarch64.rpm", "ccd123e8c0b14feee2f676ff6017f0706eec5ffd7680fc3799bfa8d5115c1ef7"],
+    "sensors": ["adaptation-marble-sensors-1.0-1.marble1.aarch64.rpm", "6a6af18032ef0c524b35e9ecb96534142a92902d8ea7821a3cc31af3aeb029cd"],
+    "power": ["adaptation-marble-power-1.0-2.marble1.aarch64.rpm", "b691d117d5d209375e88e37c2c834fc9a0e3ee9b17488c41a255a71144ce8e3e"],
+    "camera": ["adaptation-marble-camera-1.0-6.marble1.aarch64.rpm", "ca8610b5abf861fff9c1b3e836aa19c9dcd8a43edd1220e965c220a63c833ac7"],
+    "gstdroid": ["gstreamer1.0-droid-0.20260928.0-2.marble1.aarch64.rpm", "4cf71f5a2daaa19a1619b7342b961fb78a9c43bce049a90ec19ce1a11bc3e9d9"],
+    "droidmedia": ["marble-droidmedia-0.20260902.0-3.marble1.aarch64.rpm", "2294b7ffe8f6c0d88076af80106a8fc4f7b9fdfd9659210b2e68b99d4fb92da4"],
+    "fingerprint": ["adaptation-marble-fingerprint-1.0-5.marble1.aarch64.rpm", "19df2f299be69a73e9ab513056ba2941e935b2d8186b6656f6a99ad8e11f0407"],
+    "modem": ["adaptation-marble-modem-1.0-5.marble1.aarch64.rpm", "0ba50f012c84015625a7bb8e0d660f2ae472fcc2d4edb0ca61aab2e3370e266a"],
+    "gnss": ["adaptation-marble-gnss-1.0-3.marble1.aarch64.rpm", "0cbf48543f8a140e85927885d883842d94d0d4820e07c1aa614978caa5d10474"]
+  },
+  "profiles": {
+    "wifi": {
+      "requires": [],
+      "packages": {
+        "board": ["lib/firmware/qca6490", "lib/firmware/wlan", "lib/firmware/regulatory.db", "lib/firmware/regulatory.db.p7s", "usr/lib/systemd/network/90-marble-wlan-name.link"]
+      },
+      "modules": ["cnss2", "qca_cld3_qca6490"]
+    },
+    "audio": {
+      "requires": ["wifi"],
+      "packages": {
+        "board": ["lib/firmware/adsp2.*", "lib/firmware/adspr.jsn", "lib/firmware/adspua.jsn"],
+        "audio": [
+          "etc/acdbdata/ukee_mtp",
+          "etc/alsa/conf.d/95-marble.conf",
+          "etc/card-defs.xml",
+          "etc/mixer_paths_ukee_mtp.xml",
+          "etc/resourcemanager_ukee_mtp.xml",
+          "etc/usecaseKvManager.xml",
+          "etc/pulse/mainvolume-listening-time-notifier.conf",
+          "etc/pulse/marble.pa",
+          "etc/pulse/x-maemo-*.table",
+          "lib/firmware/acdbdata",
+          "lib/firmware/aw882xx_acf.bin",
+          "lib/udev/rules.d/96-marble-jack.rules",
+          "usr/lib64/alsa-lib/libasound_module_pcm_marble_pal.so",
+          "usr/lib64/marble-audioreach",
+          "usr/lib/systemd/user/pulseaudio.service.d/95-marble.conf",
+          "usr/share/alsa/ucm2/ucm.conf",
+          "usr/share/alsa/ucm2/lib/generic.conf",
+          "usr/share/alsa/ucm2/Marble",
+          "usr/share/alsa/ucm2/conf.d/ukee-mtp-snd-ca",
+          "var/lib/nemo-pulseaudio-parameters"
+        ]
+      },
+      "modules": ["qcom_q6v5_pas", "qti_battery_charger_main", "qrtr-smd", "marble-pd-mapper", "pinctrl_lpi_dlkm", "wcd9xxx_dlkm", "swr_haptics_dlkm", "wcd938x_slave_dlkm", "wcd937x_slave_dlkm", "aw882xx_dlkm", "swr_dmic_dlkm", "stub_dlkm", "adsp_loader_dlkm", "audio_pkt_dlkm", "q6_dlkm", "lpass_cdc_va_macro_dlkm", "lpass_cdc_wsa_macro_dlkm", "lpass_cdc_wsa2_macro_dlkm", "bam_dma", "slim-qcom-ngd-ctrl", "bt_fm_slim", "machine_dlkm"]
+    },
+    "bluetooth": {
+      "requires": [],
+      "packages": {
+        "hal": ["usr/libexec/marble-hal", "usr/lib/systemd/system/marble-hal-mounts.service", "usr/lib/systemd/system/marble-hal-binder.service", "usr/lib/systemd/system/marble-hal-bt-sensors.target"],
+        "bluetooth": ["usr/libexec/marble-hal/bluebinder", "usr/lib/systemd/system/marble-bt-hal.service", "usr/lib/systemd/system/bluebinder.service", "usr/lib/systemd/system/bluetooth.service.d/96-marble-hal.conf"]
+      },
+      "modules": ["btpower", "hci_vhci", "bnep"]
+    },
+    "sensors": {
+      "requires": ["bluetooth", "audio"],
+      "packages": {
+        "sensors": ["usr/libexec/marble", "usr/lib/systemd/system/marble-slpi.service", "usr/lib/systemd/system/marble-ssc-uinput@.service", "usr/lib/systemd/system/marble-sscrpcd.service", "usr/lib/systemd/system/sensorfwd.service.d", "etc/sensorfw", "etc/xdg/QtProject/Sensors.conf", "usr/lib64/marble-ssc", "usr/lib64/marble-sensorfw", "lib/firmware/slpi2.*", "lib/firmware/slpir.jsn", "lib/firmware/slpius.jsn"]
+      },
+      "modules": ["frpc-adsprpc", "sensors_ssc", "qcom_q6v5_pas"]
+    },
+    "power": {
+      "requires": ["audio"],
+      "packages": {
+        "power": ["usr/libexec/marble-power", "usr/libexec/marble-suspend", "usr/lib/systemd/system/marble-cpu-governor.service", "usr/lib/systemd/system/marble-suspend-config.service"]
+      },
+      "modules": ["pm8941-pwrkey", "rtc-pm8xxx", "qti_battery_charger_main"]
+    },
+    "camera-kernel": {
+      "requires": [],
+      "packages": {},
+      "modules": ["camcc-waipio", "camera", "qcom-i2c-pmic", "qcom_ipc_lite", "qcom_pm8008-regulator", "synx-driver", "wl2866d_ldo"]
+    },
+    "camera": {
+      "requires": ["camera-kernel"],
+      "packages": {
+        "hal": ["usr/libexec/marble-hal", "usr/lib/systemd/system/marble-hal-mounts.service"],
+        "camera": [
+          "usr/lib/systemd/system/marble-camera-hal.service",
+          "usr/lib/systemd/system/marble-camera-hal.socket",
+          "usr/lib64/gstreamer-1.0/libgstmarblecamera.so",
+          "usr/lib64/gstreamer-1.0/marble-openh264",
+          "usr/lib64/qt5/plugins/video/declarativevideobackend/libgstmarblevideobackend.so",
+          "usr/libexec/marble-camera-capture-v3",
+          "var/lib/environment/nemo/80-marble-camera.conf"
+        ]
+      },
+      "modules": []
+    },
+    "media": {
+      "requires": ["camera"],
+      "packages": {
+        "gstdroid": ["usr/lib64/gstreamer-1.0/libgstdroid.so", "usr/lib64/libgstdroid-1.0.so.*"],
+        "droidmedia": [
+          "etc/gst-droid/gstdroidcodec.conf",
+          "usr/lib/systemd/system/marble-droidmedia-codec.socket",
+          "usr/lib/systemd/system/marble-droidmedia-codec@.service",
+          "usr/lib64/libdroidmedia.so",
+          "usr/lib64/libhybris-common.so.1",
+          "usr/libexec/marble-droidmedia/codec-broker"
+        ]
+      },
+      "modules": []
+    },
+    "modem-kernel": {
+      "requires": [],
+      "packages": {},
+      "modules": ["qrtr", "qrtr-smd", "glink_pkt", "gsim", "ipa_fmwk", "ipam", "ipanetm", "rmnet_core", "rmnet_ctl"]
+    },
+    "modem-bridge": {
+      "requires": ["modem-kernel"],
+      "reference": {
+        "modem": ["usr/lib/systemd/system/marble-*.service", "usr/lib/systemd/system/marble-*.service.d", "usr/libexec/marble-modem", "usr/libexec/marble-ims", "usr/lib/marble-modem", "usr/lib64/ofono/plugins/binder-ext-qti.so", "etc/ofono", "usr/share/marble-modem"]
+      },
+      "packages": {},
+      "modules": []
+    },
+    "gnss-bridge": {
+      "requires": ["modem-bridge"],
+      "reference": {
+        "gnss": ["usr/lib/systemd/system/marble-geoclue*", "usr/lib/systemd/user/geoclue-providers-hybris.service.d", "usr/libexec/marble-geoclue"]
+      },
+      "packages": {},
+      "modules": []
+    },
+    "fingerprint-bridge": {
+      "requires": [],
+      "reference": {
+        "fingerprint": ["lib/udev/rules.d/80-marble-goodix-fingerprint.rules", "usr/lib/systemd/system/marble-fingerprint-*", "usr/lib/systemd/system/marble-fp-hal.service", "usr/lib/systemd/system/sailfish-fpd.service.d", "usr/libexec/marble-fingerprint"]
+      },
+      "packages": {},
+      "modules": ["goodix_tee"]
+    },
+    "touch-power": {
+      "requires": [],
+      "reference": {
+        "board": ["etc/mce/90-marble-dt2w.conf", "etc/mce/90-marble-powerkey.conf"]
+      },
+      "packages": {},
+      "modules": ["goodix_core", "spi-msm-geni", "xiaomi_touch", "pm8941-pwrkey", "rtc-pm8xxx"]
+    }
+  }
+}
