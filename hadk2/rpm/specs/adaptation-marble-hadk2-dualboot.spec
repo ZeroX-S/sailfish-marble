@@ -9,7 +9,7 @@ Version: 0.1
 Summary: Parallel Marble hardware service helpers for the hadk2 kernel
 License: GPL-2.0-only and other retained adaptation licenses
 Group: Unspecified
-Release: 19
+Release: 20
 AutoReqProv: no
 Requires: adaptation-marble-halium-hwc2-session >= 0.1-57
 Requires: adaptation-marble-init-policy = 0.1-1.current1

@@ -2,6 +2,7 @@
 work/
 rpmbuild/
 BUILD/
+!hadk2/build/
 BUILDROOT/
 RPMS/
 SRPMS/

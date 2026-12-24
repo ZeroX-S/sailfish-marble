@@ -32,6 +32,9 @@ stop_unit() {
 cleanup() {
     rc=$?
     trap - 0 HUP INT TERM
+    if [ "${ssr_wakelock_held:-0}" = 1 ] && [ -w /sys/power/wake_unlock ]; then
+        printf 'marble-modem-ssr\n' > /sys/power/wake_unlock 2>/dev/null || :
+    fi
     if [ "$rc" != 0 ]; then
         printf 'marble_halium_modem=blocked|phase=%s\n' "$phase" >&2
     fi
@@ -130,21 +133,129 @@ check_modem_helpers() {
     done
 }
 
+ssr_wakelock_held=0
+acquire_ssr_wakelock() {
+    if [ -w /sys/power/wake_lock ] && printf 'marble-modem-ssr\n' > /sys/power/wake_lock 2>/dev/null; then
+        ssr_wakelock_held=1
+    fi
+}
+release_ssr_wakelock() {
+    if [ "${ssr_wakelock_held:-0}" = 1 ] && [ -w /sys/power/wake_unlock ]; then
+        printf 'marble-modem-ssr\n' > /sys/power/wake_unlock 2>/dev/null || :
+    fi
+    ssr_wakelock_held=0
+}
+
+ofono_prop() {
+    "$bb" timeout -k 1 5 dbus-send --system --print-reply --dest=org.ofono "$1" "$2" 2>/dev/null || :
+}
+
+ofono_bool_true() {
+    printf '%s\n' "$1" | awk -v key="$2" '
+        $0 ~ ("string "" key """) { found=1; next }
+        found && /boolean true/ { ok=1; exit }
+        found && /boolean false/ { ok=0; exit }
+        END { exit !ok }'
+}
+
+ofono_str_val() {
+    printf '%s\n' "$1" | awk -v key="$2" '
+        $0 ~ ("string "" key """) { found=1; next }
+        found && /string "/ {
+            sub(/^.*string "/, ""); sub(/".*$/, ""); print; exit
+        }'
+}
+
+reconcile_ofono_post_ssr() {
+    # After kernel SSR, qcrilNrd often settles in Radio Off(0)/LPM while ofono
+    # still believes Online=true and stays stuck in Status=searching forever.
+    # Only cycle modems that are already Powered=true, Online=true, and SIM Present=true
+    # (never override Airplane/Flight Mode where Online=false).
+    command -v dbus-send >/dev/null 2>&1 || return 0
+    systemctl is-active --quiet ofono.service || return 0
+    for m in /ril_0 /ril_1; do
+        mprops=$(ofono_prop "$m" org.ofono.Modem.GetProperties)
+        [ -n "$mprops" ] || continue
+        ofono_bool_true "$mprops" Powered || continue
+        ofono_bool_true "$mprops" Online || continue
+        sprops=$(ofono_prop "$m" org.ofono.SimManager.GetProperties)
+        ofono_bool_true "$sprops" Present || continue
+        nprops=$(ofono_prop "$m" org.ofono.NetworkRegistration.GetProperties)
+        nst=$(ofono_str_val "$nprops" Status)
+        if [ "$nst" = registered ] || [ "$nst" = roaming ]; then
+            printf 'marble_halium_modem_ssr_ofono=ok|modem=%s|status=%s\n' "$m" "$nst" >&2
+            continue
+        fi
+        printf 'marble_halium_modem_ssr_ofono=reonline|modem=%s|prev_status=%s\n' "$m" "${nst:-none}" >&2
+        "$bb" timeout -k 1 8 dbus-send --system --print-reply --dest=org.ofono "$m"             org.ofono.Modem.SetProperty string:"Online" variant:boolean:false >/dev/null 2>&1 || :
+        sleep 2
+        for _ in 1 2 3; do
+            mprops=$(ofono_prop "$m" org.ofono.Modem.GetProperties)
+            if ofono_bool_true "$mprops" Online; then
+                break
+            fi
+            "$bb" timeout -k 1 8 dbus-send --system --print-reply --dest=org.ofono "$m"                 org.ofono.Modem.SetProperty string:"Online" variant:boolean:true >/dev/null 2>&1 || :
+            sleep 2
+        done
+        for _ in 1 2 3 4 5 6; do
+            nprops=$(ofono_prop "$m" org.ofono.NetworkRegistration.GetProperties)
+            nst=$(ofono_str_val "$nprops" Status)
+            if [ "$nst" = registered ] || [ "$nst" = roaming ]; then
+                break
+            fi
+            sleep 2
+        done
+        printf 'marble_halium_modem_ssr_ofono=done|modem=%s|status=%s\n' "$m" "${nst:-none}" >&2
+    done
+}
+
 wait_modem_ssr_recovery() {
+    # Keep rmtfs, oem_tftp, and firmware_class.path alive across kernel remoteproc SSR
+    # so modem.b* segments remain accessible instead of racing cleanup() -> -ENOENT.
     mstate=$(cat "$modem/state" 2>/dev/null || echo unknown)
     [ "$mstate" != running ] || return 0
+    acquire_ssr_wakelock
     printf 'marble_halium_modem_ssr=waiting|state=%s|boot_id=%s\n' "$mstate" "$boot" >&2
+    recovered=0
     for _ in $(seq 1 15); do
-        check_modem_helpers || return 1
+        if ! check_modem_helpers; then
+            release_ssr_wakelock
+            return 1
+        fi
         sleep 2
         mstate=$(cat "$modem/state" 2>/dev/null || echo unknown)
         if [ "$mstate" = running ]; then
-            printf 'marble_halium_modem_ssr=recovered|boot_id=%s\n' "$boot" >&2
-            return 0
+            recovered=1
+            break
         fi
     done
-    printf 'marble_halium_modem_ssr=timeout|state=%s|boot_id=%s\n' "$mstate" "$boot" >&2
-    return 1
+    if [ "$recovered" != 1 ]; then
+        printf 'marble_halium_modem_ssr=timeout|state=%s|boot_id=%s\n' "$mstate" "$boot" >&2
+        release_ssr_wakelock
+        return 1
+    fi
+    printf 'marble_halium_modem_ssr=recovered|boot_id=%s\n' "$boot" >&2
+    # ipa_modem_start() recreates rmnet_ipa0 administratively DOWN after SSR;
+    # bring it back UP before IMS/ofono resume.
+    for _ in $(seq 1 20); do
+        [ ! -e /sys/class/net/rmnet_ipa0/ifindex ] || break
+        sleep 0.5
+    done
+    if [ -e /sys/class/net/rmnet_ipa0/ifindex ] && ip link set dev rmnet_ipa0 up 2>/dev/null; then
+        printf 'marble_halium_modem_ssr_ipa=up|interface=rmnet_ipa0\n' >&2
+    else
+        printf 'marble_halium_modem_ssr_ipa=warn|interface=rmnet_ipa0\n' >&2
+    fi
+    # Keep CPU awake briefly so qcrilNrd finishes QMI/PDC post-SSR re-init instead
+    # of stalling in s2idle, then refresh IMS and reconcile ofono Online state.
+    sleep 4
+    if systemctl is-active --quiet marble-official-ims.service; then
+        "$bb" timeout -k 2 20 systemctl try-restart marble-official-ims.service >/dev/null 2>&1 || :
+    fi
+    sleep 2
+    reconcile_ofono_post_ssr || :
+    release_ssr_wakelock
+    return 0
 }
 
 phase=supervise

@@ -21,13 +21,13 @@
 | --- | --- | --- |
 | **内核与启动链** | ✅ 已实机验证 | `7.2.8-marble-hadk2 #2`（Slot A `boot_a`，`ext4 has_journal` LVM2，`oops=panic audit=0`，`ramoops 1M/1M/1M`，移除 `clk/pd/regulator_ignore_unused`） |
 | **显示 / 触控 / 封面** | ✅ 已实机验证 | HWC2 + Wayland 合成、`marblecoveralpha` 透明封面、双击唤醒（DT2W）、Wave 18b `evdevtouch/evdevkeyboard` 合成器隔离（彻底修复非沙盒 `generic` 应用双重触控卡死） |
-| **蜂窝 5G / VoLTE / IMS** | ✅ 已实机验证 | 5G NR / LTE 注册、通话与短信正常；Wave A4 `ipa.ko` 修复基带 SSR 时的 `gsi_trans_commit_wait` 死锁；`marble-halium-modem` 支持 30s 瞬态 SSR 无损自愈 |
+| **蜂窝 5G / VoLTE / IMS** | ✅ 已实机验证 | 5G NR / LTE 注册、通话、VoLTE/VoNR IMS 与短信正常；Wave A4 `ipa.ko` 修复基带 SSR 时的 `gsi_trans_commit_wait` 死锁；Wave A5 `modem-start` 支持瞬态 SSR 无损自愈（临时唤醒锁 + `rmnet_ipa0 UP` + IMS 刷新 + `ofono` 自动重上线） |
 | **音频与通话** | ✅ 已实机验证 | Audio 11 外放/听筒/免提/通话全通路正常（Wave 16b 媒体专用 TDM 时钟 + Wave 16d AW88261 语音 ULS + DTB DMIC `600000`） |
-| **相机与视频硬解** | ✅ 已实机验证 | 多镜头/缩放/自动对焦正常；Wave A1 `qcom-iris.ko` 迁移至 `devm_qcom_scm_pas_context_alloc` + `qcom_mdt_pas_load` 并修复空 IOVA 释放，消除 TZ XPU External Abort |
+| **相机与视频硬解** | ✅ 已实机验证 | 多镜头/缩放/自动对焦正常；Wave A1 + A5 `qcom-iris.ko` v2 迁移至 `devm_qcom_scm_pas_context_alloc` + `qcom_mdt_pas_load`、修复空 IOVA 释放，并根治 `IRIS_CORE_ERROR` 状态覆盖与 `core->lock`/`disable_irq` AB-BA 死锁 |
 | **Wi-Fi / 蓝牙 / NFC** | ✅ 已实机验证 | WCN6855 `ath11k` + Wave 22 `pcie-qcom` `s2idle` OPP/ICC 保护（反复休眠唤醒零故障）、BlueBinder 蓝牙、NFC |
 | **指纹 / 传感器 / 振动** | ✅ 已实机验证 | Goodix TEE 指纹、`sensorfwd`、高通 SPMI 线性马达 |
 | **休眠与系统硬化** | ✅ 已实机验证 | `s2idle` 稳定唤醒；`adaptation-marble-dsme-temperature` 内置 `marble-iphb.so`（`EPOLLWAKEUP`）+ `marble-thermal.so`；2 GiB `lzo-rle` ZRAM；`dwc3-qcom` 主机模式 L2 校验；Rootfs 属主与 macOS 元数据卫生门禁全绿 |
-| **已知边界（有意保留）** | ℹ️ 已记录 | 红外 `marble-ir` (`QUP SPI13`) 保持隔离；闭源 Adreno UM/SQE 启动时偶发非致命 KGSL `AHB bus error (0x10008e07)` 无功能影响；`LPASS_HW_MACRO`/`LPASS_HW_DCODEC` 保持投票以保障 Audio 11 通话稳定性 |
+| **已知边界（有意保留）** | ℹ️ 已记录 | 红外 `marble-ir` (`QUP SPI13`) 保持隔离；闭源 Adreno UM/SQE 启动时偶发非致命 KGSL `AHB bus error (0x10008e07)` 无功能影响；`LPASS_HW_MACRO`/`LPASS_HW_DCODEC` 保持投票以保障 Audio 11 通话稳定性；运行时严禁 `rmmod ipa`，基带 SSR 后 5G 信号与 `rmnet_ipa0` 可自动恢复，但若遇 `rmnet_data*` 数据面/IMS 未恢复需正常重启一次 |
 
 ---
 
@@ -37,9 +37,9 @@
 .
 ├── hadk2/                          # 【当前主线】Sailfish OS 5.3.0.26 LVM2 + Linux 7.2.8-marble-hadk2
 │   ├── platform/                   #   核心适配源码树（mainline/、halium/、audio/、bluetooth/、camera/、sensors/、tools/）
-│   ├── patches/                    #   v9 正式内核与驱动补丁集（共 9 个 patch：PCIe/ath11k/TDM/AW88261/Iris/DWC3/IPA SSR）
+│   ├── patches/                    #   v9 正式内核与驱动补丁集（共 10 个 patch：PCIe/ath11k/TDM/AW88261/Iris/DWC3/IPA SSR）
 │   ├── rpm/
-│   │   ├── specs/                  #   当前 8 个正式适配 RPM 的 .spec 文件（含 dualboot 0.1-19、dsme-temperature 0.1-2.hadk2 等）
+│   │   ├── specs/                  #   当前 8 个正式适配 RPM 的 .spec 文件（含 dualboot 0.1-20、dsme-temperature 0.1-2.hadk2 等）
 │   │   └── sources/                #   关键组件源码与纯文本运行时配置叠加层（evdev-isolation、dsme-temperature、dualboot-overlay）
 │   ├── build/                      #   Wave 19b / 22 / 23 补丁应用、镜像打包、双阶段 RAM-boot 与校验脚本
 │   └── releases/
@@ -66,6 +66,7 @@
 5. `wave23-0001-qcom-iris-pas-context-and-null-iova-guard.patch` — 修复 `qcom-iris` 视频解码固件 PAS 生命周期与空 IOVA 释放导致的 TZ XPU External Abort
 6. `wave23-0003-dwc3-qcom-host-only-l2-check.patch` — 仅在 USB Host 模式执行 HS-PHY L2 检查，消除外设模式休眠报错
 7. `wave23-0004-ipa-ssr-bounded-gsi-wait-and-channel-recovery.patch` — 为 IPA/GSI 事务等待增加超时上限并在 `QCOM_SSR_AFTER_SHUTDOWN` 重建 AP 命令通道，彻底解决基带数据面崩溃导致的 `rproc_recovery_wq` 永久 D 态死锁与 `4080000.remoteproc` 休眠锁泄漏
+8. `wave23-0005-qcom-iris-fix-error-state-and-irq-deadlock.patch` — 修复 `qcom-iris` 在 SMMU `SYS_ERROR` 后并发 `iris_open()` 覆写 `IRIS_CORE_ERROR` 状态，以及持 `core->lock` 调用阻塞 `disable_irq()` 导致的 AB-BA 死锁（防止任务长期卡在 D 态阻碍 `s2idle`）
 
 ---
 
@@ -83,7 +84,7 @@ fastboot flash boot_a boot/boot-marble-7.2.8-hadk2-v9.img
 fastboot reboot
 
 # 3. 手机侧升级/校验适配 RPM 与根文件系统卫生
-rpm -Uvh --replacepkgs adaptation-marble-hadk2-dualboot-0.1-19.aarch64.rpm \
+rpm -Uvh --replacepkgs adaptation-marble-hadk2-dualboot-0.1-20.aarch64.rpm \
                        adaptation-marble-dsme-temperature-0.1-2.hadk2.aarch64.rpm
 /usr/libexec/marble-hadk2-dual/check-rootfs-hygiene
 ```
