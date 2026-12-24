@@ -27,7 +27,7 @@
 | **Wi-Fi / 蓝牙 / NFC** | ✅ 已实机验证 | WCN6855 `ath11k` + Wave 22 `pcie-qcom` `s2idle` OPP/ICC 保护（反复休眠唤醒零故障）、BlueBinder 蓝牙、NFC |
 | **指纹 / 传感器 / 振动** | ✅ 已实机验证 | Goodix TEE 指纹、`sensorfwd`、高通 SPMI 线性马达 |
 | **休眠与系统硬化** | ✅ 已实机验证 | `s2idle` 稳定唤醒；`adaptation-marble-dsme-temperature` 内置 `marble-iphb.so`（`EPOLLWAKEUP`）+ `marble-thermal.so`；2 GiB `lzo-rle` ZRAM；`dwc3-qcom` 主机模式 L2 校验；Rootfs 属主与 macOS 元数据卫生门禁全绿 |
-| **已知边界（有意保留）** | ℹ️ 已记录 | 红外 `marble-ir` (`QUP SPI13`) 保持隔离；闭源 Adreno UM/SQE 启动时偶发非致命 KGSL `AHB bus error (0x10008e07)` 无功能影响；`LPASS_HW_MACRO`/`LPASS_HW_DCODEC` 保持投票以保障 Audio 11 通话稳定性；运行时严禁 `rmmod ipa`，基带 SSR 后 5G 信号与 `rmnet_ipa0` 可自动恢复，但若遇 `rmnet_data*` 数据面/IMS 未恢复需正常重启一次 |
+| **已知边界（有意保留）** | ℹ️ 已记录 | 红外 `marble-ir` (`QUP SPI13`) 保持隔离；闭源 Adreno UM/SQE 偶发非致命 KGSL `AHB bus error (0x10008e07 / 0x12144)` 无功能影响且已由 Wave A6 改为每次开机 `info` 级别仅记一次；`LPASS_HW_MACRO`/`LPASS_HW_DCODEC` 保持投票以保障 Audio 11 通话稳定性；运行时严禁 `rmmod ipa`，基带 SSR 后 5G 信号与 `rmnet_ipa0` 可自动恢复，但若遇 `rmnet_data*` 数据面/IMS 未恢复需正常重启一次 |
 
 ---
 
@@ -37,9 +37,9 @@
 .
 ├── hadk2/                          # 【当前主线】Sailfish OS 5.3.0.26 LVM2 + Linux 7.2.8-marble-hadk2
 │   ├── platform/                   #   核心适配源码树（mainline/、halium/、audio/、bluetooth/、camera/、sensors/、tools/）
-│   ├── patches/                    #   v9 正式内核与驱动补丁集（共 10 个 patch：PCIe/ath11k/TDM/AW88261/Iris/DWC3/IPA SSR）
+│   ├── patches/                    #   v9 正式内核与驱动补丁集（共 11 个 patch：PCIe/ath11k/TDM/AW88261/Iris/DWC3/IPA SSR/KGSL）
 │   ├── rpm/
-│   │   ├── specs/                  #   当前 8 个正式适配 RPM 的 .spec 文件（含 dualboot 0.1-20、dsme-temperature 0.1-2.hadk2 等）
+│   │   ├── specs/                  #   当前 8 个正式适配 RPM 的 .spec 文件（含 dualboot 0.1-21、dsme-temperature 0.1-2.hadk2 等）
 │   │   └── sources/                #   关键组件源码与纯文本运行时配置叠加层（evdev-isolation、dsme-temperature、dualboot-overlay）
 │   ├── build/                      #   Wave 19b / 22 / 23 补丁应用、镜像打包、双阶段 RAM-boot 与校验脚本
 │   └── releases/
@@ -67,6 +67,7 @@
 6. `wave23-0003-dwc3-qcom-host-only-l2-check.patch` — 仅在 USB Host 模式执行 HS-PHY L2 检查，消除外设模式休眠报错
 7. `wave23-0004-ipa-ssr-bounded-gsi-wait-and-channel-recovery.patch` — 为 IPA/GSI 事务等待增加超时上限并在 `QCOM_SSR_AFTER_SHUTDOWN` 重建 AP 命令通道，彻底解决基带数据面崩溃导致的 `rproc_recovery_wq` 永久 D 态死锁与 `4080000.remoteproc` 休眠锁泄漏
 8. `wave23-0005-qcom-iris-fix-error-state-and-irq-deadlock.patch` — 修复 `qcom-iris` 在 SMMU `SYS_ERROR` 后并发 `iris_open()` 覆写 `IRIS_CORE_ERROR` 状态，以及持 `core->lock` 调用阻塞 `disable_irq()` 导致的 AB-BA 死锁（防止任务长期卡在 D 态阻碍 `s2idle`）
+9. `wave23-0006-kgsl-log-once-benign-marble-ahb-error.patch` — 将闭源 Adreno UM/SQE 触发的已知非致命 `0x10008e07 / 0x12144` AHB 错误降为每次开机 `dev_info_once` 打印一次（其余真实 AHB 错误仍保持 `dev_crit_ratelimited`），消除日志刷屏并配合 `journald` `SystemMaxUse=200M` 保留上一轮开机日志
 
 ---
 
@@ -84,7 +85,7 @@ fastboot flash boot_a boot/boot-marble-7.2.8-hadk2-v9.img
 fastboot reboot
 
 # 3. 手机侧升级/校验适配 RPM 与根文件系统卫生
-rpm -Uvh --replacepkgs adaptation-marble-hadk2-dualboot-0.1-20.aarch64.rpm \
+rpm -Uvh --replacepkgs adaptation-marble-hadk2-dualboot-0.1-21.aarch64.rpm \
                        adaptation-marble-dsme-temperature-0.1-2.hadk2.aarch64.rpm
 /usr/libexec/marble-hadk2-dual/check-rootfs-hygiene
 ```

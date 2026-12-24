@@ -1,0 +1,20 @@
+--- a/adreno_gen7.c
++++ b/adreno_gen7.c
+@@ -1503,9 +1503,14 @@
+ 
+ 		kgsl_regread(device, GEN7_CP_RL_ERROR_DETAILS_0, &err_details_0);
+ 		kgsl_regread(device, GEN7_CP_RL_ERROR_DETAILS_1, &err_details_1);
+-		dev_crit_ratelimited(dev,
+-			"CP: AHB bus error, CP_RL_ERROR_DETAILS_0:0x%x CP_RL_ERROR_DETAILS_1:0x%x\n",
+-			err_details_0, err_details_1);
++		if (err_details_0 == 0x10008e07 && err_details_1 == 0x12144)
++			dev_info_once(dev,
++				"CP: AHB bus error (non-fatal UM/SQE), CP_RL_ERROR_DETAILS_0:0x%x CP_RL_ERROR_DETAILS_1:0x%x (suppressing further identical reports)\n",
++				err_details_0, err_details_1);
++		else
++			dev_crit_ratelimited(dev,
++				"CP: AHB bus error, CP_RL_ERROR_DETAILS_0:0x%x CP_RL_ERROR_DETAILS_1:0x%x\n",
++				err_details_0, err_details_1);
+ 		break;
+ 		}
+ 	case GEN7_INT_ATBASYNCFIFOOVERFLOW:

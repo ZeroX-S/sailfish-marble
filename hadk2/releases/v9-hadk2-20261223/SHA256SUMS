@@ -1,4 +1,4 @@
-e0f311d32ccec054ff097fd09cddfe2109328081965c7f7efc2dba615d652d82  README-FLASH-AND-VERIFY.md
+c124f3eab354fc1070c759116193bcb6e0723a8dd0db3d5e9f169d590f2028d6  README-FLASH-AND-VERIFY.md
 fd1a47dab3cfa54041e7f8e48ee647f00ac9b82f2ad3966dc6c46695eb108ba4  boot/boot-marble-7.2.8-hadk2-v9.img
 4ae53d07ae1e2888cfc09f9d05287d7f327162d1e39208724e2889705887001d  patches/0001-pcie-qcom-preserve-s2idle-opp-when-link-active.patch
 6db6eb5fd9c8129cbaafb2faeafc975ab121d0bb1b243e1e36f91beb45105803  patches/0002-ath11k-s2idle-wow-reset-guard-and-d0-param.patch
@@ -10,10 +10,11 @@ ff0e326404882d2ab9702a64b12dcd8e2a2012c0145051649b827805d7cc1277  patches/wave16
 78c8018f1966c6b378d1c8e1c89db8c24696899b980d193b96cbd7822fe25c1f  patches/wave23-0003-dwc3-qcom-host-only-l2-check.patch
 0cea04223f004a7ba86a4b3c1dac7234c2d9b9a4c5b097f64a7c186d6ae8ce34  patches/wave23-0004-ipa-ssr-bounded-gsi-wait-and-channel-recovery.patch
 fedbb808b9fd911e194c06a206253848c9904e8276d75d4836bd61cb199d8179  patches/wave23-0005-qcom-iris-fix-error-state-and-irq-deadlock.patch
+a27550c2dbef2c7fe5eb627b74ad5193a18d5d20c357c3310b44225e9d3546c5  patches/wave23-0006-kgsl-log-once-benign-marble-ahb-error.patch
 3c4f1e719a71edba2bb38744510e363f432fb0a82fedf069ea5526e071b05034  rollback/boot-marble-7.2.8-hadk2-v8.img
 93c11e06b0cfc355f733f3c58699d0b99add64d04faeb586ffb1d3ae0eabb1f7  rollback/boot-marble-7.2.8-v6-live.img
 da0c83bc65f2d02f048bda36285eb5f70c6efa2a08bc93416117568e91e3551a  rpms/adaptation-marble-dsme-temperature-0.1-2.hadk2.aarch64.rpm
-71e842e6910adaa79bbe8bb84da7c6d6851362ac43af002253695bcdb793327a  rpms/adaptation-marble-hadk2-dualboot-0.1-20.aarch64.rpm
+324472ba64ba8814594b9d73347fd53fbb958268de3bcecbefff28332954ef96  rpms/adaptation-marble-hadk2-dualboot-0.1-21.aarch64.rpm
 98db1deb86e09bffc8846ae1b9ff70a79b60e6a2b8c4e57594e7ff6d1072b8f9  rpms/adaptation-marble-halium-cover-alpha-0.1-56.11.aarch64.rpm
 98233d08b8ae29378b028ec3e61ff2384f83624abc922e451af9fe9f05246880  rpms/adaptation-marble-halium-fingerprint-0.1-56.9.aarch64.rpm
 4c64e73fcccfcd6243e981902e3570203b74e31b10a214c92de0d15a8d8ffc05  rpms/adaptation-marble-halium-hwc2-session-0.1-57.aarch64.rpm
