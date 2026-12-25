@@ -1,0 +1,252 @@
+--- a/net/wireless/core.h
++++ b/net/wireless/core.h
+@@ -661,4 +661,16 @@
+ #define VISIBLE_IF_CFG80211_KUNIT static
+ #endif /* IS_ENABLED(CONFIG_CFG80211_KUNIT_TEST) */
+ 
++#ifdef CONFIG_PM_SLEEP
++bool cfg80211_marble_is_deferred(struct wiphy *wiphy);
++int cfg80211_marble_wait_deferred(void);
++void cfg80211_marble_set_deferred_resume(struct wiphy *wiphy, bool deferred);
++int cfg80211_marble_complete_deferred_resume(struct wiphy *wiphy, bool hw_ready);
++#else
++static inline bool cfg80211_marble_is_deferred(struct wiphy *wiphy) { return false; }
++static inline int cfg80211_marble_wait_deferred(void) { return 0; }
++static inline void cfg80211_marble_set_deferred_resume(struct wiphy *wiphy, bool deferred) {}
++static inline int cfg80211_marble_complete_deferred_resume(struct wiphy *wiphy, bool hw_ready) { return 0; }
++#endif
++
+ #endif /* __NET_WIRELESS_CORE_H */
+--- a/net/wireless/sysfs.c
++++ b/net/wireless/sysfs.c
+@@ -13,6 +13,10 @@
+ #include <linux/netdevice.h>
+ #include <linux/nl80211.h>
+ #include <linux/rtnetlink.h>
++#ifndef __GENKSYMS__
++#include <linux/completion.h>
++#include <linux/spinlock.h>
++#endif
+ #include <net/cfg80211.h>
+ #include "sysfs.h"
+ #include "core.h"
+@@ -83,6 +87,90 @@
+ }
+ 
+ #ifdef CONFIG_PM_SLEEP
++static DEFINE_SPINLOCK(marble_deferred_lock);
++static struct wiphy *marble_deferred_wiphy;
++static bool marble_deferred_active;
++static DECLARE_COMPLETION(marble_deferred_done);
++
++bool cfg80211_marble_is_deferred(struct wiphy *wiphy)
++{
++	unsigned long flags;
++	bool active;
++
++	spin_lock_irqsave(&marble_deferred_lock, flags);
++	active = marble_deferred_active && marble_deferred_wiphy == wiphy;
++	spin_unlock_irqrestore(&marble_deferred_lock, flags);
++	return active;
++}
++
++int cfg80211_marble_wait_deferred(void)
++{
++	long rem;
++
++	rem = wait_for_completion_interruptible_timeout(&marble_deferred_done,
++							msecs_to_jiffies(8000));
++	if (rem < 0)
++		return rem;
++	if (rem == 0)
++		return -EBUSY;
++	return 0;
++}
++
++void cfg80211_marble_set_deferred_resume(struct wiphy *wiphy, bool deferred)
++{
++	unsigned long flags;
++
++	spin_lock_irqsave(&marble_deferred_lock, flags);
++	if (deferred) {
++		marble_deferred_wiphy = wiphy;
++		marble_deferred_active = true;
++		reinit_completion(&marble_deferred_done);
++	} else if (!wiphy || marble_deferred_wiphy == wiphy) {
++		marble_deferred_active = false;
++		marble_deferred_wiphy = NULL;
++		complete_all(&marble_deferred_done);
++	}
++	spin_unlock_irqrestore(&marble_deferred_lock, flags);
++}
++EXPORT_SYMBOL_GPL(cfg80211_marble_set_deferred_resume);
++
++int cfg80211_marble_complete_deferred_resume(struct wiphy *wiphy, bool hw_ready)
++{
++	struct cfg80211_registered_device *rdev = wiphy_to_rdev(wiphy);
++	unsigned long flags;
++	int ret = 0;
++
++	rtnl_lock();
++	wiphy_lock(&rdev->wiphy);
++	if (rdev->suspended) {
++		if (hw_ready) {
++			if (rdev->wiphy.registered && rdev->ops->resume)
++				ret = rdev_resume(rdev);
++		} else {
++			ret = -EIO;
++		}
++		rdev->suspended = false;
++		queue_work(system_dfl_wq, &rdev->wiphy_work);
++	}
++	wiphy_unlock(&rdev->wiphy);
++
++	if (ret)
++		cfg80211_shutdown_all_interfaces(&rdev->wiphy);
++
++	spin_lock_irqsave(&marble_deferred_lock, flags);
++	if (marble_deferred_wiphy == wiphy) {
++		marble_deferred_active = false;
++		marble_deferred_wiphy = NULL;
++	}
++	spin_unlock_irqrestore(&marble_deferred_lock, flags);
++
++	rtnl_unlock();
++	complete_all(&marble_deferred_done);
++
++	return ret;
++}
++EXPORT_SYMBOL_GPL(cfg80211_marble_complete_deferred_resume);
++
+ static void cfg80211_leave_all(struct cfg80211_registered_device *rdev)
+ {
+ 	struct wireless_dev *wdev;
+@@ -99,6 +187,8 @@
+ 	rdev->suspend_at = ktime_get_boottime_seconds();
+ 
+ 	rtnl_lock();
++	if (rdev->suspended && cfg80211_marble_is_deferred(&rdev->wiphy))
++		goto out_unlock_rtnl;
+ 	if (!rdev->wiphy.registered)
+ 		goto out_unlock_rtnl;
+ 
+@@ -138,6 +228,9 @@
+ 	/* Age scan results with time spent in suspend */
+ 	cfg80211_bss_age(rdev, ktime_get_boottime_seconds() - rdev->suspend_at);
+ 
++	if (cfg80211_marble_is_deferred(&rdev->wiphy))
++		return 0;
++
+ 	rtnl_lock();
+ 	wiphy_lock(&rdev->wiphy);
+ 	if (rdev->wiphy.registered && rdev->ops->resume)
+--- a/net/wireless/core.c
++++ b/net/wireless/core.c
+@@ -1314,6 +1314,8 @@
+ void wiphy_unregister(struct wiphy *wiphy)
+ {
+ 	struct cfg80211_registered_device *rdev = wiphy_to_rdev(wiphy);
++
++	cfg80211_marble_set_deferred_resume(wiphy, false);
+ 
+ 	wait_event(rdev->dev_wait, ({
+ 		int __count;
+@@ -1848,6 +1850,8 @@
+ 		wiphy_unlock(&rdev->wiphy);
+ 		break;
+ 	case NETDEV_PRE_UP:
++		if (rdev->suspended)
++			return notifier_from_errno(-EBUSY);
+ 		if (!cfg80211_iftype_allowed(wdev->wiphy, wdev->iftype,
+ 					     wdev->use_4addr, 0))
+ 			return notifier_from_errno(-EOPNOTSUPP);
+--- a/net/wireless/nl80211.c
++++ b/net/wireless/nl80211.c
+@@ -8519,6 +8519,11 @@
+ 	/* nl80211_prepare_wdev_dump acquired it in the successful case */
+ 	__acquire(&rdev->wiphy.mtx);
+ 
++	if (rdev->suspended) {
++		err = 0;
++		goto out_err;
++	}
++
+ 	if (!wdev->netdev && wdev->iftype != NL80211_IFTYPE_NAN) {
+ 		err = -EINVAL;
+ 		goto out_err;
+@@ -9670,6 +9675,11 @@
+ 	/* nl80211_prepare_wdev_dump acquired it in the successful case */
+ 	__acquire(&rdev->wiphy.mtx);
+ 
++	if (rdev->suspended) {
++		err = 0;
++		goto out_err;
++	}
++
+ 	if (!rdev->ops->dump_mpath) {
+ 		err = -EOPNOTSUPP;
+ 		goto out_err;
+@@ -9869,6 +9879,11 @@
+ 		return err;
+ 	/* nl80211_prepare_wdev_dump acquired it in the successful case */
+ 	__acquire(&rdev->wiphy.mtx);
++
++	if (rdev->suspended) {
++		err = 0;
++		goto out_err;
++	}
+ 
+ 	if (!rdev->ops->dump_mpp) {
+ 		err = -EOPNOTSUPP;
+@@ -12571,6 +12586,11 @@
+ 		goto out_err;
+ 	}
+ 
++	if (rdev->suspended) {
++		res = 0;
++		goto out_err;
++	}
++
+ 	if (!rdev->ops->dump_survey) {
+ 		res = -EOPNOTSUPP;
+ 		goto out_err;
+@@ -19288,6 +19308,7 @@
+ 	struct cfg80211_registered_device *rdev = NULL;
+ 	struct wireless_dev *wdev = NULL;
+ 	struct net_device *dev = NULL;
++	bool waited_deferred = false;
+ 	u32 internal_flags;
+ 	int err;
+ 
+@@ -19296,6 +19317,7 @@
+ 
+ 	internal_flags = nl80211_internal_flags[ops->internal_flags];
+ 
++retry:
+ 	rtnl_lock();
+ 	if (internal_flags & NL80211_FLAG_NEED_WIPHY) {
+ 		rdev = cfg80211_get_dev_from_info(genl_info_net(info), info);
+@@ -19335,6 +19357,23 @@
+ 		}
+ 
+ 		info->user_ptr[0] = rdev;
++	}
++
++	if (rdev && rdev->suspended && cfg80211_marble_is_deferred(&rdev->wiphy)) {
++		rtnl_unlock();
++		dev_put(dev);
++		dev = NULL;
++		rdev = NULL;
++		wdev = NULL;
++		info->user_ptr[0] = NULL;
++		info->user_ptr[1] = NULL;
++		if (waited_deferred)
++			return -EBUSY;
++		waited_deferred = true;
++		err = cfg80211_marble_wait_deferred();
++		if (err)
++			return err;
++		goto retry;
+ 	}
+ 
+ 	if (internal_flags & NL80211_FLAG_MLO_VALID_LINK_ID) {

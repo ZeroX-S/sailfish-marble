@@ -1,0 +1,363 @@
+--- a/drivers/net/wireless/ath/ath11k/core.h
++++ b/drivers/net/wireless/ath/ath11k/core.h
+@@ -1379,6 +1379,8 @@
+ }
+ 
+ bool ath11k_core_wow_s2idle_only(struct ath11k_base *ab);
++bool ath11k_core_in_deferred_resume(struct ath11k_base *ab);
++bool ath11k_core_cancel_deferred_resume(struct ath11k_base *ab);
+ void ath11k_core_pm_notifier_unregister(struct ath11k_base *ab);
+ 
+ #endif /* _CORE_H_ */
+--- a/drivers/net/wireless/ath/ath11k/core.c
++++ b/drivers/net/wireless/ath/ath11k/core.c
+@@ -6,6 +6,13 @@
+ 
+ #include <linux/export.h>
+ #include <linux/module.h>
++#ifndef __GENKSYMS__
++#include <linux/suspend.h>
++#include <linux/workqueue.h>
++struct wiphy;
++extern void cfg80211_marble_set_deferred_resume(struct wiphy *wiphy, bool deferred);
++extern int cfg80211_marble_complete_deferred_resume(struct wiphy *wiphy, bool hw_ready);
++#endif
+ #include <linux/slab.h>
+ #include <linux/remoteproc.h>
+ #include <linux/firmware.h>
+@@ -1136,6 +1143,125 @@
+  *	0:  no error but don't continue.
+  *	positive value: no error and do continue.
+  */
++static bool ath11k_defer_s2idle_resume = true;
++module_param_named(defer_s2idle_resume, ath11k_defer_s2idle_resume, bool, 0644);
++MODULE_PARM_DESC(defer_s2idle_resume, "Defer WCN6855 cold firmware boot out of s2idle dpm_resume");
++
++static unsigned int ath11k_defer_resume_delay_ms = 120;
++module_param_named(defer_resume_delay_ms, ath11k_defer_resume_delay_ms, uint, 0644);
++MODULE_PARM_DESC(defer_resume_delay_ms, "Delay (ms) after PM_POST_SUSPEND before starting deferred WCN6855 cold boot");
++
++struct ath11k_marble_defer_pm {
++	struct mutex lock;
++	struct ath11k_base *ab;
++	struct wakeup_source *ws;
++	struct delayed_work resume_work;
++	bool cold_suspended;
++	bool resuming;
++	bool initialized;
++};
++
++static struct ath11k_marble_defer_pm marble_defer = {
++	.lock = __MUTEX_INITIALIZER(marble_defer.lock),
++};
++
++static int ath11k_core_resume_default(struct ath11k_base *ab);
++
++bool ath11k_core_in_deferred_resume(struct ath11k_base *ab)
++{
++	return READ_ONCE(marble_defer.ab) == ab && READ_ONCE(marble_defer.resuming);
++}
++EXPORT_SYMBOL_GPL(ath11k_core_in_deferred_resume);
++
++static bool ath11k_marble_should_defer_s2idle(struct ath11k_base *ab)
++{
++	return ath11k_defer_s2idle_resume &&
++	       ab->actual_pm_policy == ATH11K_PM_DEFAULT &&
++	       ab->hif.bus == ATH11K_BUS_PCI &&
++	       pm_suspend_target_state == PM_SUSPEND_TO_IDLE &&
++	       (ab->hw_rev == ATH11K_HW_WCN6855_HW20 ||
++		ab->hw_rev == ATH11K_HW_WCN6855_HW21) &&
++	       of_machine_is_compatible("xiaomi,marble");
++}
++
++static void ath11k_marble_deferred_resume_work(struct work_struct *work)
++{
++	struct ath11k_base *ab;
++	struct ath11k *ar;
++	struct wiphy *wiphy = NULL;
++	int ret;
++
++	mutex_lock(&marble_defer.lock);
++	ab = marble_defer.ab;
++	if (!ab || !marble_defer.cold_suspended ||
++	    test_bit(ATH11K_FLAG_UNREGISTERING, &ab->dev_flags)) {
++		mutex_unlock(&marble_defer.lock);
++		return;
++	}
++	WRITE_ONCE(marble_defer.resuming, true);
++	if (marble_defer.ws)
++		__pm_stay_awake(marble_defer.ws);
++	mutex_unlock(&marble_defer.lock);
++
++	ar = ab->pdevs[0].ar;
++	if (ar && ar->hw)
++		wiphy = ar->hw->wiphy;
++
++	reinit_completion(&ab->restart_completed);
++	ret = ath11k_hif_power_up(ab);
++	if (ret) {
++		ath11k_warn(ab, "deferred resume: failed to power up hif: %d\n", ret);
++	} else {
++		ret = ath11k_core_resume_default(ab);
++		if (ret)
++			ath11k_warn(ab, "deferred resume: failed to resume core: %d\n", ret);
++	}
++
++	mutex_lock(&marble_defer.lock);
++	WRITE_ONCE(marble_defer.cold_suspended, false);
++	mutex_unlock(&marble_defer.lock);
++
++	if (wiphy)
++		cfg80211_marble_complete_deferred_resume(wiphy, ret == 0);
++
++	mutex_lock(&marble_defer.lock);
++	WRITE_ONCE(marble_defer.resuming, false);
++	if (marble_defer.ws)
++		__pm_relax(marble_defer.ws);
++	mutex_unlock(&marble_defer.lock);
++}
++
++bool ath11k_core_cancel_deferred_resume(struct ath11k_base *ab)
++{
++	struct ath11k *ar;
++	struct wiphy *wiphy = NULL;
++	bool was_cold = false;
++
++	if (READ_ONCE(marble_defer.ab) != ab)
++		return false;
++
++	if (marble_defer.initialized)
++		cancel_delayed_work_sync(&marble_defer.resume_work);
++
++	mutex_lock(&marble_defer.lock);
++	if (marble_defer.ab == ab) {
++		was_cold = marble_defer.cold_suspended;
++		WRITE_ONCE(marble_defer.cold_suspended, false);
++		WRITE_ONCE(marble_defer.resuming, false);
++		marble_defer.ab = NULL;
++	}
++	mutex_unlock(&marble_defer.lock);
++
++	ar = ab->pdevs[0].ar;
++	if (ar && ar->hw)
++		wiphy = ar->hw->wiphy;
++	if (wiphy)
++		cfg80211_marble_set_deferred_resume(wiphy, false);
++
++	return was_cold;
++}
++EXPORT_SYMBOL_GPL(ath11k_core_cancel_deferred_resume);
++
+ static int ath11k_core_continue_suspend_resume(struct ath11k_base *ab)
+ {
+ 	struct ath11k *ar;
+@@ -1256,6 +1382,15 @@
+ 		return -EBUSY;
+ 	}
+ 
++	if (READ_ONCE(marble_defer.ab) == ab) {
++		if (READ_ONCE(marble_defer.resuming)) {
++			ath11k_warn(ab, "deferring suspend while deferred resume is in progress\n");
++			return -EBUSY;
++		}
++		if (READ_ONCE(marble_defer.cold_suspended))
++			return 0;
++	}
++
+ 	ret = ath11k_core_continue_suspend_resume(ab);
+ 	if (ret <= 0)
+ 		return ret;
+@@ -1276,6 +1411,15 @@
+ 		return -EBUSY;
+ 	}
+ 
++	if (READ_ONCE(marble_defer.ab) == ab) {
++		if (READ_ONCE(marble_defer.resuming)) {
++			ath11k_warn(ab, "deferring late suspend while deferred resume is in progress\n");
++			return -EBUSY;
++		}
++		if (READ_ONCE(marble_defer.cold_suspended))
++			return 0;
++	}
++
+ 	ret = ath11k_core_continue_suspend_resume(ab);
+ 	if (ret <= 0)
+ 		return ret;
+@@ -1288,6 +1432,13 @@
+ 
+ 	ath11k_hif_power_down(ab, true);
+ 
++	if (READ_ONCE(marble_defer.ab) == ab &&
++	    ath11k_marble_should_defer_s2idle(ab) &&
++	    ab->pdevs[0].ar && ab->pdevs[0].ar->hw) {
++		WRITE_ONCE(marble_defer.cold_suspended, true);
++		cfg80211_marble_set_deferred_resume(ab->pdevs[0].ar->hw->wiphy, true);
++	}
++
+ 	return 0;
+ }
+ EXPORT_SYMBOL(ath11k_core_suspend_late);
+@@ -1295,6 +1446,10 @@
+ int ath11k_core_resume_early(struct ath11k_base *ab)
+ {
+ 	int ret;
++
++	if (READ_ONCE(marble_defer.ab) == ab &&
++	    READ_ONCE(marble_defer.cold_suspended))
++		return 0;
+ 
+ 	ret = ath11k_core_continue_suspend_resume(ab);
+ 	if (ret <= 0)
+@@ -1379,6 +1534,10 @@
+ int ath11k_core_resume(struct ath11k_base *ab)
+ {
+ 	int ret;
++
++	if (READ_ONCE(marble_defer.ab) == ab &&
++	    READ_ONCE(marble_defer.cold_suspended))
++		return 0;
+ 
+ 	ret = ath11k_core_continue_suspend_resume(ab);
+ 	if (ret <= 0)
+@@ -2707,14 +2866,33 @@
+ 
+ 	switch (action) {
+ 	case PM_SUSPEND_PREPARE:
++		if (READ_ONCE(marble_defer.ab) == ab) {
++			if (READ_ONCE(marble_defer.resuming))
++				return NOTIFY_BAD;
++			if (marble_defer.initialized)
++				cancel_delayed_work_sync(&marble_defer.resume_work);
++		}
+ 		ab->actual_pm_policy = ab->pm_policy;
+ 		break;
+ 	case PM_HIBERNATION_PREPARE:
++		if (READ_ONCE(marble_defer.ab) == ab) {
++			if (READ_ONCE(marble_defer.resuming))
++				return NOTIFY_BAD;
++			if (marble_defer.initialized)
++				cancel_delayed_work_sync(&marble_defer.resume_work);
++		}
+ 		ab->actual_pm_policy = ATH11K_PM_DEFAULT;
+ 		break;
+ 	case PM_POST_SUSPEND:
+ 	case PM_POST_HIBERNATION:
+ 		ab->actual_pm_policy = ab->pm_policy;
++		if (READ_ONCE(marble_defer.ab) == ab &&
++		    READ_ONCE(marble_defer.cold_suspended) &&
++		    !test_bit(ATH11K_FLAG_UNREGISTERING, &ab->dev_flags)) {
++			queue_delayed_work(system_dfl_wq,
++					   &marble_defer.resume_work,
++					   msecs_to_jiffies(ath11k_defer_resume_delay_ms));
++		}
+ 		break;
+ 	default:
+ 		break;
+@@ -2725,13 +2903,41 @@
+ 
+ static int ath11k_core_pm_notifier_register(struct ath11k_base *ab)
+ {
++	if (ab->hif.bus == ATH11K_BUS_PCI &&
++	    of_machine_is_compatible("xiaomi,marble")) {
++		mutex_lock(&marble_defer.lock);
++		if (!marble_defer.initialized) {
++			INIT_DELAYED_WORK(&marble_defer.resume_work,
++					  ath11k_marble_deferred_resume_work);
++			marble_defer.initialized = true;
++		}
++		marble_defer.ab = ab;
++		if (!marble_defer.ws)
++			marble_defer.ws = wakeup_source_register(ab->dev, "ath11k-deferred-resume");
++		WRITE_ONCE(marble_defer.cold_suspended, false);
++		WRITE_ONCE(marble_defer.resuming, false);
++		mutex_unlock(&marble_defer.lock);
++		ath11k_info(ab, "marble: deferred s2idle cold-resume enabled (delay=%u ms)\n",
++			    ath11k_defer_resume_delay_ms);
++	}
+ 	ab->pm_nb.notifier_call = ath11k_core_pm_notify;
+ 	return register_pm_notifier(&ab->pm_nb);
+ }
+ 
+ void ath11k_core_pm_notifier_unregister(struct ath11k_base *ab)
+ {
++	struct wakeup_source *ws = NULL;
+ 	int ret;
++
++	ath11k_core_cancel_deferred_resume(ab);
++	mutex_lock(&marble_defer.lock);
++	if (!marble_defer.ab && marble_defer.ws) {
++		ws = marble_defer.ws;
++		marble_defer.ws = NULL;
++	}
++	mutex_unlock(&marble_defer.lock);
++	if (ws)
++		wakeup_source_unregister(ws);
+ 
+ 	ret = unregister_pm_notifier(&ab->pm_nb);
+ 	if (ret)
+@@ -2776,6 +2982,8 @@
+ 
+ void ath11k_core_deinit(struct ath11k_base *ab)
+ {
++	bool was_cold = ath11k_core_cancel_deferred_resume(ab);
++
+ 	mutex_lock(&ab->core_lock);
+ 
+ 	ath11k_core_pdev_destroy(ab);
+@@ -2783,7 +2991,8 @@
+ 
+ 	mutex_unlock(&ab->core_lock);
+ 
+-	ath11k_hif_power_down(ab, false);
++	if (!was_cold)
++		ath11k_hif_power_down(ab, false);
+ 	ath11k_mac_destroy(ab);
+ 	ath11k_core_soc_destroy(ab);
+ 	ath11k_core_pm_notifier_unregister(ab);
+--- a/drivers/net/wireless/ath/ath11k/pci.c
++++ b/drivers/net/wireless/ath/ath11k/pci.c
+@@ -816,6 +816,19 @@
+ }
+ #endif
+ 
++static int ath11k_pci_resume_mhi_child(struct device *dev, void *data)
++{
++	int ret = 0;
++
++	device_lock(dev);
++	if (dev->driver && dev->driver->pm && dev->driver->pm->resume_early)
++		ret = dev->driver->pm->resume_early(dev);
++	device_unlock(dev);
++	if (ret)
++		dev_warn(dev, "deferred MHI child resume_early failed: %d\n", ret);
++	return ret;
++}
++
+ static int ath11k_pci_power_up(struct ath11k_base *ab)
+ {
+ 	struct ath11k_pci *ab_pci = ath11k_pci_priv(ab);
+@@ -840,6 +853,14 @@
+ 
+ 	if (ab->hw_params.static_window_map)
+ 		ath11k_pci_select_static_window(ab_pci);
++
++	if (ath11k_core_in_deferred_resume(ab) && ab_pci->mhi_ctrl &&
++	    ab_pci->mhi_ctrl->mhi_dev) {
++		ret = device_for_each_child(&ab_pci->mhi_ctrl->mhi_dev->dev,
++					    NULL, ath11k_pci_resume_mhi_child);
++		if (ret)
++			return ret;
++	}
+ 
+ 	return 0;
+ }
+@@ -1223,7 +1244,8 @@
+ 	cancel_work_sync(&ab->reset_work);
+ 	cancel_work_sync(&ab->dump_work);
+ 
+-	ath11k_pci_power_down(ab, false);
++	if (!ath11k_core_cancel_deferred_resume(ab))
++		ath11k_pci_power_down(ab, false);
+ }
+ 
+ static bool ath11k_pci_wow_keep_d0;

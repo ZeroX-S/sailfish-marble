@@ -1,0 +1,25 @@
+--- a/net/qrtr/mhi.c
++++ b/net/qrtr/mhi.c
+@@ -167,6 +167,9 @@
+ 	struct mhi_device *mhi_dev = container_of(dev, struct mhi_device, dev);
+ 	enum mhi_state state;
+ 
++	if (mhi_dev->mhi_cntrl->ee == MHI_EE_DISABLE_TRANSITION)
++		return 0;
++
+ 	state = mhi_get_mhi_state(mhi_dev->mhi_cntrl);
+ 	/*
+ 	 * If the device is in suspend state, then no need for the
+@@ -185,6 +188,12 @@
+ 	struct mhi_device *mhi_dev = container_of(dev, struct mhi_device, dev);
+ 	enum mhi_state state;
+ 	int rc;
++
++	/* Parent MHI controller deferred cold power-up out of dpm_resume_early;
++	 * it will invoke resume_early once MHI reaches Mission Mode.
++	 */
++	if (mhi_dev->mhi_cntrl->ee == MHI_EE_DISABLE_TRANSITION)
++		return 0;
+ 
+ 	state = mhi_get_mhi_state(mhi_dev->mhi_cntrl);
+ 	/*

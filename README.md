@@ -24,7 +24,7 @@
 | **蜂窝 5G / VoLTE / IMS** | ✅ 已实机验证 | 5G NR / LTE 注册、通话、VoLTE/VoNR IMS 与短信正常；Wave A4 + A7 `ipa.ko` 修复基带 SSR 时的 `gsi_trans_commit_wait` 死锁以及上游 `ipa_filter_reset_table()` SRAM 越界覆写（并增加 `IPA_IRQ_TX_SUSPEND` 3s 唤醒保护）；Wave A7 `qcom_glink_smem.ko`（仅 modem 节点 4s 唤醒保持，KABI 导出符号 100% 兼容）+ `smp2p-modem` wakeup 彻底根治 `s2idle` 期间 10µs 瞬时复睡导致的 `nr5g_rrc_misc.c:639` 崩溃；Wave A5 + A7 `modem-start` 实机验证 SSR 后无需重启即可自动恢复 5G NR、双栈 IPv6 RA 与 VoNR/VoLTE IMS |
 | **音频与通话** | ✅ 已实机验证 | Audio 11 外放/听筒/免提/通话全通路正常（Wave 16b 媒体专用 TDM 时钟 + Wave 16d AW88261 语音 ULS + DTB DMIC `600000`） |
 | **相机与视频硬解** | ✅ 已实机验证 | 多镜头/缩放/自动对焦正常；Wave A1 + A5 `qcom-iris.ko` v2 迁移至 `devm_qcom_scm_pas_context_alloc` + `qcom_mdt_pas_load`、修复空 IOVA 释放，并根治 `IRIS_CORE_ERROR` 状态覆盖与 `core->lock`/`disable_irq` AB-BA 死锁 |
-| **Wi-Fi / 蓝牙 / NFC** | ✅ 已实机验证 | WCN6855 `ath11k` + Wave 22 `pcie-qcom` `s2idle` OPP/ICC 保护（反复休眠唤醒零故障）、BlueBinder 蓝牙、NFC |
+| **Wi-Fi / 蓝牙 / NFC** | ✅ 已实机验证 | WCN6855 `ath11k` + Wave 22 `pcie-qcom` `s2idle` OPP/ICC 保护 + Wave A8 `cfg80211`/`ath11k`/`qrtr-mhi` 异步延迟冷恢复（`s2idle` 期间保持零崩冷断电，`dpm_resume_early` 从 1,256 ms 降至 5.64 ms，息屏唤醒提速至 ~0.3–0.4s，3 小时无人值守 125/125 次 `s2idle` 零故障）、BlueBinder 蓝牙、NFC |
 | **指纹 / 传感器 / 振动** | ✅ 已实机验证 | Goodix TEE 指纹、`sensorfwd`、高通 SPMI 线性马达 |
 | **休眠与系统硬化** | ✅ 已实机验证 | `s2idle` 稳定唤醒；`adaptation-marble-dsme-temperature` 内置 `marble-iphb.so`（`EPOLLWAKEUP`）+ `marble-thermal.so`；2 GiB `lzo-rle` ZRAM；`dwc3-qcom` 主机模式 L2 校验；Rootfs 属主与 macOS 元数据卫生门禁全绿 |
 | **已知边界（有意保留）** | ℹ️ 已记录 | 红外 `marble-ir` (`QUP SPI13`) 保持隔离；闭源 Adreno UM/SQE 偶发非致命 KGSL `AHB bus error (0x10008e07 / 0x12144)` 无功能影响且已由 Wave A6 改为每次开机 `info` 级别仅记一次；`LPASS_HW_MACRO`/`LPASS_HW_DCODEC` 保持投票以保障 Audio 11 通话稳定性；运行时严禁 `rmmod ipa`（SM8475 IPA HWP 固件无法在模块卸载后重载） |
@@ -37,9 +37,9 @@
 .
 ├── hadk2/                          # 【当前主线】Sailfish OS 5.3.0.26 LVM2 + Linux 7.2.8-marble-hadk2
 │   ├── platform/                   #   核心适配源码树（mainline/、halium/、audio/、bluetooth/、camera/、sensors/、tools/）
-│   ├── patches/                    #   v9 正式内核与驱动补丁集（共 13 个 patch：PCIe/ath11k/TDM/AW88261/Iris/DWC3/IPA SSR/GLINK wakeup/KGSL）
+│   ├── patches/                    #   v9 正式内核与驱动补丁集（共 16 个 patch：PCIe/ath11k/cfg80211/qrtr-mhi/TDM/AW88261/Iris/DWC3/IPA SSR/GLINK wakeup/KGSL）
 │   ├── rpm/
-│   │   ├── specs/                  #   当前 8 个正式适配 RPM 的 .spec 文件（含 dualboot 0.1-22、dsme-temperature 0.1-2.hadk2 等）
+│   │   ├── specs/                  #   当前 8 个正式适配 RPM 的 .spec 文件（含 dualboot 0.1-23、dsme-temperature 0.1-2.hadk2 等）
 │   │   └── sources/                #   关键组件源码与纯文本运行时配置叠加层（evdev-isolation、dsme-temperature、dualboot-overlay）
 │   ├── build/                      #   Wave 19b / 22 / 23 补丁应用、镜像打包、双阶段 RAM-boot 与校验脚本
 │   └── releases/
@@ -70,6 +70,7 @@
 9. `wave23-0006-kgsl-log-once-benign-marble-ahb-error.patch` — 将闭源 Adreno UM/SQE 触发的已知非致命 `0x10008e07 / 0x12144` AHB 错误降为每次开机 `dev_info_once` 打印一次（其余真实 AHB 错误仍保持 `dev_crit_ratelimited`），消除日志刷屏并配合 `journald` `SystemMaxUse=200M` 保留上一轮开机日志
 10. `wave23-0007-ipa-fix-filter-table-reset-index-and-wakeup.patch` — 修复上游 `drivers/net/ipa/ipa_table.c:ipa_filter_reset_table()` 在基带 SSR 复位过滤表时误用原始 `endpoint_id`（`12`/`15`）而非过滤端点紧凑索引导致越界覆写相邻 IPv4/IPv6 过滤表位图槽位的问题（根治 SSR 后无需重启即可恢复 IPv6 RA 与 VoLTE/VoNR IMS），并在 `IPA_IRQ_TX_SUSPEND` 中调用 `pm_wakeup_event(ipa->dev, 3000)`
 11. `wave23-0008-glink-smem-modem-wakeup-hold.patch` — 仅为 modem GLINK 通道（`4080000.remoteproc:glink-edge`，不影响 `adsp`/`slpi`/`cdsp` 休眠与 KABI 导出符号 CRC）启用 `device_init_wakeup` 并在 RX 中断持有 4000 ms 有界唤醒窗口，消除 `s2idle` 唤醒后 10µs 瞬时复睡导致的 5G NR 基带 `nr5g_rrc_misc.c:639` 看门狗断言
+12. `wave23-0009-cfg80211-deferred-wiphy-resume.patch`、`wave23-0010-ath11k-deferred-s2idle-cold-resume.patch` & `wave23-0011-qrtr-mhi-deferred-cold-resume.patch` — Wave A8 异步延迟冷恢复：在保持 WCN6855 `s2idle` 彻底冷断电（零 AER/RDDM）的前提下，把 ~1.73s 固件冷启移至 `PM_POST_SUSPEND` 后 120 ms 的后台 workqueue（独立 `wakeup_source`、不阻塞 `rtnl_lock`，并在 `nl80211_pre_doit`/`NETDEV_PRE_UP`/`dumpit` 处安全协调并发请求，且连续快速休眠直接取消冷启），将 `dpm_resume_early` 从 1,256 ms 压至 **5.64 ms**，实机 3 小时 125/125 次 `s2idle` 零故障
 
 ---
 
@@ -87,7 +88,7 @@ fastboot flash boot_a boot/boot-marble-7.2.8-hadk2-v9.img
 fastboot reboot
 
 # 3. 手机侧升级/校验适配 RPM 与根文件系统卫生
-rpm -Uvh --replacepkgs adaptation-marble-hadk2-dualboot-0.1-22.aarch64.rpm \
+rpm -Uvh --replacepkgs adaptation-marble-hadk2-dualboot-0.1-23.aarch64.rpm \
                        adaptation-marble-dsme-temperature-0.1-2.hadk2.aarch64.rpm
 /usr/libexec/marble-hadk2-dual/check-rootfs-hygiene
 ```

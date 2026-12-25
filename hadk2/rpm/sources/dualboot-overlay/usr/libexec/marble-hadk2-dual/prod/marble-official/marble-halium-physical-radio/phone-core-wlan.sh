@@ -71,17 +71,25 @@ load_modules()
         case "$module" in modules/*.ko) ;; *) fail invalid-module-path ;; esac
         [ ! -d "/sys/module/$(printf '%s' "${module##*/}" | sed 's/\.ko$//;s/-/_/g')" ] || continue
         check_usb
-        # Wave 22: load verified updated ath11k / ath11k_pci modules (s2idle WoW + reset guard + wow_keep_d0).
+        # Wave 22 + Wave A8: load verified qrtr-mhi / cfg80211 / ath11k / ath11k_pci modules (deferred s2idle cold-resume + reset guard).
         image=$module
         expected_sha=
         case "$module" in
+            modules/qrtr-mhi.ko)
+                image=/lib/modules/7.2.8-marble-hadk2/marble-overrides/qrtr-mhi.ko
+                expected_sha=62b12e6bf7ff7ba37732da8ac1f950f1c5665508102fc8b674610b4671412696
+                ;;
+            modules/cfg80211.ko)
+                image=/lib/modules/7.2.8-marble-hadk2/marble-overrides/cfg80211.ko
+                expected_sha=d6e44f946aa663d0e3eae0c0de4bcccdabc04b2837acf978764c36029e99545d
+                ;;
             modules/ath11k.ko)
                 image=/lib/modules/7.2.8-marble-hadk2/updates/ath11k.ko
-                expected_sha=adfe8d592a96f86a32a3e6123e00a1d608d3b08c6ea44ca31027303c6cd0c976
+                expected_sha=d81a5b65474533607fb4c6eb68e8fc18fdcfc289c4a1f413bfddf4eddccc3d95
                 ;;
             modules/ath11k_pci.ko)
                 image=/lib/modules/7.2.8-marble-hadk2/updates/ath11k_pci.ko
-                expected_sha=fe0703d2f6995255960b51eaf0cf27f5da0d0e5a72f39d80fc3885fffa10a5d9
+                expected_sha=4aa275385a17168b7c0b4b73acc34c951994daa83c12c426db16562198f9b9ee
                 ;;
         esac
         if [ -n "$expected_sha" ]; then

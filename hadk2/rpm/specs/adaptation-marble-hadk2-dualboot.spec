@@ -9,7 +9,7 @@ Version: 0.1
 Summary: Parallel Marble hardware service helpers for the hadk2 kernel
 License: GPL-2.0-only and other retained adaptation licenses
 Group: Unspecified
-Release: 22
+Release: 23
 AutoReqProv: no
 Requires: adaptation-marble-halium-hwc2-session >= 0.1-57
 Requires: adaptation-marble-init-policy = 0.1-1.current1
@@ -90,6 +90,8 @@ fi
 %dir %attr(0755,root,root) /etc/systemd/system/saildroid-binder.service.d
 %attr(0644,root,root) /etc/systemd/system/saildroid-binder.service.d/10-marble-after-quota.conf
 %dir %attr(0755,root,root) /lib/modules/7.2.8-marble-hadk2/marble-overrides
+%attr(0644,root,root) /lib/modules/7.2.8-marble-hadk2/marble-overrides/cfg80211.ko
+%attr(0644,root,root) /lib/modules/7.2.8-marble-hadk2/marble-overrides/qrtr-mhi.ko
 %attr(0644,root,root) /lib/modules/7.2.8-marble-hadk2/marble-overrides/msm_kgsl.ko
 %attr(0644,root,root) /lib/modules/7.2.8-marble-hadk2/marble-overrides/qcom_glink_smem.ko
 %attr(0644,root,root) /lib/modules/7.2.8-marble-hadk2/updates/ath11k.ko
