@@ -1,0 +1,2 @@
+# Wave A7: keep smp2p-modem wakeup enabled so modem SSR/crash events wake s2idle immediately
+ACTION=="add|change", SUBSYSTEM=="platform", KERNEL=="smp2p-modem", ATTR{power/wakeup}="enabled"

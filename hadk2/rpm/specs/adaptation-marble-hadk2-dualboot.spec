@@ -9,7 +9,7 @@ Version: 0.1
 Summary: Parallel Marble hardware service helpers for the hadk2 kernel
 License: GPL-2.0-only and other retained adaptation licenses
 Group: Unspecified
-Release: 21
+Release: 22
 AutoReqProv: no
 Requires: adaptation-marble-halium-hwc2-session >= 0.1-57
 Requires: adaptation-marble-init-policy = 0.1-1.current1
@@ -68,6 +68,8 @@ wave19b_migrate || echo 'Wave 19B rootfs hygiene migration needs review' >&2
 [ -d /run/systemd/system ] && systemctl try-restart systemd-journald >/dev/null 2>&1 || :
 if [ -d /run/systemd/system ]; then
     [ -e /sys/devices/platform/gpio-keys/disabled_keys ] && chmod 0444 /sys/devices/platform/gpio-keys/disabled_keys 2>/dev/null || :
+    [ -w /sys/bus/platform/devices/smp2p-modem/power/wakeup ] && printf 'enabled\n' > /sys/bus/platform/devices/smp2p-modem/power/wakeup 2>/dev/null || :
+    udevadm control --reload-rules >/dev/null 2>&1 || :
     sysctl -p /etc/sysctl.d/90-marble-zram.conf >/dev/null 2>&1 || :
     systemctl daemon-reload >/dev/null 2>&1 || :
     systemctl start marble-zram.service >/dev/null 2>&1 || :
@@ -82,12 +84,14 @@ fi
 %attr(0644,root,root) /etc/modprobe.d/95-marble-hadk2-camera-focus.conf
 %attr(0644,root,root) /etc/sysctl.d/90-marble-zram.conf
 %attr(0644,root,root) /etc/udev/rules.d/95-marble-gpio-keys-ro.rules
+%attr(0644,root,root) /etc/udev/rules.d/96-marble-modem-wakeup.rules
 %dir %attr(0755,root,root) /etc/systemd/journald.conf.d
 %attr(0644,root,root) /etc/systemd/journald.conf.d/90-marble-sync.conf
 %dir %attr(0755,root,root) /etc/systemd/system/saildroid-binder.service.d
 %attr(0644,root,root) /etc/systemd/system/saildroid-binder.service.d/10-marble-after-quota.conf
 %dir %attr(0755,root,root) /lib/modules/7.2.8-marble-hadk2/marble-overrides
 %attr(0644,root,root) /lib/modules/7.2.8-marble-hadk2/marble-overrides/msm_kgsl.ko
+%attr(0644,root,root) /lib/modules/7.2.8-marble-hadk2/marble-overrides/qcom_glink_smem.ko
 %attr(0644,root,root) /lib/modules/7.2.8-marble-hadk2/updates/ath11k.ko
 %attr(0644,root,root) /lib/modules/7.2.8-marble-hadk2/updates/ath11k_pci.ko
 %attr(0644,root,root) /lib/modules/7.2.8-marble-hadk2/updates/ipa.ko

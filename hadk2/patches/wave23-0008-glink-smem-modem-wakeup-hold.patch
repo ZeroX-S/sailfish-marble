@@ -1,0 +1,61 @@
+--- a/drivers/rpmsg/qcom_glink_smem.c
++++ b/drivers/rpmsg/qcom_glink_smem.c
+@@ -22,6 +22,11 @@
+ #include <linux/regmap.h>
+ #include <linux/workqueue.h>
+ #include <linux/list.h>
++#ifndef __GENKSYMS__
++#include <linux/pm_wakeup.h>
++#include <linux/string.h>
++#include <linux/suspend.h>
++#endif
+ 
+ #include <linux/rpmsg/qcom_glink.h>
+ 
+@@ -34,6 +39,8 @@
+ #define SMEM_GLINK_NATIVE_XPRT_DESCRIPTOR	478
+ #define SMEM_GLINK_NATIVE_XPRT_FIFO_0		479
+ #define SMEM_GLINK_NATIVE_XPRT_FIFO_1		480
++
++#define GLINK_SMEM_MODEM_WAKEUP_MS 4000
+ 
+ struct qcom_glink_smem {
+ 	struct device dev;
+@@ -211,6 +218,10 @@
+ static irqreturn_t qcom_glink_smem_intr(int irq, void *data)
+ {
+ 	struct qcom_glink_smem *smem = data;
++
++	if (device_may_wakeup(&smem->dev))
++		pm_wakeup_dev_event(&smem->dev, GLINK_SMEM_MODEM_WAKEUP_MS,
++				    pm_suspend_target_state != PM_SUSPEND_ON);
+ 
+ 	qcom_glink_native_rx(smem->glink);
+ 
+@@ -353,6 +364,17 @@
+ 
+ 	smem->glink = glink;
+ 
++	{
++		const char *label = NULL;
++
++		if (!of_property_read_string(dev->of_node, "label", &label) &&
++		    !strcmp(label, "modem")) {
++			if (!device_init_wakeup(dev, true))
++				dev_info(dev, "marble: enabled modem GLINK wakeup hold (%u ms)\n",
++					 GLINK_SMEM_MODEM_WAKEUP_MS);
++		}
++	}
++
+ 	enable_irq(smem->irq);
+ 
+ 	return smem;
+@@ -372,6 +394,8 @@
+ 	struct qcom_glink *glink = smem->glink;
+ 
+ 	disable_irq(smem->irq);
++	if (device_can_wakeup(&smem->dev))
++		device_init_wakeup(&smem->dev, false);
+ 
+ 	qcom_glink_native_remove(glink);
+ 

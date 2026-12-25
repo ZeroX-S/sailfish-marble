@@ -1,0 +1,47 @@
+--- a/drivers/net/ipa/ipa_table.c
++++ b/drivers/net/ipa/ipa_table.c
+@@ -236,6 +236,7 @@
+ 	u64 ep_mask = ipa->filtered;
+ 	struct gsi_trans *trans;
+ 	enum gsi_ee_id ee_id;
++	u16 index = 0;
+ 
+ 	trans = ipa_cmd_trans_alloc(ipa, hweight64(ep_mask));
+ 	if (!trans) {
+@@ -249,13 +250,13 @@
+ 		u32 endpoint_id = __ffs(ep_mask);
+ 		struct ipa_endpoint *endpoint;
+ 
+-		ep_mask ^= BIT(endpoint_id);
++		ep_mask ^= BIT_ULL(endpoint_id);
+ 
+ 		endpoint = &ipa->endpoint[endpoint_id];
+-		if (endpoint->ee_id != ee_id)
+-			continue;
+-
+-		ipa_table_reset_add(trans, true, hashed, ipv6, endpoint_id, 1);
++		if (endpoint->ee_id == ee_id)
++			ipa_table_reset_add(trans, true, hashed, ipv6, index, 1);
++
++		index++;
+ 	}
+ 
+ 	return gsi_trans_commit_wait_timeout(trans, 2000);
+--- a/drivers/net/ipa/ipa_interrupt.c
++++ b/drivers/net/ipa/ipa_interrupt.c
+@@ -23,6 +23,7 @@
+ #include <linux/platform_device.h>
+ #include <linux/pm_runtime.h>
+ #include <linux/pm_wakeirq.h>
++#include <linux/pm_wakeup.h>
+ #include <linux/types.h>
+ 
+ #include "ipa.h"
+@@ -98,6 +99,7 @@
+ 		 * the handler has been called.
+ 		 */
+ 		ipa_interrupt_suspend_clear_all(interrupt);
++		pm_wakeup_event(ipa->dev, 3000);
+ 		fallthrough;
+ 
+ 	default:	/* Silently ignore (and clear) any other condition */

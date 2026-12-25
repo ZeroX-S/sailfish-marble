@@ -86,7 +86,17 @@ while read -r module; do
     check_usb || fail usb-control-during-start
     name=$(printf '%s' "${module%.ko}" | tr '-' '_')
     [ ! -d "/sys/module/$name" ] || continue
-    "$bb" timeout -k 2 12 "$bb" insmod "$modules/$module" || fail "module-$name"
+    image="$modules/$module"
+    if [ "$module" = qcom_glink_smem.ko ]; then
+        # Wave A7: load verified patched qcom_glink_smem.ko (modem GLINK s2idle wakeup hold).
+        image=/lib/modules/7.2.8-marble-hadk2/marble-overrides/qcom_glink_smem.ko
+        expected_sha=d3d666ac9e5dcc2a88ebf97ef783c396b43475878fdb1e9838ac2848470896e7
+        [ -f "$image" ] || fail "missing-hadk2-override-$name"
+        actual_sha=$("$bb" sha256sum "$image")
+        actual_sha=${actual_sha%% *}
+        [ "$actual_sha" = "$expected_sha" ] || fail "digest-mismatch-$name"
+    fi
+    "$bb" timeout -k 2 12 "$bb" insmod "$image" || fail "module-$name"
 done < "$modules/modules.load"
 
 attempt=0

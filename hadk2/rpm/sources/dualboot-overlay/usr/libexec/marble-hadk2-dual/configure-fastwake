@@ -3,6 +3,9 @@ set -eu
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
 [ "$(uname -r)" = 7.2.8-marble-hadk2 ] || exit 0
 printf '%s\n' s2idle > /sys/power/mem_sleep
+if [ -w /sys/bus/platform/devices/smp2p-modem/power/wakeup ]; then
+    printf '%s\n' enabled > /sys/bus/platform/devices/smp2p-modem/power/wakeup || true
+fi
 
 command -v iw >/dev/null
 phy=''
