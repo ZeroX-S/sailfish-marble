@@ -52,7 +52,7 @@
 
 ## Verification & Flashing
 ```sh
-../../../platforms/xiaomi/marble-sailfish/tools/check-packaging-hygiene.py rpms/
+python3 ../../platform/tools/check-packaging-hygiene.py rpms/
 shasum -a 256 -c SHA256SUMS
 fastboot flash boot_a boot/boot-marble-7.2.8-hadk2-v9.img
 fastboot reboot
