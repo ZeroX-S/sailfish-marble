@@ -9,7 +9,7 @@ Version: 0.1
 Summary: Marble Goodix fingerprint userspace and modules
 License: Multiple
 Group: Unspecified
-Release: 56.9
+Release: 56.10
 AutoReqProv: no
 Requires: /bin/sh
 Requires: device-mapper
@@ -18,7 +18,9 @@ Requires: sailfish-fpd
 Requires: sailfish-fpd-slave-binder
 Requires: systemd
 Requires: util-linux
+Requires: sailfish-devicelock-fpd
 Provides: adaptation-marble-halium-fingerprint = 0.1-56.8
+Provides: adaptation-marble-halium-fingerprint = 0.1-56.9
 
 %description
 Marble Goodix fingerprint userspace and modules
@@ -49,6 +51,21 @@ fi
 %postun
 if [ -x /sbin/depmod ]; then /sbin/depmod -a 7.2.8 || :; fi
 if [ -d /run/systemd/system ]; then systemctl daemon-reload || :; fi
+%posttrans
+# When switching from jolla-devicelock-{daemon,plugin}-encsfa to
+# sailfish-devicelock-fpd in a single transaction, the outgoing %preun/%postun
+# removes the encpartition symlink and nemo-devicelock.service alias. Restore
+# both cleanly once the transaction completes.
+if [ -x /usr/lib64/qt5/plugins/devicelock/encsfa-fpd ]; then
+    if [ ! -L /usr/lib64/qt5/plugins/devicelock/encpartition ] || \
+       [ "$(readlink /usr/lib64/qt5/plugins/devicelock/encpartition 2>/dev/null)" != "encsfa-fpd" ]; then
+        ln -sfn encsfa-fpd /usr/lib64/qt5/plugins/devicelock/encpartition || :
+    fi
+    systemctl enable sailfish-devicelock-encsfa-fpd.service || :
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload || :
+    fi
+fi
 
 
 %files

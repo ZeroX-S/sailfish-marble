@@ -41,6 +41,8 @@
     - Stages `gunyah_wdt.ko` (9/9 symbols verified) in `/usr/share/marble-hadk2-dual/diag/` (not auto-loaded; SM8475 runs SMCCC v1.0 without Gunyah hypervisor UUID discovery).
 - `rpms/adaptation-marble-dsme-temperature-0.1-2.hadk2.aarch64.rpm` (SHA-256 `da0c83bc65f2d02f048bda36285eb5f70c6efa2a08bc93416117568e91e3551a`):
   - Bundles `marble-thermal.so` + `marble-iphb.so` (`EPOLLWAKEUP` + whole-seconds fix) + `/etc/dsme/modules.conf`; live-verified in `dsme-server` (`events: 20000019` on `CLOCK_REALTIME_ALARM` `timerfd`).
+- `rpms/adaptation-marble-halium-fingerprint-0.1-56.10.aarch64.rpm` (SHA-256 `dff198e0857535aa8ccfcafbb1cc49bde562c33173a200da1c415d82cb420d0d`):
+  - Adds `Requires: sailfish-devicelock-fpd` alongside `sailfish-fpd` / `sailfish-fpd-slave-binder` so Sailfish OS Settings (`Device lock`) exposes `/fingerprint/sensor` (`HasSensor=true`) automatically, and includes `%posttrans` self-healing for `/usr/lib64/qt5/plugins/devicelock/encpartition -> encsfa-fpd` and `sailfish-devicelock-encsfa-fpd.service` when replacing stock `jolla-devicelock-{daemon,plugin}-encsfa`.
 - `rollback/boot-marble-7.2.8-hadk2-v8.img`: previous verified Wave 22 v8 `boot_a` image.
 - `rollback/boot-marble-7.2.8-v6-live.img`: untouched stock `Linux 7.2.8` v6 `boot_a` image.
 

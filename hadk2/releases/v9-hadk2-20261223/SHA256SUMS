@@ -1,4 +1,4 @@
-40db5b0aaf7ba90f93cb752c9025c2a43735d3da1822042b2b4f51a7b09f698b  README-FLASH-AND-VERIFY.md
+6b8d8490bf32b835762a6925a5c6dd013bc677cb00568e48e5c9a6c168d46133  README-FLASH-AND-VERIFY.md
 fd1a47dab3cfa54041e7f8e48ee647f00ac9b82f2ad3966dc6c46695eb108ba4  boot/boot-marble-7.2.8-hadk2-v9.img
 4ae53d07ae1e2888cfc09f9d05287d7f327162d1e39208724e2889705887001d  patches/0001-pcie-qcom-preserve-s2idle-opp-when-link-active.patch
 6db6eb5fd9c8129cbaafb2faeafc975ab121d0bb1b243e1e36f91beb45105803  patches/0002-ath11k-s2idle-wow-reset-guard-and-d0-param.patch
@@ -21,7 +21,7 @@ ae3126227683c2057a09ffddb3479eea75df0ae6a5f6b65c1f1d26c25e858f0e  patches/wave23
 da0c83bc65f2d02f048bda36285eb5f70c6efa2a08bc93416117568e91e3551a  rpms/adaptation-marble-dsme-temperature-0.1-2.hadk2.aarch64.rpm
 86c94fa1ffac8a8f499d35eaf7301c983f591ce15f6651aba423004ee12f2f2b  rpms/adaptation-marble-hadk2-dualboot-0.1-23.aarch64.rpm
 98db1deb86e09bffc8846ae1b9ff70a79b60e6a2b8c4e57594e7ff6d1072b8f9  rpms/adaptation-marble-halium-cover-alpha-0.1-56.11.aarch64.rpm
-98233d08b8ae29378b028ec3e61ff2384f83624abc922e451af9fe9f05246880  rpms/adaptation-marble-halium-fingerprint-0.1-56.9.aarch64.rpm
+dff198e0857535aa8ccfcafbb1cc49bde562c33173a200da1c415d82cb420d0d  rpms/adaptation-marble-halium-fingerprint-0.1-56.10.aarch64.rpm
 4c64e73fcccfcd6243e981902e3570203b74e31b10a214c92de0d15a8d8ffc05  rpms/adaptation-marble-halium-hwc2-session-0.1-57.aarch64.rpm
 d907d8d1d55529a2b20c2e6bf93bf1088d55303fabd1113578aeb92f2b71dac8  rpms/adaptation-marble-halium-official-std-0.1-21.aarch64.rpm
 c0c79bab057dd687ed6ba7eb77f7787a41573f5ff519622dff30d44406f93fe6  rpms/adaptation-marble-halium-sensors-0.1-57.aarch64.rpm

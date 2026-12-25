@@ -24,19 +24,12 @@ for path in /usr/share/jolla-settings/entries/devicelock.json /usr/share/jolla-s
  [ -e "$path" ]
  rpm -qf "$path"
 done
-rpm -V adaptation-marble-halium-fingerprint sailfish-fpd sailfish-fpd-slave-binder jolla-devicelock-daemon-encsfa nemo-qml-plugin-devicelock
-ghost_result=0
-ghost_check=$(rpm -V jolla-devicelock-plugin-encsfa) || ghost_result=$?
-if [ "$ghost_result" -eq 0 ];then
- [ -z "$ghost_check" ]
-elif [ "$ghost_result" -eq 1 ] && [ "$ghost_check" = '......G..  g /usr/lib64/qt5/plugins/devicelock/encpartition' ];then
- # The stock %ghost selector is generated as a link to the active encsfa backend.
- [ -L /usr/lib64/qt5/plugins/devicelock/encpartition ]
- [ "$(readlink /usr/lib64/qt5/plugins/devicelock/encpartition)" = encsfa ]
- [ "$(stat -c '%u:%g' /usr/lib64/qt5/plugins/devicelock/encpartition)" = 0:0 ]
- [ "$(rpm -q --qf '[%{FILENAMES} %{FILEFLAGS}\n]' jolla-devicelock-plugin-encsfa | awk '$1=="/usr/lib64/qt5/plugins/devicelock/encpartition" {print $2}')" = 64 ]
- printf 'fingerprint_package_runtime_exception=stock-ghost-encpartition-selector|target=encsfa|group=root\n'
-else
- printf '%s\n' "$ghost_check";exit 1
-fi
+rpm -V adaptation-marble-halium-fingerprint sailfish-fpd sailfish-fpd-slave-binder sailfish-devicelock-fpd sailfish-devicelock-libs nemo-qml-plugin-devicelock
+systemctl is-active --quiet sailfish-devicelock-encsfa-fpd.service
+[ "$(systemctl show --value -p Id nemo-devicelock.service)" = sailfish-devicelock-encsfa-fpd.service ]
+[ -L /usr/lib64/qt5/plugins/devicelock/encpartition ]
+[ "$(readlink /usr/lib64/qt5/plugins/devicelock/encpartition)" = encsfa-fpd ]
+has_sensor=$(runuser -u defaultuser -- dbus-send --address=unix:path=/run/nemo-devicelock/socket --print-reply --dest=org.nemomobile.devicelock /fingerprint/sensor org.freedesktop.DBus.Properties.Get string:org.nemomobile.devicelock.Fingerprint.Sensor string:HasSensor)
+printf '%s\n' "$has_sensor" | grep -Fq 'boolean true'
+printf 'fingerprint_devicelock_sensor=true|provider=encsfa-fpd\n'
 printf 'fingerprint_readiness=ready|backend_and_user_access=verified|template_enumeration=0|enrollment=0|matching=0|PIN_changes=0|physical_acceptance=pending-user\n'

@@ -118,7 +118,7 @@ systemctl daemon-reload
 systemctl start dbus.socket systemd-logind.service systemd-user-sessions.service initial-bootstate.service
 [ -s /run/systemd/boot-status/bootstate ]
 if [ "$sidecar" = yes ]; then
-    systemctl start dsme.service mce.service jolla-devicelock-encsfa.service
+    systemctl start dsme.service mce.service nemo-devicelock.service
 fi
 /usr/bin/dconf update
 for database in /etc/dconf/db/vendor-variant /etc/dconf/db/vendor /etc/dconf/db/nemo; do

@@ -25,7 +25,7 @@
 | **音频与通话** | ✅ 已实机验证 | Audio 11 外放/听筒/免提/通话全通路正常（Wave 16b 媒体专用 TDM 时钟 + Wave 16d AW88261 语音 ULS + DTB DMIC `600000`） |
 | **相机与视频硬解** | ✅ 已实机验证 | 多镜头/缩放/自动对焦正常；Wave A1 + A5 `qcom-iris.ko` v2 迁移至 `devm_qcom_scm_pas_context_alloc` + `qcom_mdt_pas_load`、修复空 IOVA 释放，并根治 `IRIS_CORE_ERROR` 状态覆盖与 `core->lock`/`disable_irq` AB-BA 死锁 |
 | **Wi-Fi / 蓝牙 / NFC** | ✅ 已实机验证 | WCN6855 `ath11k` + Wave 22 `pcie-qcom` `s2idle` OPP/ICC 保护 + Wave A8 `cfg80211`/`ath11k`/`qrtr-mhi` 异步延迟冷恢复（`s2idle` 期间保持零崩冷断电，`dpm_resume_early` 从 1,256 ms 降至 5.64 ms，息屏唤醒提速至 ~0.3–0.4s，3 小时无人值守 125/125 次 `s2idle` 零故障）、BlueBinder 蓝牙、NFC |
-| **指纹 / 传感器 / 振动** | ✅ 已实机验证 | Goodix TEE 指纹、`sensorfwd`、高通 SPMI 线性马达 |
+| **指纹 / 传感器 / 振动** | ✅ 已实机验证 | Goodix TEE 指纹（`adaptation-marble-halium-fingerprint 0.1-56.10`，含 `sailfish-devicelock-fpd` 锁屏桥接依赖与 `%posttrans` 自愈，实测 `/fingerprint/sensor` `HasSensor=true`）、`sensorfwd`、高通 SPMI 线性马达 |
 | **休眠与系统硬化** | ✅ 已实机验证 | `s2idle` 稳定唤醒；`adaptation-marble-dsme-temperature` 内置 `marble-iphb.so`（`EPOLLWAKEUP`）+ `marble-thermal.so`；2 GiB `lzo-rle` ZRAM；`dwc3-qcom` 主机模式 L2 校验；Rootfs 属主与 macOS 元数据卫生门禁全绿 |
 | **已知边界（有意保留）** | ℹ️ 已记录 | 红外 `marble-ir` (`QUP SPI13`) 保持隔离；闭源 Adreno UM/SQE 偶发非致命 KGSL `AHB bus error (0x10008e07 / 0x12144)` 无功能影响且已由 Wave A6 改为每次开机 `info` 级别仅记一次；`LPASS_HW_MACRO`/`LPASS_HW_DCODEC` 保持投票以保障 Audio 11 通话稳定性；运行时严禁 `rmmod ipa`（SM8475 IPA HWP 固件无法在模块卸载后重载） |
 
